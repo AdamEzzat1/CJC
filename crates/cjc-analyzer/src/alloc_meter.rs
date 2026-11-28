@@ -7,6 +7,12 @@
 //!
 //! The figure is **measured, not reproducible**: the LSP transport threads
 //! allocate concurrently, so `runReport` lists `peak_bytes` under `"measured"`.
+//!
+//! It also feeds the run probes ([`cjc_runtime::probe::on_alloc`] /
+//! [`on_free`](cjc_runtime::probe::on_free)): while a probe session is open
+//! on the executor's thread, that thread's allocations are logged with the
+//! call site that made them. Other threads, and every thread when no session
+//! is open, pay one thread-local read.
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
@@ -27,6 +33,7 @@ unsafe impl GlobalAlloc for CountingAlloc {
         let p = unsafe { System.alloc(layout) };
         if !p.is_null() {
             grew(layout.size());
+            cjc_runtime::probe::on_alloc(p, layout.size());
         }
         p
     }
@@ -35,11 +42,13 @@ unsafe impl GlobalAlloc for CountingAlloc {
         let p = unsafe { System.alloc_zeroed(layout) };
         if !p.is_null() {
             grew(layout.size());
+            cjc_runtime::probe::on_alloc(p, layout.size());
         }
         p
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        cjc_runtime::probe::on_free(ptr, layout.size());
         unsafe { System.dealloc(ptr, layout) };
         LIVE.fetch_sub(layout.size() as u64, Relaxed);
     }
@@ -49,6 +58,8 @@ unsafe impl GlobalAlloc for CountingAlloc {
         if !p.is_null() {
             LIVE.fetch_sub(layout.size() as u64, Relaxed);
             grew(new_size);
+            cjc_runtime::probe::on_free(ptr, layout.size());
+            cjc_runtime::probe::on_alloc(p, new_size);
         }
         p
     }

@@ -19,4 +19,5 @@ pub mod alloc_meter;
 pub mod companion;
 pub mod cursor;
 pub mod postulate;
+pub mod run_probe;
 pub mod server;

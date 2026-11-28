@@ -477,6 +477,8 @@ impl GradGraph {
                 GradOp::Parameter => self.param_grads[i].as_ref().map(|g| export::l2_norm(&g.to_vec())),
                 _ => None,
             };
+            let value = self.tensors[i].to_vec();
+            let grad = self.param_grads[i].as_ref().map(Tensor::to_vec);
             nodes.push(export::NodeExport {
                 id: i as u32,
                 op: export::op_name(&self.ops[i]),
@@ -485,6 +487,8 @@ impl GradGraph {
                 span: self.span(i),
                 group: self.meta.groups.get(i).copied().flatten(),
                 grad_norm,
+                stats: export::stats(&self.ops[i], &value),
+                hash: export::value_hash(&value, grad.as_deref()),
             });
         }
         let groups = self
@@ -511,6 +515,34 @@ impl GradGraph {
             .cloned()
             .collect();
         export::GraphExport { nodes, groups, off_tape }
+    }
+
+    /// Where a non-finite value starts on this tape: the first node in arena
+    /// order whose value holds a NaN or Inf while all of its operands are
+    /// finite (so the op itself produced it), with its non-finite count. If
+    /// every forward value is finite, the first parameter whose gradient is
+    /// not (`in_gradient = true`). Reads values only.
+    pub fn non_finite_origin(&self) -> Option<(usize, bool, u64)> {
+        let bad: Vec<u64> = self
+            .tensors
+            .iter()
+            .map(|t| t.to_vec().iter().filter(|x| !x.is_finite()).count() as u64)
+            .collect();
+        for i in 0..self.ops.len() {
+            if bad[i] == 0 {
+                continue;
+            }
+            let mut operands_finite = true;
+            self.for_each_child(i, |c| operands_finite &= bad[c] == 0);
+            if operands_finite {
+                return Some((i, false, bad[i]));
+            }
+        }
+        (0..self.ops.len()).find_map(|i| {
+            let g = self.param_grads[i].as_ref()?;
+            let n = g.to_vec().iter().filter(|x| !x.is_finite()).count() as u64;
+            (n > 0).then_some((i, true, n))
+        })
     }
 
     /// Backward compatibility: return number of nodes.

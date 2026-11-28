@@ -788,7 +788,7 @@ impl MirExecutor {
         if !matches!(target.kind, MirExprKind::Var(_) | MirExprKind::VarLocal { .. }) {
             return None;
         }
-        let MirExprKind::Call { callee, args, .. } = &value.kind else { return None };
+        let MirExprKind::Call { callee, args, span } = &value.kind else { return None };
         // Builtins are emitted as `Var(name)`; a `VarLocal` callee is a
         // local binding, so it never reaches the builtin tables.
         let MirExprKind::Var(fname) = &callee.kind else { return None };
@@ -827,6 +827,8 @@ impl MirExecutor {
         vals[pos] = std::mem::replace(binding, Value::Void);
 
         self.trace_builtin_call(fname, &vals);
+        // Run probes: this call skips `eval_call`, so it sets its own site.
+        let _site = span.and_then(|s| cjc_runtime::probe::site(s.start, s.end));
         match cjc_runtime::builtins::dispatch_builtin_owned(fname, &mut vals) {
             Ok(Some(result)) => {
                 let binding = self.binding_mut(&target.kind)?;
@@ -2018,6 +2020,9 @@ impl MirExecutor {
         // Set after the arguments, so a nested call cannot leave its span behind.
         let ad_span = span.map(|s| cjc_ad::tracker::Tracker::call_span(s.start, s.end));
         self.ad.span = ad_span;
+        // Run probes (Postulate): what this call allocates or copies is
+        // charged to its span. No work unless a probe session is open.
+        let _site = span.and_then(|s| cjc_runtime::probe::site(s.start, s.end));
 
         match &callee.kind {
             // Tier-0 perf (T0-b Stage 5a): split the Var / VarLocal
@@ -6337,7 +6342,7 @@ impl MirExecutor {
                                 ),
                             ));
                         }
-                        Rc::make_mut(arr)[idx] = val;
+                        cjc_runtime::probe::cow_array(arr)[idx] = val;
                     }
                     _ => {
                         return Err(MirExecError::Runtime(format!(

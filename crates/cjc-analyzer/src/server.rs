@@ -203,7 +203,10 @@ impl Analyzer {
                     "postulate/snapshotHash" => postulate::snapshot_hash_response(&run),
                     "postulate/executorAgreement" => postulate::executor_agreement_response(&run),
                     "postulate/telemetry" => postulate::telemetry_response(&run),
-                    _ => postulate::run_report_response(&src, &run),
+                    _ => {
+                        let profile = profile_params(&req.params, &uri, seed);
+                        postulate::run_report_response(&src, &run, profile.as_ref())
+                    }
                 };
                 Response::new_ok(req.id, body)
             }
@@ -283,6 +286,20 @@ fn postulate_params(params: &Json) -> Result<(Uri, u64), BoxError> {
         Some(s) => s.as_u64().ok_or("seed must be a non-negative integer")?,
     };
     Ok((uri, seed))
+}
+
+/// `"profile": true` on `postulate/runReport`: where to save the trace
+/// (`"trace_path"`, else a file under the system temp directory).
+fn profile_params(params: &Json, uri: &Uri, seed: u64) -> Option<postulate::ProfileRequest> {
+    if params.get("profile").and_then(Json::as_bool) != Some(true) {
+        return None;
+    }
+    let file = uri.as_str().rsplit('/').next().unwrap_or("document").to_owned();
+    let trace_path = match params.get("trace_path").and_then(Json::as_str) {
+        Some(p) => std::path::PathBuf::from(p),
+        None => std::env::temp_dir().join("cjc-analyzer").join(format!("{file}.seed{seed}.horus")),
+    };
+    Some(postulate::ProfileRequest { trace_path, file })
 }
 
 /// Run the LSP server. Blocks until the client disconnects. With a

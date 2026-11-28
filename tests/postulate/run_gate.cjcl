@@ -1,0 +1,51 @@
+// Postulate Phase 5 run-panel gate: the MLP of mlp_gate.cjcl, trained for
+// 200 steps, with two planted problems. The run panel must name both lines.
+//
+// 1. A planted extra copy: `before` keeps `losses` shared, so the push on
+//    the next line copies the whole array on every step instead of growing
+//    it in place.
+// 2. A planted allocation spike: `checkpoint` allocates a 1 MiB scratch
+//    tensor once, far more than anything else the run holds at one time.
+fn checkpoint(W: Any) -> f64 {
+    let scratch = Tensor.zeros([256, 512]);
+    scratch.sum() + W.sum()
+}
+
+fn main() {
+    let X = Tensor.from_vec([0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0], [4, 2]);
+    let Y = Tensor.from_vec([0.0, 1.0, 1.0, 0.0], [4, 1]);
+    let W1 = Tensor.randn([2, 4]) * 0.5;
+    let b1 = Tensor.zeros([1, 4]);
+    let W2 = Tensor.randn([4, 1]) * 0.5;
+    let b2 = Tensor.zeros([1, 1]);
+    let losses = [];
+    let step = 0;
+    while step < 200 {
+        let g = GradGraph.new();
+        let x = g.input(X);
+        let y = g.input(Y);
+        let w1 = g.parameter(W1);
+        let c1 = g.parameter(b1);
+        let h = g.sigmoid(g.add(g.matmul(x, w1), c1));
+        let w2 = g.parameter(W2);
+        let c2 = g.parameter(b2);
+        let p = g.sigmoid(g.add(g.matmul(h, w2), c2));
+        let d = g.sub(p, y);
+        let loss = g.mean(g.mul(d, d));
+        g.backward(loss);
+        let before = losses;
+        losses = array_push(losses, g.value(loss));
+        if len(losses) != len(before) + 1 {
+            print("lost a step");
+        }
+        if step == 100 {
+            print("checkpoint " + to_string(checkpoint(W1)));
+        }
+        W1 = W1 - g.grad(w1) * 1.0;
+        b1 = b1 - g.grad(c1) * 1.0;
+        W2 = W2 - g.grad(w2) * 1.0;
+        b2 = b2 - g.grad(c2) * 1.0;
+        step = step + 1;
+    }
+    print("done " + to_string(len(losses)));
+}

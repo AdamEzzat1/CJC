@@ -430,6 +430,8 @@ impl Interpreter {
         let binding = self.lookup_mut(name)?;
         vals[pos] = std::mem::replace(binding, Value::Void);
 
+        // Run probes: this call skips `eval_call`, so it sets its own site.
+        let _site = cjc_runtime::probe::site(value.span.start, value.span.end);
         match cjc_runtime::builtins::dispatch_builtin_owned(fname, &mut vals) {
             Ok(Some(result)) => Some(self.assign(name, result).map(|()| Value::Void)),
             outcome => {
@@ -1919,6 +1921,9 @@ impl Interpreter {
         }
         // Set after the arguments, so a nested call cannot leave its span behind.
         self.ad.set_span(span.start, span.end);
+        // Run probes (Postulate): what this call allocates or copies is
+        // charged to its span. No work unless a probe session is open.
+        let _site = cjc_runtime::probe::site(span.start, span.end);
 
         match &callee.kind {
             ExprKind::Ident(id) => {
@@ -4687,7 +4692,7 @@ impl Interpreter {
                                     ),
                                 ));
                             }
-                            Rc::make_mut(arr)[idx] = val;
+                            cjc_runtime::probe::cow_array(arr)[idx] = val;
                         }
                         _ => {
                             return Err(EvalError::Runtime(format!(

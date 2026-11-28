@@ -267,6 +267,7 @@ impl Tensor {
             return self.clone();
         }
         let data = self.to_vec();
+        crate::probe::copied(crate::probe::CopyKind::ViewMaterialized, data.len() * std::mem::size_of::<f64>());
         Tensor {
             buffer: Buffer::from_vec(data),
             shape: self.shape.clone(),

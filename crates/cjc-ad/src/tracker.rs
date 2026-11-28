@@ -17,7 +17,7 @@ use std::rc::Rc;
 
 use cjc_runtime::Tensor;
 
-use crate::export::{GraphExport, SourceSpan};
+use crate::export::{GraphExport, NonFiniteOrigin, SourceSpan};
 use crate::telemetry::Telemetry;
 use crate::GradGraph;
 
@@ -44,6 +44,10 @@ pub struct Tracker {
     registered: Vec<(Tensor, usize)>,
     /// Opt-in per-step telemetry; independent of [`Self::enabled`].
     pub telemetry: Option<Telemetry>,
+    /// Backward passes seen while enabled.
+    steps: u64,
+    /// The first non-finite value of the run (Postulate Phase 5 NaN tracer).
+    origin: Option<NonFiniteOrigin>,
 }
 
 impl Tracker {
@@ -58,12 +62,19 @@ impl Tracker {
     }
 
     pub fn enter_fn(&mut self, name: &str) {
+        cjc_runtime::probe::fn_enter(name);
         if self.enabled {
             self.fn_stack.push(name.to_owned());
         }
     }
 
+    /// Backward passes seen while [`Self::enabled`].
+    pub fn backward_passes(&self) -> u64 {
+        self.steps
+    }
+
     pub fn exit_fn(&mut self) {
+        cjc_runtime::probe::fn_exit();
         if self.enabled {
             self.fn_stack.pop();
         }
@@ -97,6 +108,9 @@ impl Tracker {
         first_int_arg: Option<usize>,
         result_node: Option<usize>,
     ) {
+        if method == "backward" {
+            cjc_runtime::probe::mark(cjc_runtime::probe::BACKWARD_PASS);
+        }
         let group = self.fn_group().map(str::to_owned);
         if let Some(g) = h.borrow_mut().downcast_mut::<GradGraph>() {
             g.stamp(self.span, group.as_deref());
@@ -115,7 +129,23 @@ impl Tracker {
                     self.registered.push((t.clone(), node));
                 }
             }
-            ("backward" | "backward_collect", _, _) => self.trained = Some(h.clone()),
+            ("backward" | "backward_collect", _, _) => {
+                self.trained = Some(h.clone());
+                if self.origin.is_none() {
+                    let b = h.borrow();
+                    if let Some(g) = b.downcast_ref::<GradGraph>() {
+                        self.origin = g.non_finite_origin().map(|(node, in_gradient, count)| NonFiniteOrigin {
+                            step: self.steps,
+                            node: node as u32,
+                            op: crate::export::op_name(g.op(node)),
+                            span: g.span(node),
+                            in_gradient,
+                            count,
+                        });
+                    }
+                }
+                self.steps += 1;
+            }
             _ => {}
         }
     }
@@ -157,6 +187,19 @@ impl Tracker {
     /// Export of the graph most recently trained (else most recently created).
     pub fn export(&self) -> Option<GraphExport> {
         self.last_graph(GradGraph::export)
+    }
+
+    /// [`GradGraph::len`] of the same graph, read directly (not through the
+    /// export), for gates that check the export against the tape.
+    pub fn graph_len(&self) -> Option<usize> {
+        self.last_graph(GradGraph::len)
+    }
+
+    /// Where the run's first NaN or Inf appeared, if any backward pass saw one.
+    /// Tracing stops at the first: later steps inherit the bad values, so a
+    /// later origin would point at a parameter, not the cause.
+    pub fn non_finite_origin(&self) -> Option<&NonFiniteOrigin> {
+        self.origin.as_ref()
     }
 
     /// [`GradGraph::state_bits`] of the same graph.

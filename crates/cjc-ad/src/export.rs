@@ -40,6 +40,52 @@ pub struct NodeExport {
     /// L2 norm of the accumulated gradient — parameters only, `None` before backward
     /// has run or for non-parameter nodes. Summed with Kahan (determinism rule).
     pub grad_norm: Option<f64>,
+    /// What the node's value looks like (Postulate Phase 5 hover).
+    pub stats: NodeStats,
+    /// FNV-1a 64 over the bits of the value, then of the gradient if any. Two
+    /// runs agree on a node bit for bit iff they agree on its hash (up to
+    /// collisions); the run diff compares these.
+    pub hash: u64,
+}
+
+/// Bins in [`NodeStats::hist`].
+pub const HIST_BINS: usize = 16;
+
+/// A node's value at export time. No reductions: counts, a min and a max only,
+/// so it is exact and order-independent.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NodeStats {
+    pub count: u64,
+    pub non_finite: u64,
+    /// Range of the finite elements; `None` when there are none.
+    pub min: Option<f64>,
+    pub max: Option<f64>,
+    /// Finite elements in [`HIST_BINS`] equal-width bins over `min..=max`
+    /// (all in bin 0 when `min == max`).
+    pub hist: Vec<u64>,
+    /// Activations only (`Sigmoid`, `TanhAct`): elements whose local slope is
+    /// under 1% of the activation's maximum slope, so almost no gradient
+    /// passes. Sigmoid: σ(1−σ) < 0.0025. Tanh: 1−t² < 0.01.
+    pub saturated: Option<u64>,
+    /// `Relu` only: elements that are exactly 0, so no gradient passes.
+    pub dead: Option<u64>,
+}
+
+/// Where a run's first non-finite value appeared (see
+/// [`crate::GradGraph::non_finite_origin`]), recorded by the executor's
+/// tracker on the first backward pass that saw one.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NonFiniteOrigin {
+    /// 0-based backward pass (training step) of the tape it was found on.
+    pub step: u64,
+    /// Node on that step's tape.
+    pub node: u32,
+    pub op: String,
+    pub span: Option<SourceSpan>,
+    /// The forward pass was finite; this parameter's gradient was not.
+    pub in_gradient: bool,
+    /// Non-finite elements in that value (or gradient).
+    pub count: u64,
 }
 
 /// A layer group: either a layer the program named (`g.layer("hidden")`) or,
@@ -109,6 +155,53 @@ pub(crate) fn op_name(op: &GradOp) -> String {
     let dbg = format!("{op:?}");
     let end = dbg.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).unwrap_or(dbg.len());
     dbg[..end].to_owned()
+}
+
+pub(crate) fn stats(op: &GradOp, v: &[f64]) -> NodeStats {
+    let finite = || v.iter().copied().filter(|x| x.is_finite());
+    let min = finite().reduce(f64::min);
+    let max = finite().reduce(f64::max);
+    let mut hist = vec![0u64; HIST_BINS];
+    if let (Some(lo), Some(hi)) = (min, max) {
+        let width = hi - lo;
+        for x in finite() {
+            let b = if width > 0.0 { (((x - lo) / width) * HIST_BINS as f64) as usize } else { 0 };
+            hist[b.min(HIST_BINS - 1)] += 1;
+        }
+    }
+    let count_where = |p: fn(f64) -> bool| finite().filter(|&x| p(x)).count() as u64;
+    let (saturated, dead) = match op {
+        GradOp::Sigmoid(_) => (Some(count_where(|s| s * (1.0 - s) < 0.0025)), None),
+        GradOp::TanhAct(_) => (Some(count_where(|t| 1.0 - t * t < 0.01)), None),
+        GradOp::Relu(_) => (None, Some(count_where(|x| x == 0.0))),
+        _ => (None, None),
+    };
+    NodeStats {
+        count: v.len() as u64,
+        non_finite: v.len() as u64 - finite().count() as u64,
+        min,
+        max,
+        hist,
+        saturated,
+        dead,
+    }
+}
+
+pub(crate) fn value_hash(value: &[f64], grad: Option<&[f64]>) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut eat = |x: u64| {
+        for b in x.to_le_bytes() {
+            h ^= b as u64;
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    };
+    eat(value.len() as u64);
+    value.iter().for_each(|x| eat(x.to_bits()));
+    if let Some(g) = grad {
+        eat(g.len() as u64);
+        g.iter().for_each(|x| eat(x.to_bits()));
+    }
+    h
 }
 
 /// Kahan-summed L2 norm.
@@ -194,11 +287,22 @@ impl GraphExport {
                 None => o.push_str("null"),
             }
             o.push_str(",\"grad_norm\":");
-            match n.grad_norm {
-                Some(g) => push_f64(o, g),
-                None => o.push_str("null"),
+            push_opt_f64(o, n.grad_norm);
+            let s = &n.stats;
+            o.push_str(&format!(",\"stats\":{{\"count\":{},\"non_finite\":{},\"min\":", s.count, s.non_finite));
+            push_opt_f64(o, s.min);
+            o.push_str(",\"max\":");
+            push_opt_f64(o, s.max);
+            o.push_str(",\"hist\":");
+            push_list(o, &s.hist, |o, c| o.push_str(&c.to_string()));
+            for (k, v) in [("saturated", s.saturated), ("dead", s.dead)] {
+                o.push_str(&format!(",\"{k}\":"));
+                match v {
+                    Some(c) => o.push_str(&c.to_string()),
+                    None => o.push_str("null"),
+                }
             }
-            o.push('}');
+            o.push_str(&format!("}},\"hash\":\"{:016x}\"}}", n.hash));
         });
         o.push_str(",\"groups\":");
         push_list(&mut o, &self.groups, |o, g| {
@@ -217,6 +321,25 @@ impl GraphExport {
             o.push_str(&format!(",\"node\":{}}}", t.node));
         });
         o.push('}');
+        o
+    }
+}
+
+fn push_opt_f64(out: &mut String, x: Option<f64>) {
+    match x {
+        Some(x) => push_f64(out, x),
+        None => out.push_str("null"),
+    }
+}
+
+impl NonFiniteOrigin {
+    /// Deterministic JSON, same conventions as [`GraphExport::to_json`].
+    pub fn to_json(&self) -> String {
+        let mut o = format!("{{\"step\":{},\"node\":{},\"op\":", self.step, self.node);
+        push_str(&mut o, &self.op);
+        o.push_str(",\"span\":");
+        push_span(&mut o, &self.span);
+        o.push_str(&format!(",\"in_gradient\":{},\"count\":{}}}", self.in_gradient, self.count));
         o
     }
 }

@@ -263,17 +263,17 @@ fn check_array_reverse(args: &[Value]) -> Result<&Rc<Vec<Value>>, String> {
 // `Rc::make_mut` mutates in place iff `arr` is the only reference;
 // otherwise it clones the Vec first (copy-on-write).
 fn array_push_rc(mut arr: Rc<Vec<Value>>, val: Value) -> Value {
-    Rc::make_mut(&mut arr).push(val);
+    crate::probe::cow_array(&mut arr).push(val);
     Value::Array(arr)
 }
 
 fn array_pop_rc(mut arr: Rc<Vec<Value>>) -> Value {
-    let last = Rc::make_mut(&mut arr).pop().expect("array_pop: caller checked non-empty");
+    let last = crate::probe::cow_array(&mut arr).pop().expect("array_pop: caller checked non-empty");
     Value::Tuple(Rc::new(vec![last, Value::Array(arr)]))
 }
 
 fn array_reverse_rc(mut arr: Rc<Vec<Value>>) -> Value {
-    Rc::make_mut(&mut arr).reverse();
+    crate::probe::cow_array(&mut arr).reverse();
     Value::Array(arr)
 }
 

@@ -29,3 +29,5 @@ cjc-hir.workspace = true
 cjc-mir.workspace = true
 cjc-mir-exec.workspace = true
 cjc-snap.workspace = true
+# Postulate Phase 5 run panel: probe logs are saved as `.horus` traces.
+polytrace.workspace = true

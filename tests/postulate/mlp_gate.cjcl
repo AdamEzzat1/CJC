@@ -1,0 +1,51 @@
+// Postulate Phase 5 network gate: a small MLP (2 -> 4 -> 1, sigmoid) trained
+// for 50 steps. After the last backward pass it prints every parameter's
+// gradient, one element per line, so a test can compute the norms from
+// grad() itself, outside every export path.
+fn main() {
+    let X = Tensor.from_vec([0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0], [4, 2]);
+    let Y = Tensor.from_vec([0.0, 1.0, 1.0, 0.0], [4, 1]);
+    let W1 = Tensor.randn([2, 4]) * 0.5;
+    let b1 = Tensor.zeros([1, 4]);
+    let W2 = Tensor.randn([4, 1]) * 0.5;
+    let b2 = Tensor.zeros([1, 1]);
+    let step = 0;
+    while step < 50 {
+        let g = GradGraph.new();
+        g.layer("input");
+        let x = g.input(X);
+        let y = g.input(Y);
+        g.layer("hidden");
+        let w1 = g.parameter(W1);
+        let c1 = g.parameter(b1);
+        let h = g.sigmoid(g.add(g.matmul(x, w1), c1));
+        g.layer("out");
+        let w2 = g.parameter(W2);
+        let c2 = g.parameter(b2);
+        let p = g.sigmoid(g.add(g.matmul(h, w2), c2));
+        g.layer("loss");
+        let d = g.sub(p, y);
+        let loss = g.mean(g.mul(d, d));
+        g.backward(loss);
+        if step == 49 {
+            let names = ["W1", "b1", "W2", "b2"];
+            let ids = [w1, c1, w2, c2];
+            let k = 0;
+            while k < 4 {
+                let v = g.grad(ids[k]).to_vec();
+                let i = 0;
+                while i < len(v) {
+                    print("grad " + names[k] + " " + to_string(v[i]));
+                    i = i + 1;
+                }
+                k = k + 1;
+            }
+        }
+        W1 = W1 - g.grad(w1) * 1.0;
+        b1 = b1 - g.grad(c1) * 1.0;
+        W2 = W2 - g.grad(w2) * 1.0;
+        b2 = b2 - g.grad(c2) * 1.0;
+        step = step + 1;
+    }
+    print("done");
+}

@@ -422,6 +422,7 @@ dependencies = [
  "cjc-vizor",
  "lsp-server",
  "lsp-types",
+ "polytrace",
  "serde",
  "serde_json",
 ]

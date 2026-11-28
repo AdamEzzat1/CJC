@@ -114,6 +114,7 @@ impl<T: Clone> Buffer<T> {
     /// re-pointed to the fresh copy.
     pub fn make_unique(&mut self) {
         if Rc::strong_count(&self.inner) > 1 {
+            crate::probe::copied(crate::probe::CopyKind::SharedBuffer, self.len() * std::mem::size_of::<T>());
             let data = self.inner.borrow().clone();
             self.inner = Rc::new(RefCell::new(data));
         }

@@ -160,6 +160,9 @@ pub mod differentiate;
 /// Deterministic profile counters (Tier 2 of Chess RL v2.3). Write-only
 /// timing sink that does not perturb program state, RNG, or weight hashes.
 pub mod profile;
+/// Postulate run probes: copies, allocations, call sites and function time,
+/// recorded only while a probe session is open (off by default).
+pub mod probe;
 /// Runtime Policy Layer — deterministic thermally-bounded execution policy
 /// (thread caps, thermal profiles, batch sizing, audit depth) plus a
 /// wall-clock-free energy estimate. The "green compute" control surface.
