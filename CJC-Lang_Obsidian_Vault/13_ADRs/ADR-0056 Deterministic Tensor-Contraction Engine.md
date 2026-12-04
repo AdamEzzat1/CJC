@@ -424,3 +424,43 @@ Rx(π/2)|0⟩, `q_expect_pauli` gives ⟨Y⟩ = +1 where the true value is −1.
 The tensor network gives −1. The fix is outside C4's scope, so this was
 not changed. The C4 tests compare against `q_expect_pauli` only for strings
 with an even number of Y.
+
+## Migration (phase C6)
+
+The rule was to move a hand-written contraction onto the engine only where
+the engine is at least as fast, and to keep the hand-written code otherwise.
+
+**Moved: tensor-train reconstruction.** `cjc-cana-compress`
+`TensorTrain::reconstruct` now runs a left-to-right sweep through
+`contract_network` with a pinned path. It is 2.1–2.8× faster. 2–3% of
+entries change in the last bits (max relative difference 5.5e-13). No
+locked value depends on it.
+
+**Kept: MPS, VQE, QAOA and DMRG.** The hot contraction in these is the MPS
+transfer matrix, `env[j,j']·conj(A[s,j,a])·A[s,j',b]`. The hand-written
+loop costs O(χ⁴); the engine does it in two pairwise steps at O(χ³).
+Measured (release, Windows 11, best of 7):
+
+| χ | Hand-written | Engine | Engine / hand |
+|---:|---:|---:|---:|
+| 2 | 0.36 µs | 14.2 µs | 39× |
+| 4 | 1.17 µs | 22.4 µs | 19× |
+| 8 | 18.9 µs | 57.7 µs | 3.1× |
+| 16 | 124 µs | 400 µs | 3.2× |
+| 32 | 1.96 ms | 2.79 ms | 1.4× |
+| 64 | 32.4 ms | 25.1 ms | 0.77× |
+| 128 | 444 ms | 161 ms | 0.36× |
+
+The engine wins only at χ ≥ 64. The code runs at χ = 8–16 in the
+tests and in `qml`, and 64 is the default cap. Below the crossover, the
+engine's fixed cost per call dominates: label analysis, operand copies
+and one exact accumulator per output element. The same holds for the
+other hand-written contractions (two-site θ in gate application,
+`amplitude`, `to_statevector`), which are small matrix products.
+
+**Follow-up, not done.** The large-χ win comes from the O(χ³) order,
+not from the engine itself. Splitting the hand-written loop into two
+passes (`env·conj(A)`, then `·A`) would give that order at every χ
+without the per-call overhead. It would change last bits of
+DMRG/VQE/QAOA results; only run-to-run determinism is tested there, so no
+locked value moves. It is left as a separate change.
