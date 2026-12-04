@@ -2,7 +2,7 @@
 
 *Written 2026-12-03 from the code at `d471bbc`.*
 
-**Status (2026-12-04).** C0–C2 are implemented and recorded in ADR-0056 (vault `13_ADRs/`), which also settles D1–D4. The C1/C2 speed exit ratios are not met yet: the kernel is limited by exact-accumulator cost on short sums, which is C5 work. C3–C6 are in progress.
+**Status (2026-12-04).** C0–C2 are implemented and recorded in ADR-0056 (vault `13_ADRs/`), which also settles D1–D4. The C1/C2 speed exit ratios are not met yet: the kernel is limited by exact-accumulator cost on short sums, which is C5 work. C3 (differentiable `einsum`, `grad_graph_einsum`) is implemented; its section in ADR-0056 is "Gradient (phase C3)". C4–C6 are in progress.
 
 ## Contents
 

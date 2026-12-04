@@ -175,3 +175,68 @@ Reference points, new build only:
   before.
 - **Both executors** agree on `einsum`, pinned paths, `einsum_path` and on
   errors from invalid paths.
+
+## Gradient (phase C3)
+
+**Op.** `GradOp::Einsum { notation, inputs }` in `cjc-ad`, built by
+`GradGraph::einsum(notation, &[nodes])` (panics on bad input) or
+`GradGraph::try_einsum` (returns the error; the graph is unchanged). The
+notation is checked against the operand shapes when the node is built, so
+backward never meets an invalid spec. The forward value is exactly
+`Tensor::einsum`, so a scalar output has shape `[1]`. `reforward`,
+`hessian_diag`, `hessian`, `jacobian` and `vmap_forward` recompute or
+differentiate it like any other node.
+
+**Rule.** For `O = einsum("s1,…,sn->out", X1…Xn)` the gradient of `Xi` is
+`einsum("out,s1…(skip i)…sn->si", G, X1…(skip i)…Xn)`
+(`cjc_ad::einsum_input_grad`). It goes through `contract_network` with no
+pinned path, so it uses its own optimiser-chosen order and is a
+deterministic function of the notation, the shapes and the data. The
+optimiser and the kernel are unchanged; the path golden does not move.
+
+**Hard cases.**
+- *(a) One-sided label* — a label of `si` that is in no other operand and
+  not in `out` (`"ij->i"`, `"ij,jk->k"`). `O` does not depend on its index,
+  so the contraction is done without it and the result is copied along
+  its axis (broadcast).
+- *(b) Repeated label* — `"ii->i"`, `"ii->"`, `"iij,jk->ik"`. The forward
+  pass reads only the diagonal, so the gradient is the contraction's value
+  on the diagonal and exactly `0.0` elsewhere.
+- *(c) Same node twice* — each slot gets its own gradient, accumulated
+  into the node in slot order by the tape's usual `accumulate_grad`.
+- *(d) Scalar output* — the `[1]`-shaped upstream gradient is read as a
+  rank-0 operand.
+
+(a) and (b) are pure copies of the contraction's values, so they add no
+rounding. Shapes are exact (einsum does not broadcast), so the P2
+broadcast-reduction (`unbroadcast`) is never needed for this op.
+
+**Exposure.** `grad_graph_einsum(notation, [node, ...])` in
+`cjc_ad::dispatch_grad_graph` (ADR-0016), reached by both executors.
+Example: `examples/einsum_attention.cjcl` builds scaled dot-product
+attention from `einsum`, `scalar_mul`, `exp`, a row-sum `einsum("bqk->bq")`
+and `div`, matches the `attention` builtin to rounding, and backpropagates
+to Q, K and V.
+
+**Verification** (`tests/test_einsum_grad.rs`).
+- Central differences of an independent naive einsum on 24 notations:
+  matmul, batched, attention-shaped, multi-head, bilinear, trace,
+  diagonals, one-sided sums, outer product, transpose, 3- and 4-operand
+  chains, and a node used twice. The loss is at most quadratic in any one
+  element, so the difference has no truncation error and the tolerance is
+  a rounding bound, `4(n+2)·ε·L_abs/h` (below 1e-9 in every case).
+- `"ij,jk->ik"`: gradients are **bit-identical** to the correctly rounded
+  closed forms `G·Bᵀ` and `Aᵀ·G`, and agree with the `MatMul` op to
+  rounding.
+- Same graph twice, and on another thread: bit-identical gradients.
+- `.cjcl` through both executors: identical output, bit-identical to the
+  Rust API.
+- Mutation check: swapping operand slots in backward, removing the
+  diagonal zeroing, or removing the one-sided broadcast each make tests
+  fail.
+
+**Known limits.** `GradOp::Softmax` normalises over the whole tensor, not
+the last axis, which is why the attention example builds its row softmax
+from `exp`, `einsum` and `div`. The method-style `GradGraph` API in the
+executors (`g.matmul(a, b)`) has no `einsum` method yet; use
+`grad_graph_einsum`.
