@@ -605,6 +605,68 @@ impl Mps {
         self.tensors[q_right] = new_right;
     }
 
+    /// Apply one circuit gate. Single-qubit gates are exact; two-qubit gates
+    /// go through [`Mps::apply_gate_swap_network`] (SVD split, adjacent or
+    /// via SWAPs). Toffoli is not supported on this backend.
+    pub fn apply_gate(&mut self, gate: &crate::gates::Gate) -> Result<(), String> {
+        let qs = gate.qubits();
+        for (i, &q) in qs.iter().enumerate() {
+            if q >= self.n_qubits {
+                return Err(format!("qubit {} out of range (n_qubits={})", q, self.n_qubits));
+            }
+            if qs[..i].contains(&q) {
+                return Err(format!("{}: qubit operands must be distinct", gate));
+            }
+        }
+        let m = gate.matrix();
+        match qs.len() {
+            1 => {
+                self.apply_single_qubit(qs[0], [[m[0], m[1]], [m[2], m[3]]]);
+                Ok(())
+            }
+            2 => {
+                // `apply_gate_swap_network` takes the matrix in (lower, higher)
+                // qubit order; `Gate::matrix` lists the qubits in argument order.
+                let swap_bits = |b: usize| if qs[0] < qs[1] { b } else { ((b & 1) << 1) | (b >> 1) };
+                let mut g = [[ComplexF64::ZERO; 4]; 4];
+                for (r, row) in g.iter_mut().enumerate() {
+                    for (c, x) in row.iter_mut().enumerate() {
+                        *x = m[swap_bits(r) * 4 + swap_bits(c)];
+                    }
+                }
+                self.apply_gate_swap_network(qs[0], qs[1], g);
+                Ok(())
+            }
+            _ => Err(format!("{} is not supported by the MPS backend", gate)),
+        }
+    }
+
+    /// The amplitude ⟨x|ψ⟩ of one basis state, `bits[q]` ∈ {0, 1} for qubit
+    /// `q`: the product of the site matrices `A_q[x_q]`, left to right.
+    /// O(n · χ²), so it works at any width.
+    pub fn amplitude(&self, bits: &[u8]) -> Result<ComplexF64, String> {
+        if bits.len() != self.n_qubits || bits.iter().any(|&b| b > 1) {
+            return Err(format!(
+                "amplitude needs {} bits, each 0 or 1",
+                self.n_qubits
+            ));
+        }
+        let mut row = vec![ComplexF64::ONE];
+        for (q, &b) in bits.iter().enumerate() {
+            let t = &self.tensors[q];
+            let mut next = vec![ComplexF64::ZERO; t.bond_right];
+            for (k, out) in next.iter_mut().enumerate() {
+                let mut sum = ComplexF64::ZERO;
+                for (j, &r) in row.iter().enumerate() {
+                    sum = sum.add(r.mul_fixed(t.a[b as usize].get(j, k)));
+                }
+                *out = sum;
+            }
+            row = next;
+        }
+        Ok(row[0])
+    }
+
     /// Compute the full statevector from the MPS (for verification).
     ///
     /// Warning: This is O(2^N) and should only be used for small systems.
