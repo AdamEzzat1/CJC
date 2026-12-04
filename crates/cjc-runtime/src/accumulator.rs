@@ -130,6 +130,13 @@ pub struct BinnedAccumulatorF64 {
     limbs: [i64; F64_LIMBS],
     /// Contributions added to the limbs since the last carry propagation.
     pending: u32,
+    /// Touched-limb window: every limb outside `lo..=hi` is zero. Empty
+    /// (all limbs zero) when `lo > hi`; `new()` sets `lo = F64_LIMBS, hi = 0`.
+    /// Lets `finalize` and `merge` skip the untouched limbs — for a short
+    /// sum of similar magnitudes only a handful of the 68 limbs are live.
+    /// A pure optimisation: the represented integer `S` is unaffected.
+    lo: u8,
+    hi: u8,
     /// Positive infinity count.
     pos_inf_count: u32,
     /// Negative infinity count.
@@ -151,6 +158,19 @@ fn f64_normalize_limbs(limbs: &mut [i64; F64_LIMBS]) {
     }
 }
 
+/// Carry-propagate limbs `lo..top` into `top`: afterwards limbs `lo..top`
+/// lie in `[0, 2^32)` and limb `top` holds the signed remainder. Limbs
+/// outside `lo..=top` are not read or written. Preserves
+/// `Σ limbs[k]·2^(32k)` exactly when limbs below `lo` are zero.
+#[inline]
+fn f64_normalize_range(limbs: &mut [i64; F64_LIMBS], lo: usize, top: usize) {
+    for k in lo..top {
+        let carry = limbs[k] >> 32;
+        limbs[k] -= carry << 32;
+        limbs[k + 1] += carry;
+    }
+}
+
 /// Bits `[lo, lo + n)` (n ≤ 53) of a canonical non-negative limb array.
 #[inline]
 fn f64_extract_bits(limbs: &[i64; F64_LIMBS], lo: usize, n: u32) -> u64 {
@@ -167,12 +187,13 @@ fn f64_extract_bits(limbs: &[i64; F64_LIMBS], lo: usize, n: u32) -> u64 {
     ((w >> off) as u64) & ((1u64 << n) - 1)
 }
 
-/// Whether any bit strictly below position `pos` is set (canonical limbs).
+/// Whether any bit strictly below position `pos` is set (canonical limbs;
+/// limbs below `start` are known to be zero and are not scanned).
 #[inline]
-fn f64_any_below(limbs: &[i64; F64_LIMBS], pos: usize) -> bool {
+fn f64_any_below(limbs: &[i64; F64_LIMBS], start: usize, pos: usize) -> bool {
     let idx = pos / 32;
     let off = (pos % 32) as u32;
-    if limbs[..idx].iter().any(|&l| l != 0) {
+    if limbs[start.min(idx)..idx].iter().any(|&l| l != 0) {
         return true;
     }
     off > 0 && (limbs[idx] as u64 & ((1u64 << off) - 1)) != 0
@@ -185,6 +206,8 @@ impl BinnedAccumulatorF64 {
         BinnedAccumulatorF64 {
             limbs: [0; F64_LIMBS],
             pending: 0,
+            lo: F64_LIMBS as u8,
+            hi: 0,
             pos_inf_count: 0,
             neg_inf_count: 0,
             has_nan: false,
@@ -230,18 +253,18 @@ impl BinnedAccumulatorF64 {
 
         let k = (pos >> 5) as usize; // pos ≤ 2045 → k ≤ 63, k + 2 ≤ 65
         let w = (mant as u128) << (pos & 31); // < 2^84
-        let d0 = (w as u64 & 0xFFFF_FFFF) as i64;
-        let d1 = ((w >> 32) as u64 & 0xFFFF_FFFF) as i64;
-        let d2 = (w >> 64) as i64;
-        if bits >> 63 == 0 {
-            self.limbs[k] += d0;
-            self.limbs[k + 1] += d1;
-            self.limbs[k + 2] += d2;
-        } else {
-            self.limbs[k] -= d0;
-            self.limbs[k + 1] -= d1;
-            self.limbs[k + 2] -= d2;
-        }
+        // Branch-free sign: `(d ^ m) - m` is `d` for m = 0 and `-d` for
+        // m = -1 (no overflow: d < 2^32).
+        let m = -((bits >> 63) as i64);
+        let d0 = ((w as u64 & 0xFFFF_FFFF) as i64 ^ m) - m;
+        let d1 = (((w >> 32) as u64 & 0xFFFF_FFFF) as i64 ^ m) - m;
+        let d2 = ((w >> 64) as i64 ^ m) - m;
+        let dst = &mut self.limbs[k..k + 3]; // one bounds check
+        dst[0] += d0;
+        dst[1] += d1;
+        dst[2] += d2;
+        self.lo = self.lo.min(k as u8);
+        self.hi = self.hi.max(k as u8 + 2);
 
         self.pending += 1;
         if self.pending >= F64_PENDING_LIMIT {
@@ -262,6 +285,11 @@ impl BinnedAccumulatorF64 {
     fn normalize(&mut self) {
         f64_normalize_limbs(&mut self.limbs);
         self.pending = 0;
+        // Carries (and the sign of a negative sum) may now reach the top
+        // limb; limbs below `lo` stay zero.
+        if self.lo as usize <= self.hi as usize {
+            self.hi = (F64_LIMBS - 1) as u8;
+        }
     }
 
     /// Deterministic, exact merge of two accumulators: `S ← S + S_other`.
@@ -282,9 +310,18 @@ impl BinnedAccumulatorF64 {
                 self.limbs[k] += o[k];
             }
             self.pending = 1;
+            if other.lo <= other.hi {
+                self.lo = self.lo.min(other.lo);
+                self.hi = (F64_LIMBS - 1) as u8;
+            }
         } else {
-            for k in 0..F64_LIMBS {
-                self.limbs[k] += other.limbs[k];
+            // Limbs of `other` outside its window are zero.
+            if other.lo <= other.hi {
+                for k in other.lo as usize..=other.hi as usize {
+                    self.limbs[k] += other.limbs[k];
+                }
+                self.lo = self.lo.min(other.lo);
+                self.hi = self.hi.max(other.hi);
             }
             self.pending += other.pending + 1;
         }
@@ -318,18 +355,35 @@ impl BinnedAccumulatorF64 {
             return f64::NEG_INFINITY;
         }
 
-        // Canonical form, then sign/magnitude.
+        if self.lo > self.hi {
+            return 0.0; // no finite non-zero input: S = 0
+        }
+
+        // Canonical form restricted to the window `lo..=top`, then
+        // sign/magnitude. Limbs outside the touched window `lo..=hi` are
+        // zero. Every limb satisfies |limb| < 2^62 (pending bound), so
+        // carrying `lo..=hi` into `hi + 1` leaves |limb[hi + 1]| ≤ 2^30 + 1,
+        // and carrying that into `hi + 2` leaves limb[hi + 2] ∈ {-1, 0}.
+        // With `top = min(hi + 2, F64_LIMBS - 1)`, limbs `lo..top` end in
+        // `[0, 2^32)` and limb `top` is signed, so S < 0 iff limb[top] < 0.
+        // When top < F64_LIMBS - 1 this is the full canonical form except
+        // that a negative S is not sign-extended above `top`; the sign is
+        // read from `top` instead, and after negation |S| < 2^(32·top) so
+        // the window is the full canonical form of |S| (zeros above). When
+        // top == F64_LIMBS - 1 it is exactly the full normalisation.
+        let wlo = self.lo as usize;
+        let top = (self.hi as usize + 2).min(F64_LIMBS - 1);
         let mut l = self.limbs;
-        f64_normalize_limbs(&mut l);
-        let negative = l[F64_LIMBS - 1] < 0;
+        f64_normalize_range(&mut l, wlo, top);
+        let negative = l[top] < 0;
         if negative {
-            for x in l.iter_mut() {
+            for x in l[wlo..=top].iter_mut() {
                 *x = -*x;
             }
-            f64_normalize_limbs(&mut l);
+            f64_normalize_range(&mut l, wlo, top);
         }
-        let hi = match l.iter().rposition(|&x| x != 0) {
-            Some(i) => i,
+        let hi = match l[wlo..=top].iter().rposition(|&x| x != 0) {
+            Some(i) => wlo + i,
             None => return 0.0,
         };
         // Highest set bit of |S|.
@@ -344,7 +398,7 @@ impl BinnedAccumulatorF64 {
             let lo = h - 52;
             let mut mant = f64_extract_bits(&l, lo, 53);
             let round = f64_extract_bits(&l, lo - 1, 1) == 1;
-            let sticky = f64_any_below(&l, lo - 1);
+            let sticky = f64_any_below(&l, wlo, lo - 1);
             if round && (sticky || mant & 1 == 1) {
                 mant += 1;
             }
@@ -909,6 +963,129 @@ mod tests {
         let mut rl = r.clone();
         rl.merge(&l);
         assert_eq!(rl.finalize().to_bits(), reference);
+    }
+
+    /// The pre-window `finalize` (full 68-limb normalisation), kept as an
+    /// oracle for the touched-limb-window version. Finite part only.
+    fn finalize_full_reference(acc: &BinnedAccumulatorF64) -> f64 {
+        let mut l = acc.limbs;
+        f64_normalize_limbs(&mut l);
+        let negative = l[F64_LIMBS - 1] < 0;
+        if negative {
+            for x in l.iter_mut() {
+                *x = -*x;
+            }
+            f64_normalize_limbs(&mut l);
+        }
+        let hi = match l.iter().rposition(|&x| x != 0) {
+            Some(i) => i,
+            None => return 0.0,
+        };
+        let h = hi * 32 + (63 - (l[hi] as u64).leading_zeros()) as usize;
+        let sign = if negative { 1u64 << 63 } else { 0 };
+        let mag = if h <= 52 {
+            f64_extract_bits(&l, 0, 53)
+        } else {
+            let lo = h - 52;
+            let mut mant = f64_extract_bits(&l, lo, 53);
+            let round = f64_extract_bits(&l, lo - 1, 1) == 1;
+            let sticky = f64_any_below(&l, 0, lo - 1);
+            if round && (sticky || mant & 1 == 1) {
+                mant += 1;
+            }
+            let mut e = (lo + 1) as u64;
+            if mant == 1u64 << 53 {
+                mant >>= 1;
+                e += 1;
+            }
+            if e >= 0x7FF {
+                return f64::from_bits(sign | 0x7FF0_0000_0000_0000);
+            }
+            (e << 52) | (mant & F64_FRAC_MASK)
+        };
+        f64::from_bits(sign | mag)
+    }
+
+    /// Window invariant: every limb outside `lo..=hi` is zero.
+    fn assert_window_invariant(acc: &BinnedAccumulatorF64) {
+        for (k, &x) in acc.limbs.iter().enumerate() {
+            if acc.lo > acc.hi || k < acc.lo as usize || k > acc.hi as usize {
+                assert_eq!(x, 0, "limb {k} outside window [{}, {}]", acc.lo, acc.hi);
+            }
+        }
+    }
+
+    #[test]
+    fn test_window_finalize_matches_full_normalisation() {
+        // Random sums over wide and narrow exponent ranges, both signs,
+        // exact cancellations, subnormals, near-overflow values, merges and
+        // forced carry propagation: the windowed finalize must equal the
+        // full-normalisation finalize bit-for-bit.
+        let mut s = 0x0049_5eed_u64;
+        let mut next = move || {
+            s = s.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut z = s;
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            z ^ (z >> 31)
+        };
+        let mut checked = 0;
+        for case in 0..4000u64 {
+            let n = (next() % 40) as usize;
+            let spread = [2i32, 30, 200, 2000][(case % 4) as usize];
+            let base = (next() % 2000) as i32 - 1000;
+            let mut vals = Vec::with_capacity(n);
+            for _ in 0..n {
+                let r = next();
+                let mant = ((r >> 11) as f64) / (1u64 << 53) as f64; // [0, 1)
+                let e = (base + (r % spread as u64) as i32 - spread / 2).clamp(-1074, 1023);
+                let mut v = mant * f64::powi(2.0, e.max(-1022)) * if e < -1022 { f64::powi(2.0, e + 1022) } else { 1.0 };
+                if r & 1 == 1 {
+                    v = -v;
+                }
+                match r % 29 {
+                    0 => v = f64::MAX * if r & 2 == 0 { 1.0 } else { -1.0 },
+                    1 => v = 5e-324,
+                    2 => v = -0.0,
+                    _ => {}
+                }
+                vals.push(v);
+                if r % 7 == 0 {
+                    vals.push(-v); // exact cancellation partner
+                }
+            }
+            // Single accumulator.
+            let mut a = BinnedAccumulatorF64::new();
+            a.add_slice(&vals);
+            assert_window_invariant(&a);
+            let got = a.finalize();
+            assert_eq!(got.to_bits(), finalize_full_reference(&a).to_bits(), "case {case}");
+            // Split + merge (both normal and forced-normalisation merge path).
+            let cut = if vals.is_empty() { 0 } else { (next() as usize) % (vals.len() + 1) };
+            let mut l = BinnedAccumulatorF64::new();
+            l.add_slice(&vals[..cut]);
+            let mut r = BinnedAccumulatorF64::new();
+            r.add_slice(&vals[cut..]);
+            let mut lr = l.clone();
+            lr.merge(&r);
+            assert_window_invariant(&lr);
+            assert_eq!(lr.finalize().to_bits(), got.to_bits(), "merge case {case}");
+            let mut lr2 = l.clone();
+            lr2.pending = F64_PENDING_LIMIT - 1;
+            lr2.merge(&r);
+            assert_window_invariant(&lr2);
+            assert_eq!(lr2.finalize().to_bits(), got.to_bits(), "forced merge case {case}");
+            assert_eq!(finalize_full_reference(&lr2).to_bits(), got.to_bits());
+            // add()-triggered normalisation half way.
+            let mut b = BinnedAccumulatorF64::new();
+            b.add_slice(&vals[..cut]);
+            b.pending = F64_PENDING_LIMIT - 1;
+            b.add_slice(&vals[cut..]);
+            assert_window_invariant(&b);
+            assert_eq!(b.finalize().to_bits(), got.to_bits(), "add-normalise case {case}");
+            checked += 1;
+        }
+        assert_eq!(checked, 4000);
     }
 
     #[test]
