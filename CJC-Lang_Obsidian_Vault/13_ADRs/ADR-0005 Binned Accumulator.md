@@ -8,7 +8,7 @@ source: docs/adr/ADR-0005-exponent-binned-accumulator.md
 
 # ADR-0005 — Exponent-Binned Accumulator for Order-Invariant Summation
 
-**Status:** Accepted · **Date:** 2024-01-20
+**Status:** Accepted · **Date:** 2024-01-20 · **Amended by** [[ADR-0049 Exact Order-Invariant Binned Summation]] (2026-12-03): the per-bin f64 version below was not actually order-invariant; the accumulator is now exact.
 
 ## The decision
 
