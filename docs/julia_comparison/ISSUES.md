@@ -82,7 +82,7 @@ gradient through without reducing the broadcast dimensions.
 - The accumulator's header says it is "commutative + associative". The determinism contract relies on that to give the same results at any thread count and with any chunking.
 
 **Acceptance criteria**
-- ADR-A is written and accepted, with a measured cost on `sum`/`dot`/`mean` (interleaved A/B, allocation counts).
+- ADR-A is written and accepted, with a measured cost on `sum`/`dot`/`mean` (interleaved A/B, allocation counts). **Done:** ADR-0049, 2026-12-03.
 - The accumulator becomes exact within each bin: TwoSum with error carry, or an integer long accumulator.
 - Probe P5 prints `true`, and both orders give 3.0000000000000004, the exact result.
 - Harness S2 permutation test: exactly 1 distinct bit pattern across 16 permutations × 3 chunkings for all inputs, including the Ogita–Rump–Oishi sequences.

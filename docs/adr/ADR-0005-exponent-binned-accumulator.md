@@ -40,6 +40,9 @@ The accumulator maintains a `[f64; 64]` bucket array indexed by the exponent bit
 
 ## Amendment (2026-11-10, bug P5): exact superaccumulator
 
+Decision record, measured A/B cost and alternatives considered: ADR-0049,
+`CJC-Lang_Obsidian_Vault/13_ADRs/ADR-0049 Exact Order-Invariant Binned Summation.md`.
+
 The binned implementation was **not** order-invariant: within a bin it did
 plain IEEE `bins[e] += v`, which rounds, so e.g. with `b = 1 + 2^-52`,
 `[1, b, b]` summed to `3.0` but `[b, b, 1]` to `3.0000000000000004`; the

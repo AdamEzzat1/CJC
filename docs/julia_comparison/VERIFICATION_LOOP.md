@@ -50,7 +50,7 @@ of fooling ourselves.
 - **Known gaps:**
   - The `1 - normal_cdf(|z|)` p-value tails in `hypothesis.rs` still cancel.
   - `cond()` still uses `eigh(AᵀA)`.
-  - Binned `sum` is about 4× slower (release, noisy machine).
+  - Binned `sum` on 10⁶ values is about 3× slower; `dot` about 1.65×; short sums are faster. Accepted in ADR-0049 (interleaved A/B, 2026-12-03).
   - dmath's `exp(1.0)` = 2.7182818284590455 is 1 ulp above the correctly rounded `e`. That is the known fdlibm result, not a regression.
 
 ## What does not count as evidence

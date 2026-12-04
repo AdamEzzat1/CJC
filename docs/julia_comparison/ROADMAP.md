@@ -96,7 +96,7 @@ Each is a *proposal*: the number is reserved only when the ADR is written.
 
 | Letter | Proposed number | Title | Decision to make |
 |---|---|---|---|
-| ADR-A | 0049 | Order-invariant binned summation | Make each bin exact: per-bin TwoSum with a carry, or a fixed-point long accumulator (ExBLAS-style), so the sum is independent of order and chunking. Measure the cost on the `sum`/`dot` hot paths |
+| ADR-A | 0049 (**written, accepted 2026-12-03**) | Order-invariant binned summation | Make each bin exact: per-bin TwoSum with a carry, or a fixed-point long accumulator (ExBLAS-style), so the sum is independent of order and chunking. Measure the cost on the `sum`/`dot` hot paths |
 | ADR-B | 0050 | Exact higher-order AD | Forward-over-reverse HVP plus a `Jet<N>` Taylor type; remove FD from the `hessian*` APIs or rename them `*_fd` |
 | ADR-C | 0051 | Runtime callbacks into executors | One `CallbackHost` trait implemented by both executors, so runtime builtins (ODE, root finding, quadrature, custom AD rules) can call `.cjcl` closures. Calls happen in a deterministic order, with no re-entrancy into the GC from NoGC paths |
 | ADR-D | 0052 | Deterministic ODE solver family | Tableau-driven RK (DP5 with FSAL and dense output); Rodas5P-class Rosenbrock and BDF with a fixed Newton policy; symplectic; event location; adjoint with a fixed checkpoint schedule. All norms compensated; `powf` via dmath |
