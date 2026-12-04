@@ -1108,7 +1108,169 @@ pub fn dispatch_quantum(name: &str, args: &[Value]) -> Result<Option<Value>, Str
             Ok(Some(args[0].clone()))
         }
 
+        // =======================================================================
+        // Tensor-network backend (ADR-0056, phase C4)
+        // =======================================================================
+        "qtn_circuit" => {
+            // A circuit value like qubits(n), but wider than the statevector
+            // cap: the gate builtins apply to it, the statevector observables
+            // refuse it, the qtn_* builtins contract it as a network.
+            let n = extract_in_range(args, 0, "n_qubits", 1, crate::tensor_network::MAX_TN_QUBITS)?;
+            Ok(Some(wrap_circuit(Circuit::new(n))))
+        }
+
+        "qtn_amplitude" => {
+            // qtn_amplitude(circuit, bits[, max_intermediate[, max_slices]]) -> Complex
+            let cfg = extract_tn_config(args, 2)?;
+            let v = with_circuit(&args[0], |c| {
+                let bits = extract_bitstring(&args[1], c.n_qubits(), "qtn_amplitude")?;
+                crate::tensor_network::amplitude(c, &bits, &cfg).map(|r| r.0)
+            })?;
+            Ok(Some(Value::Complex(v)))
+        }
+
+        "qtn_amplitudes" => {
+            // qtn_amplitudes(circuit, [bits, ...][, max_intermediate[, max_slices]]) -> [Complex]
+            let cfg = extract_tn_config(args, 2)?;
+            let v = with_circuit(&args[0], |c| {
+                let list = match &args[1] {
+                    Value::Array(a) => a,
+                    other => {
+                        return Err(format!(
+                            "qtn_amplitudes: bitstrings must be an array, got {}",
+                            other.type_name()
+                        ))
+                    }
+                };
+                let bits = list
+                    .iter()
+                    .map(|b| extract_bitstring(b, c.n_qubits(), "qtn_amplitudes"))
+                    .collect::<Result<Vec<_>, _>>()?;
+                crate::tensor_network::amplitudes(c, &bits, &cfg).map(|r| r.0)
+            })?;
+            Ok(Some(Value::Array(Rc::new(v.into_iter().map(Value::Complex).collect()))))
+        }
+
+        "qtn_expectation" => {
+            // qtn_expectation(circuit, pauli[, max_intermediate[, max_slices]]) -> f64
+            let cfg = extract_tn_config(args, 2)?;
+            let v = with_circuit(&args[0], |c| {
+                let ops = extract_pauli_string(args, 1, c.n_qubits(), "qtn_expectation")?;
+                crate::tensor_network::expectation(c, &ops, &cfg).map(|r| r.0)
+            })?;
+            Ok(Some(Value::Float(v.re)))
+        }
+
+        "qtn_cost" => {
+            // qtn_cost(circuit, query[, max_intermediate[, max_slices]])
+            //   -> [multiply_adds, largest_intermediate, n_slices]
+            // The query is a bitstring (amplitude) or a Pauli string
+            // (expectation). Nothing is contracted. n_slices is 0 when the
+            // contraction would be refused under the cap.
+            use crate::tensor_network::{PathStrategy, TensorNetwork};
+            let cfg = extract_tn_config(args, 2)?;
+            let out = with_circuit(&args[0], |c| {
+                let n = c.n_qubits();
+                let is_bits = match &args[1] {
+                    Value::String(s) => s.chars().all(|ch| ch == '0' || ch == '1'),
+                    _ => true,
+                };
+                let net = if is_bits {
+                    TensorNetwork::amplitude(c, &extract_bitstring(&args[1], n, "qtn_cost")?)?
+                } else {
+                    let ops = extract_pauli_string(args, 1, n, "qtn_cost")?;
+                    TensorNetwork::expectation(c, &ops, cfg.lightcone)?
+                };
+                let clamp = |x: u128| Value::Int(x.min(i64::MAX as u128) as i64);
+                // The unsliced cost of the chosen path, whatever the cap.
+                let free = crate::tensor_network::TnConfig {
+                    max_intermediate: u128::MAX,
+                    max_slices: 1,
+                    strategy: PathStrategy::Auto,
+                    lightcone: cfg.lightcone,
+                };
+                let p = net.plan(&free)?;
+                let slices = net.plan(&cfg).map(|q| q.n_slices).unwrap_or(0);
+                Ok(vec![clamp(p.macs), clamp(p.largest_intermediate), clamp(slices)])
+            })?;
+            Ok(Some(Value::Array(Rc::new(out))))
+        }
+
         _ => Ok(None),
+    }
+}
+
+/// Optional `max_intermediate` (elements) and `max_slices` arguments of the
+/// `qtn_*` builtins, starting at `idx`.
+fn extract_tn_config(
+    args: &[Value],
+    idx: usize,
+) -> Result<crate::tensor_network::TnConfig, String> {
+    let mut cfg = crate::tensor_network::TnConfig::default();
+    if args.len() > idx {
+        cfg.max_intermediate = extract_at_least(args, idx, "max_intermediate", 1)? as u128;
+    }
+    if args.len() > idx + 1 {
+        cfg.max_slices = extract_at_least(args, idx + 1, "max_slices", 1)? as u128;
+    }
+    if args.len() > idx + 2 {
+        return Err(format!(
+            "too many arguments: expected at most {}, got {}",
+            idx + 2,
+            args.len()
+        ));
+    }
+    Ok(cfg)
+}
+
+/// A basis state for the tensor-network builtins: a string of '0'/'1' with
+/// character k giving qubit k (like Pauli strings), or an integer whose bit k
+/// gives qubit k (the `q_amplitudes` index; circuits of at most 62 qubits).
+fn extract_bitstring(val: &Value, n_qubits: usize, what: &str) -> Result<Vec<u8>, String> {
+    match val {
+        Value::String(s) => {
+            let bits = s
+                .chars()
+                .map(|c| match c {
+                    '0' => Ok(0u8),
+                    '1' => Ok(1u8),
+                    other => Err(format!(
+                        "{}: invalid bit '{}' in \"{}\" (expected 0 or 1)",
+                        what, other, s
+                    )),
+                })
+                .collect::<Result<Vec<u8>, String>>()?;
+            if bits.len() != n_qubits {
+                return Err(format!(
+                    "{}: bitstring \"{}\" has {} characters, expected one per qubit ({})",
+                    what,
+                    s,
+                    bits.len(),
+                    n_qubits
+                ));
+            }
+            Ok(bits)
+        }
+        Value::Int(i) => {
+            if n_qubits > 62 {
+                return Err(format!(
+                    "{}: an integer basis index needs at most 62 qubits, the circuit has {}; pass a bitstring",
+                    what, n_qubits
+                ));
+            }
+            if *i < 0 || (*i as u64) >> n_qubits != 0 {
+                return Err(format!(
+                    "{}: basis index {} out of range for {} qubits",
+                    what, i, n_qubits
+                ));
+            }
+            Ok((0..n_qubits).map(|q| ((*i >> q) & 1) as u8).collect())
+        }
+        other => Err(format!(
+            "{}: basis state must be a bitstring or an integer, got {}",
+            what,
+            other.type_name()
+        )),
     }
 }
 
@@ -1807,11 +1969,12 @@ fn min_arity(name: &str) -> Option<usize> {
         | "stabilizer_n_qubits" | "density_new" | "density_trace" | "density_purity"
         | "density_entropy" | "density_probs" | "qec_repetition_code" | "qec_surface_code"
         | "quantum_inspect" | "q_fermion_new" | "q_fermion_n_terms" | "q_copy"
-        | "density_from_state" | "q_to_qasm" | "q_from_qasm" => 1,
+        | "density_from_state" | "q_to_qasm" | "q_from_qasm" | "qtn_circuit" => 1,
         "q_h" | "q_x" | "q_y" | "q_z" | "q_s" | "q_t" | "q_measure" | "mps_h" | "mps_x"
         | "mps_z_expectation" | "stabilizer_h" | "stabilizer_s" | "stabilizer_x"
         | "stabilizer_y" | "stabilizer_z" | "qec_decode" | "q_fermion_expectation"
-        | "q_zne_mitigate" | "q_scale_noise" | "mps_mixed_canonicalize" | "q_expect_pauli" => 2,
+        | "q_zne_mitigate" | "q_scale_noise" | "mps_mixed_canonicalize" | "q_expect_pauli"
+        | "qtn_amplitude" | "qtn_amplitudes" | "qtn_expectation" | "qtn_cost" => 2,
         "q_rx" | "q_ry" | "q_rz" | "q_cx" | "q_cnot" | "q_cz" | "q_swap" | "q_sample"
         | "mps_ry" | "mps_cnot" | "mps_swap" | "stabilizer_cnot" | "stabilizer_measure"
         | "density_gate" | "density_cnot" | "density_depolarize" | "density_dephase"

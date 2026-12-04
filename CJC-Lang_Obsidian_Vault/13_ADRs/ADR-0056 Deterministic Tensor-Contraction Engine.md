@@ -273,3 +273,154 @@ the last axis, which is why the attention example builds its row softmax
 from `exp`, `einsum` and `div`. The method-style `GradGraph` API in the
 executors (`g.matmul(a, b)`) has no `einsum` method yet; use
 `grad_graph_einsum`.
+
+## Quantum tensor networks (phase C4)
+
+`cjc-quantum::tensor_network` builds a circuit as a network of engine
+operands (`DenseOperand<ComplexF64>`) and contracts it with the engine's
+pairwise kernel. The engine itself (optimiser, kernel, exact sums) is
+unchanged; C4 only chooses paths and slices.
+
+### API
+
+| Rust | `.cjcl` builtin | Result |
+|---|---|---|
+| `amplitude(c, bits, cfg)` | `qtn_amplitude(circ, bits [, max_intermediate [, max_slices]])` | ⟨x\|U\|0⟩ (Complex) |
+| `amplitudes(c, &[bits], cfg)` | `qtn_amplitudes(circ, [bits…] […])` | one plan, re-used per bitstring |
+| `expectation(c, paulis, cfg)` | `qtn_expectation(circ, "ZIX…" […])` | ⟨0\|U†OU\|0⟩ (Float, the real part) |
+| `TensorNetwork::plan(cfg)` | `qtn_cost(circ, bits_or_paulis […])` | `[multiply-adds, largest intermediate, n_slices]`, before any contraction |
+| — | `qtn_circuit(n)` | a circuit handle, 1 ≤ n ≤ 4096 (no statevector) |
+
+- Bitstrings are a `0/1` string (character k = qubit k) or, for n ≤ 62, an
+  integer whose bit q is qubit q. Pauli strings use the same order.
+- `Circuit::execute` now refuses n > `MAX_STATEVECTOR_QUBITS` (26) with an
+  error that points to the `qtn_*` builtins, instead of asserting.
+
+### Network construction
+
+- A dense k-qubit gate is one tensor with labels `[out…, in…]`.
+- Diagonal gates (Z, S, T, Rz, CZ) are **hyperedges**: one tensor on the
+  existing wire labels, with no new label. This keeps diagonal-heavy
+  circuits narrow.
+- **Expectation** uses the doubled network ⟨0|U† O U|0⟩:
+  - the bra half uses `conj(M)` with in/out swapped (the conjugate, not the
+    adjoint, because the labels already run backwards);
+  - the Pauli operator sits between the two halves;
+  - with `lightcone = true` (the default), gates outside the backward light
+    cone of O are dropped on both sides, since U†U = I there.
+
+### Path strategy (`TN_PATH_VERSION = 1`)
+
+Candidates:
+- **QubitSweep** orders tensors by (qubit column, time, role, index).
+- **TimeSweep** orders them by (time, role, column, index).
+- **Engine** is the C2 optimiser, which is a DP for ≤ 12 operands and greedy
+  above that. It is a candidate only with ≤ `ENGINE_MAX_OPERANDS` (400)
+  tensors, because greedy planning is super-linear (about 220 ms at 511
+  tensors).
+
+Before a sweep:
+- single-wire tensors are fused (union-find) into their nearest neighbour on
+  the same side (ket or bra);
+- each fused group is placed at its multi-qubit anchor.
+
+Fusion took the 40-qubit doubled expectation from 5.3 s to 63 ms. Fusing
+across ket and bra, or placing a group at its earliest member, instead
+produced intermediates of 2^26.
+
+`Auto` picks the lexicographic minimum of these four fields, all from a
+count-based `profile` that reproduces the engine's `path_cost` exactly
+(tested):
+1. exceeds the cap;
+2. multiply-adds;
+3. largest intermediate;
+4. strategy rank.
+
+The chosen path is executed by `execute_path`, which takes the same pairwise
+steps in the same operand order as `contract_network`, so it gives the same
+bits. The path is part of the result's semantics, as in D1. Changing the
+sweeps, the fusion or the Auto key moves bits and must bump
+`TN_PATH_VERSION`.
+
+### Memory cap and slicing
+
+`TnConfig { max_intermediate (default 2^24 elements = 256 MiB),
+max_slices (default 2^16), strategy, lightcone }`.
+
+If the chosen path's largest intermediate is above the cap:
+- **Label choice.** Labels are sliced greedily. Each step takes the label of
+  the current largest intermediate that minimises (largest, multiply-adds,
+  label id).
+- **Fast refusal.** The planner refuses at once when no permitted slice
+  count could reach the cap, because fixing a label divides an intermediate
+  by at most its size.
+- **Summation.** Slices are enumerated in mixed-radix lexicographic order of
+  the sliced labels' values. Each output element is summed in
+  `BinnedAccumulatorF64` (real and imaginary parts separately). The slice
+  sum is exact, so its order does not matter. On the 3×4 grid test, the
+  256-slice amplitude is bit-identical to the unsliced one.
+- **Refusal message.** The refusal is an `Err` returned before any
+  contraction. It names the largest intermediate, the cap, the path and the
+  reason.
+
+### Limits
+
+- **Cost.** Cost is exponential in the contraction width, which is roughly
+  the treewidth of the circuit's line graph. Shallow circuits (brickwork,
+  depth ≤ about 6, light-cone-limited observables) are cheap at 40+ qubits.
+- **Deep circuits.** Deep random 2-D circuits stay exponential. The cap
+  turns that into an early, clear refusal, not an out-of-memory error.
+- **Paths are not globally optimal.** They come from a fixed, deterministic
+  heuristic, not a hyper-optimiser.
+- **Gates.** Any `Gate` is built from `Gate::matrix` (Toffoli is a dense 3-qubit tensor; the corpus has none). Mid-circuit
+  measurement and noise are not supported.
+
+### Verification (`tests/test_quantum_tensor_network.rs`, 12 tests + 8 unit tests)
+
+- **Statevector corpus, ≤ 20 qubits.** 13 circuits: GHZ, random 1-D, brickwork, 2-D grids
+  and QFT-like circuits. Amplitudes are checked against
+  `tol = 16·g·2⁻⁵³` and expectations against `32·(g+1)·2⁻⁵³`, where g is the
+  gate count. The worst observed errors are 2.1e-3 and 4.2e-3 of the
+  tolerance.
+- **Expectation oracle.** The oracle is an independent ⟨ψ|P|ψ⟩ written in
+  the test (see the finding below).
+- **1-D circuits against MPS** (`MpsState::apply_gate` and `amplitude`,
+  added for this purpose). The worst error is 1.7e-4 of the tolerance.
+- **40-qubit depth-4 brickwork against exact-bond MPS** (bond ≤ 16): 8
+  amplitudes and ZZ expectations. There are also closed forms: 40-qubit
+  GHZ amplitudes (exact), ⟨Z₀Z₃₉⟩ = ⟨X^⊗40⟩ = 1 and ⟨Z₇⟩ = 0, and product-state amplitudes Π cos/sin(θ_q/2).
+- **Light cone and forced strategies** agree to rounding.
+- **Sliced vs unsliced** at three caps.
+- **Over-the-cap refusal** happens before any contraction.
+- **Golden hash** `0x6b684a1b1532d586` over 11 result values (40-qubit
+  amplitudes and expectations, a grid amplitude, a 256-slice amplitude, a
+  QFT expectation). It was the same in debug and release.
+- **Determinism and parity.** Repeated runs are bit-identical, and the
+  `qtn_*` builtins give identical results in `cjc-eval` and `cjc-mir-exec`.
+- **Mutation checks.**
+  - Removing `conj` on the bra side fails 6 of the 12 tests: statevector
+    expectations, the light cone, MPS, 40-qubit, builtins and golden.
+  - Dropping the first or the last slice fails the sliced-vs-unsliced test.
+    The golden hash does not catch it, because those slices of the golden
+    network contribute exactly zero.
+
+### Measured cost (40-qubit depth-4 brickwork, release, Windows 11)
+
+- 780 gates become 860 tensors. Auto picks `qubit_sweep`: 19,148 multiply-adds, largest intermediate 32 elements, no slicing.
+- 8 amplitudes, including planning once and building the network: **54 ms median** (53.4–61.3 ms, 5 runs), single-threaded. The same in debug: about 0.57 s.
+- Before same-side fusion, the same circuit took 289,976 multiply-adds, 1,024-element intermediates and about 0.5 s.
+- For comparison, a 40-qubit statevector needs 2^40 × 16 B = 16 TiB, and `Circuit::execute` now refuses it.
+
+### Finding: odd-Y sign in the statevector Pauli expectation
+
+`FermionicHamiltonian::expectation`, which is behind `q_expect_pauli`, sums
+`conj(ψ_k)·phase_k·ψ_k'` where `P|k⟩ = phase_k|k'⟩`. That is the complex
+conjugate of each term of ⟨ψ|P|ψ⟩.
+
+The error is invisible for Pauli strings with an even number of Y, whose
+phases are real. With an odd number of Y it flips the sign: for
+Rx(π/2)|0⟩, `q_expect_pauli` gives ⟨Y⟩ = +1 where the true value is −1.
+
+The tensor network gives −1. The fix is outside C4's scope, so this was
+not changed. The C4 tests compare against `q_expect_pauli` only for strings
+with an even number of Y.

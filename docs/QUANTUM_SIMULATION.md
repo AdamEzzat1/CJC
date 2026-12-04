@@ -603,7 +603,7 @@ density_purity(dm: QuantumDensity) -> f64
 The type checker enforces that, e.g., `mps_h` receives a `QuantumMps` not a `QuantumCircuit`,
 and that `stabilizer_measure` returns `i64`.
 
-## Builtin Reference (all 84 quantum builtins)
+## Builtin Reference (all 89 quantum builtins)
 
 Generated from the match arms, argument extractors, and `min_arity` table in
 `crates/cjc-quantum/src/dispatch.rs`, and the signatures in `cjc-types`
@@ -617,7 +617,7 @@ returns a runtime error (never a crash) on bad input.
 Column key:
 - **Pure:** ✓ = has a `"pure"`-backend implementation; *in* = accepts
   pure-backend input by converting it; — = default backend only.
-- **Typed:** ✓ = has a `cjc-types` signature (67 of 84).
+- **Typed:** ✓ = has a `cjc-types` signature (72 of 89).
 - `[x]` = optional argument. A *state* is a circuit or a statevector
   (ADR-0045). *Handle* = the state is changed in place (ADR-0044).
 
@@ -642,6 +642,27 @@ Column key:
 | `q_copy(value)` | same kind | ✓ | ✓ | deep copy of any quantum value |
 | `q_to_qasm(circuit)` | `String` | ✓ | ✓ | OpenQASM 2.0; angles round-trip exactly |
 | `q_from_qasm(text[, "pure"])` | circuit | ✓ | ✓ | subset: `h x y z s t rx ry rz cx cz swap ccx id barrier`, trailing `measure`; anything else is an error |
+
+### Tensor networks (ADR-0056, phase C4)
+
+Circuits built with `qtn_circuit` are ordinary circuit values (every gate
+builtin applies) that may be wider than the statevector's 26 qubits. The
+`qtn_*` builtins contract the circuit as a tensor network instead of
+simulating 2^n amplitudes; they also accept any `qubits(n)` circuit. Cost
+grows with the circuit's contraction width (treewidth), not its qubit count:
+shallow and 1-D circuits are cheap at 40+ qubits, deep random circuits stay
+exponential. `[max_intermediate[, max_slices]]` are optional limits: the
+largest intermediate tensor in complex elements (default 2^24 = 256 MiB) and
+the number of slices allowed (default 2^16; 1 disables slicing). A query that
+cannot fit is refused with an error before anything is contracted.
+
+| Builtin | Returns | Pure | Typed | Notes |
+|---|---|---|---|---|
+| `qtn_circuit(n_qubits)` | circuit | — | ✓ | 1 ≤ n ≤ 4096; statevector observables (`q_probs`, …) refuse n > 26 |
+| `qtn_amplitude(circuit, bits[, max_intermediate[, max_slices]])` | `Complex` | — | ✓ | ⟨x\|U\|0⟩; `bits` is `"0110"` (character k = qubit k) or an integer whose bit k is qubit k (n ≤ 62) |
+| `qtn_amplitudes(circuit, [bits, …][, max_intermediate[, max_slices]])` | `[Complex]` | — | ✓ | one plan for the whole batch |
+| `qtn_expectation(circuit, pauli[, max_intermediate[, max_slices]])` | `f64` | — | ✓ | ⟨0\|U†PU\|0⟩, e.g. `"ZIIX"`; gates outside the observable's light cone are skipped |
+| `qtn_cost(circuit, query[, max_intermediate[, max_slices]])` | `[i64]` | — | ✓ | `[multiply_adds, largest_intermediate, n_slices]` without contracting; `query` is a bitstring or a Pauli string; `n_slices` = 0 when the query would be refused |
 
 ### MPS (handles)
 

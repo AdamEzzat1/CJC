@@ -2106,6 +2106,25 @@ fn register_quantum_builtins(env: &mut TypeEnv) {
     // OpenQASM 2.0 interchange.
     q_sig(env, "q_to_qasm", vec![("circuit", QuantumCircuit)], Str);
     q_sig(env, "q_from_qasm", vec![("text", Str)], QuantumCircuit);
+    // Tensor-network backend (ADR-0056 C4): circuits wider than 26 qubits,
+    // queried by contraction. Optional trailing (max_intermediate, max_slices).
+    q_sig(env, "qtn_circuit", vec![("n", I64)], QuantumCircuit);
+    let tn_limits = [vec![], vec![("max_intermediate", I64)],
+        vec![("max_intermediate", I64), ("max_slices", I64)]];
+    for extra in &tn_limits {
+        let with = |base: Vec<(&'static str, Type)>| -> Vec<(&'static str, Type)> {
+            base.into_iter().chain(extra.iter().cloned()).collect()
+        };
+        for bits in [Str, I64] {
+            q_sig(env, "qtn_amplitude", with(vec![("circuit", QuantumCircuit), ("bits", bits.clone())]), Complex);
+            q_sig(env, "qtn_cost", with(vec![("circuit", QuantumCircuit), ("query", bits)]),
+                Array { elem: Box::new(I64), len: 0 });
+        }
+        q_sig(env, "qtn_amplitudes", with(vec![
+            ("circuit", QuantumCircuit), ("bits", Array { elem: Box::new(Str), len: 0 }),
+        ]), Array { elem: Box::new(Complex), len: 0 });
+        q_sig(env, "qtn_expectation", with(vec![("circuit", QuantumCircuit), ("pauli", Str)]), F64);
+    }
     // ADR-0044: q_copy returns an independent copy of the same kind of value.
     for t in [
         QuantumCircuit, QuantumStatevector, QuantumMps, QuantumStabilizer, QuantumDensity,
