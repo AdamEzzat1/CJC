@@ -114,6 +114,23 @@ pub fn value_to_usize_vec(val: &Value) -> Result<Vec<usize>, String> {
 }
 
 /// Extract a `&Tensor` from a `Value::Tensor`.
+/// Convert a `.cjcl` contraction path (`[[0, 1], [0, 1]]`) to a `Path`.
+fn value_to_path(steps: &[Value]) -> Result<Vec<Vec<usize>>, String> {
+    steps
+        .iter()
+        .map(|st| match st {
+            Value::Array(ix) => ix
+                .iter()
+                .map(|v| match v {
+                    Value::Int(i) if *i >= 0 => Ok(*i as usize),
+                    _ => Err("einsum: path entries must be non-negative integers".to_string()),
+                })
+                .collect(),
+            _ => Err("einsum: path must be an array of arrays, e.g. [[0, 1], [0, 1]]".to_string()),
+        })
+        .collect()
+}
+
 pub fn value_to_tensor(val: &Value) -> Result<&Tensor, String> {
     match val {
         Value::Tensor(t) => Ok(t),
@@ -4188,11 +4205,45 @@ pub fn dispatch_builtin(name: &str, args: &[Value]) -> Result<Option<Value>, Str
                 Value::String(s) => s.as_str().to_string(),
                 _ => return Err("einsum: first arg must be notation string".into()),
             };
-            let tensors: Vec<&Tensor> = args[1..].iter()
+            // An optional trailing array pins the contraction order, in the
+            // opt_einsum linear format: [[0, 1], [0, 1], ...].
+            let (tensor_args, path) = match args.last() {
+                Some(Value::Array(p)) if args.len() >= 3 => {
+                    (&args[1..args.len() - 1], Some(value_to_path(p)?))
+                }
+                _ => (&args[1..], None),
+            };
+            let tensors: Vec<&Tensor> = tensor_args.iter()
                 .map(value_to_tensor)
                 .collect::<Result<_, _>>()?;
-            let result = Tensor::einsum(&notation, &tensors).map_err(|e| format!("{e}"))?;
+            let result = match &path {
+                Some(p) => Tensor::einsum_with_path(&notation, &tensors, p),
+                None => Tensor::einsum(&notation, &tensors),
+            }
+            .map_err(|e| format!("{e}"))?;
             Ok(Some(Value::Tensor(result)))
+        }
+        // einsum_path(notation, t1, ..., tn) -> [path, macs, largest_intermediate]
+        // The order einsum would use for these shapes (ADR-0056). Only the
+        // shapes of the tensors are read.
+        "einsum_path" => {
+            let notation = match args.first() {
+                Some(Value::String(s)) => s.as_str().to_string(),
+                _ => return Err("einsum_path: first arg must be notation string".into()),
+            };
+            let shapes: Vec<Vec<usize>> = args[1..].iter()
+                .map(|v| value_to_tensor(v).map(|t| t.shape().to_vec()))
+                .collect::<Result<_, _>>()?;
+            let info = Tensor::einsum_path(&notation, &shapes).map_err(|e| format!("{e}"))?;
+            let path = info.path.iter()
+                .map(|step| Value::Array(Rc::new(step.iter().map(|&i| Value::Int(i as i64)).collect())))
+                .collect();
+            let clamp = |x: u128| Value::Int(x.min(i64::MAX as u128) as i64);
+            Ok(Some(Value::Array(Rc::new(vec![
+                Value::Array(Rc::new(path)),
+                clamp(info.macs),
+                clamp(info.largest_intermediate),
+            ]))))
         }
         // -- Phase 2: Reshape enhancements -------------------------------------
         "tensor_unsqueeze" => {
