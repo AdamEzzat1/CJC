@@ -157,6 +157,39 @@ Reference points, new build only:
   `new`/`finalize` cost dominates, while `matmul` at that size uses Kahan.
   Speeding up short exact sums is phase C5; it cannot change bits.
 
+### After phase C5 (kernel speed, no bits changed)
+
+C5 made two changes, each verified bit-identical:
+- **Tiled `matmul`:** a register-blocked 4×8 AVX2 kernel with packed B
+  panels. It keeps multiply-then-add, starts every element at +0.0 and
+  sums k in increasing order. NaN payloads still match the old kernel.
+  - Measured 1.5–3.3× faster, from 64³ to 512³.
+  - The workspace suite passed on that branch: 12,406 passed, 0 failed.
+- **Exact accumulator:** it now tracks which limbs are touched, so
+  `finalize` and `merge` scan only those, and `add` is branch-free.
+  - 1.7× faster for 24-term sums and 1.2–1.3× for 10⁶ terms.
+  - The Fraction oracle and the 4,000-sum equivalence test pass.
+
+Re-measured on the merged branch. Five rounds, each the median of 9
+batches; the table gives the median ratio and its range.
+
+| Case | `einsum` | `matmul` equivalent | Ratio |
+|---|---:|---:|---|
+| 24×24 product | 119 µs (was 231) | 42 µs | 2.85× (2.53–3.23) |
+| Chain of three 24×24 | 210 µs (was 484) | 80 µs | 2.88× (2.27–3.84) |
+| 96×96 product | 5.87 ms (was 10.0) | 263 µs | 22× (21–25) |
+
+The exit ratios are still not met. At 24×24 the remaining gap is the
+exact add (a 128-bit shift and limb adds) against a plain f64 add.
+
+At 96×96 the gap is structural: `matmul`'s tiled path is now a SIMD GEMM,
+while `einsum` sums every element exactly. Closing it requires option 2 of
+D2, a fixed-order SIMD GEMM per step, as the *default* `einsum`
+summation, with exact summation behind a strict mode. That changes
+`einsum`'s bits and weakens its guarantee from correctly rounded per step
+to deterministic per shape. It is left as an open decision for the
+project owner. It is not taken here.
+
 ## Verification
 
 - **Value oracle.** `einsum_oracle.py` computes every pairwise step with
