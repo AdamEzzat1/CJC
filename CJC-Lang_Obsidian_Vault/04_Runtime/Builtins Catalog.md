@@ -49,7 +49,7 @@ From README and survey:
 | Regularized regression | 3 | `ridge_regression`, `lasso_regression`, `elastic_net` (see [[Regularized Regression]]) |
 | Date / time | 10+ | `parse_date`, `date_format`, `year`, `month`, `day`, `hour`, `minute`, `second`, `date_diff`, `date_add`, `now` (see [[Date Time Surface]]) |
 | NA handling | 5 | `is_na`, `fill_na`/`fillna`, `drop_na`, `is_not_null`, `coalesce` (see [[NA Handling]]) |
-| Tensor ops | many | `reshape`, `slice`, `broadcast`, `einsum`, `sparse_matmul`, `transpose` |
+| Tensor ops | many | `reshape`, `slice`, `broadcast`, `einsum`, `einsum_path`, `sparse_matmul`, `transpose` |
 | Strings | some | `str_upper`, `str_lower`, `str_split`, `str_join`, `str_contains` |
 | Arrays | some | `sort`, `push`, `flatten`, `argmax`, `argsort` |
 | I/O | some | `file_read`, `file_write`, `json_parse`, `datetime_from_parts` |
