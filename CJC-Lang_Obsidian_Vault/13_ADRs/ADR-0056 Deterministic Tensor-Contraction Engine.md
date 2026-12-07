@@ -187,8 +187,10 @@ while `einsum` sums every element exactly. Closing it requires option 2 of
 D2, a fixed-order SIMD GEMM per step, as the *default* `einsum`
 summation, with exact summation behind a strict mode. That changes
 `einsum`'s bits and weakens its guarantee from correctly rounded per step
-to deterministic per shape. It is left as an open decision for the
-project owner. It is not taken here.
+to deterministic per shape.
+
+**Owner decision (2026-12-06):** keep exact summation in `einsum` for now
+and revisit option 2 later. The exit ratios stay unmet by choice.
 
 ## Verification
 
