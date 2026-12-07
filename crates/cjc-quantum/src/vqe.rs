@@ -20,7 +20,7 @@
 //! - Sign-stabilized SVD ensures bit-identical bond truncation
 
 use cjc_repro::dmath;
-use crate::mps::Mps;
+use crate::mps::{left_accumulate, left_env_conj, right_accumulate, right_env_conj, Mps};
 use cjc_runtime::complex::ComplexF64;
 
 // ---------------------------------------------------------------------------
@@ -127,30 +127,14 @@ fn transfer_matrix_identity_right(
 ) -> Vec<Vec<ComplexF64>> {
     let bl = tensor.bond_left;
     let br = tensor.bond_right;
-    let env_rows = env.len();
-    let env_cols = env[0].len();
-    assert_eq!(env_rows, br);
-    assert_eq!(env_cols, br);
+    assert_eq!(env.len(), br);
+    assert_eq!(env[0].len(), br);
 
+    // Two passes, O(chi^3): W^s = env^T · conj(A^s)^T, then T += W^s · (A^s)^T.
     let mut result = vec![vec![ComplexF64::ZERO; bl]; bl];
-
     for s in 0..2 {
-        for j in 0..br {
-            for jp in 0..br {
-                let e = env[j][jp];
-                if e.re == 0.0 && e.im == 0.0 {
-                    continue;
-                }
-                for a in 0..bl {
-                    let conj_a = tensor.a[s].get(a, j).conj();
-                    let ea = e.mul_fixed(conj_a);
-                    for b in 0..bl {
-                        let asb = tensor.a[s].get(b, jp);
-                        result[a][b] = result[a][b].add(ea.mul_fixed(asb));
-                    }
-                }
-            }
-        }
+        let w = right_env_conj(&tensor.a[s], env);
+        right_accumulate(&mut result, &w, &tensor.a[s], None);
     }
     result
 }
@@ -182,32 +166,16 @@ pub(crate) fn transfer_matrix_identity(
 ) -> Vec<Vec<ComplexF64>> {
     let bl = tensor.bond_left;
     let br = tensor.bond_right;
-    let env_rows = env.len();
-    let env_cols = env[0].len();
-    assert_eq!(env_rows, bl);
-    assert_eq!(env_cols, bl);
+    assert_eq!(env.len(), bl);
+    assert_eq!(env[0].len(), bl);
 
+    // Two passes, O(chi^3): X^s[j',a] = Σ_j env[j,j'] conj(A^s[j,a]),
+    // then T[a,b] += Σ_{j'} X^s[j',a] A^s[j',b]. s ascending.
     let mut result = vec![vec![ComplexF64::ZERO; br]; br];
-
     for s in 0..2 {
-        for j in 0..bl {
-            for jp in 0..bl {
-                let e = env[j][jp];
-                if e.re == 0.0 && e.im == 0.0 {
-                    continue;
-                }
-                for a in 0..br {
-                    let conj_a = tensor.a[s].get(j, a).conj();
-                    let ea = e.mul_fixed(conj_a);
-                    for b in 0..br {
-                        let asb = tensor.a[s].get(jp, b);
-                        result[a][b] = result[a][b].add(ea.mul_fixed(asb));
-                    }
-                }
-            }
-        }
+        let x = left_env_conj(&tensor.a[s], env);
+        left_accumulate(&mut result, &x, &tensor.a[s], None);
     }
-
     result
 }
 
@@ -220,34 +188,16 @@ pub(crate) fn transfer_matrix_z(
 ) -> Vec<Vec<ComplexF64>> {
     let bl = tensor.bond_left;
     let br = tensor.bond_right;
-    let env_rows = env.len();
-    let env_cols = env[0].len();
-    assert_eq!(env_rows, bl);
-    assert_eq!(env_cols, bl);
+    assert_eq!(env.len(), bl);
+    assert_eq!(env[0].len(), bl);
 
-    let z_eigenvalues = [1.0, -1.0];
+    // Two passes, O(chi^3); the eigenvalue o_s is applied in pass 2.
+    let z_factors = [None, Some(ComplexF64::new(-1.0, 0.0))];
     let mut result = vec![vec![ComplexF64::ZERO; br]; br];
-
     for s in 0..2 {
-        let z_s = z_eigenvalues[s];
-        for j in 0..bl {
-            for jp in 0..bl {
-                let e = env[j][jp].scale(z_s);
-                if e.re == 0.0 && e.im == 0.0 {
-                    continue;
-                }
-                for a in 0..br {
-                    let conj_a = tensor.a[s].get(j, a).conj();
-                    let ea = e.mul_fixed(conj_a);
-                    for b in 0..br {
-                        let asb = tensor.a[s].get(jp, b);
-                        result[a][b] = result[a][b].add(ea.mul_fixed(asb));
-                    }
-                }
-            }
-        }
+        let x = left_env_conj(&tensor.a[s], env);
+        left_accumulate(&mut result, &x, &tensor.a[s], z_factors[s]);
     }
-
     result
 }
 
@@ -265,33 +215,14 @@ fn transfer_matrix_x(
     assert_eq!(env.len(), bl);
     assert_eq!(env[0].len(), bl);
 
-    let mut result = vec![vec![ComplexF64::ZERO; br]; br];
-
     // X flips: bra=0,ket=1 gives factor 1; bra=1,ket=0 gives factor 1
-    // T[a,b] = Σ_{j,j'} env[j,j'] * (conj(A^0[j,a]) * A^1[j',b] + conj(A^1[j,a]) * A^0[j',b])
-    for j in 0..bl {
-        for jp in 0..bl {
-            let e = env[j][jp];
-            if e.re == 0.0 && e.im == 0.0 {
-                continue;
-            }
-            for a in 0..br {
-                // bra=0, ket=1
-                let conj_a0 = tensor.a[0].get(j, a).conj();
-                let ea0 = e.mul_fixed(conj_a0);
-                // bra=1, ket=0
-                let conj_a1 = tensor.a[1].get(j, a).conj();
-                let ea1 = e.mul_fixed(conj_a1);
-                for b in 0..br {
-                    let a1b = tensor.a[1].get(jp, b);
-                    let a0b = tensor.a[0].get(jp, b);
-                    result[a][b] = result[a][b].add(ea0.mul_fixed(a1b));
-                    result[a][b] = result[a][b].add(ea1.mul_fixed(a0b));
-                }
-            }
-        }
-    }
-
+    // T[a,b] = Σ_{j'} X^0[j',a] A^1[j',b] + Σ_{j'} X^1[j',a] A^0[j',b],
+    // X^s[j',a] = Σ_j env[j,j'] conj(A^s[j,a]). Two passes, O(chi^3).
+    let mut result = vec![vec![ComplexF64::ZERO; br]; br];
+    let x0 = left_env_conj(&tensor.a[0], env);
+    left_accumulate(&mut result, &x0, &tensor.a[1], None);
+    let x1 = left_env_conj(&tensor.a[1], env);
+    left_accumulate(&mut result, &x1, &tensor.a[0], None);
     result
 }
 
@@ -308,34 +239,16 @@ fn transfer_matrix_y(
     assert_eq!(env.len(), bl);
     assert_eq!(env[0].len(), bl);
 
-    let mut result = vec![vec![ComplexF64::ZERO; br]; br];
-
     let y_01 = ComplexF64::new(0.0, -1.0); // ⟨0|Y|1⟩ = -i
     let y_10 = ComplexF64::new(0.0, 1.0); // ⟨1|Y|0⟩ = +i
 
-    for j in 0..bl {
-        for jp in 0..bl {
-            let e = env[j][jp];
-            if e.re == 0.0 && e.im == 0.0 {
-                continue;
-            }
-            for a in 0..br {
-                // bra=0, ket=1, factor = -i
-                let conj_a0 = tensor.a[0].get(j, a).conj();
-                let ea0 = e.mul_fixed(conj_a0).mul_fixed(y_01);
-                // bra=1, ket=0, factor = +i
-                let conj_a1 = tensor.a[1].get(j, a).conj();
-                let ea1 = e.mul_fixed(conj_a1).mul_fixed(y_10);
-                for b in 0..br {
-                    let a1b = tensor.a[1].get(jp, b);
-                    let a0b = tensor.a[0].get(jp, b);
-                    result[a][b] = result[a][b].add(ea0.mul_fixed(a1b));
-                    result[a][b] = result[a][b].add(ea1.mul_fixed(a0b));
-                }
-            }
-        }
-    }
-
+    // Same two-pass structure as transfer_matrix_x, with the Y matrix
+    // elements applied in pass 2.
+    let mut result = vec![vec![ComplexF64::ZERO; br]; br];
+    let x0 = left_env_conj(&tensor.a[0], env);
+    left_accumulate(&mut result, &x0, &tensor.a[1], Some(y_01));
+    let x1 = left_env_conj(&tensor.a[1], env);
+    left_accumulate(&mut result, &x1, &tensor.a[0], Some(y_10));
     result
 }
 
