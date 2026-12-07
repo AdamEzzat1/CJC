@@ -411,19 +411,36 @@ If the chosen path's largest intermediate is above the cap:
 - Before same-side fusion, the same circuit took 289,976 multiply-adds, 1,024-element intermediates and about 0.5 s.
 - For comparison, a 40-qubit statevector needs 2^40 × 16 B = 16 TiB, and `Circuit::execute` now refuses it.
 
-### Finding: odd-Y sign in the statevector Pauli expectation
+### Finding: odd-Y sign in the statevector Pauli expectation (fixed)
 
-`FermionicHamiltonian::expectation`, which is behind `q_expect_pauli`, sums
-`conj(ψ_k)·phase_k·ψ_k'` where `P|k⟩ = phase_k|k'⟩`. That is the complex
-conjugate of each term of ⟨ψ|P|ψ⟩.
+**Status: fixed** (2026-12-06, after C6).
+
+`FermionicHamiltonian::expectation`, which is behind `q_expect_pauli` and
+`q_fermion_expectation`, summed `conj(ψ_k)·phase_k·ψ_k'` where
+`P|k⟩ = phase_k|k'⟩`. That evaluates ⟨ψ|Pᵀ|ψ⟩ rather than ⟨ψ|P|ψ⟩.
 
 The error is invisible for Pauli strings with an even number of Y, whose
-phases are real. With an odd number of Y it flips the sign: for
-Rx(π/2)|0⟩, `q_expect_pauli` gives ⟨Y⟩ = +1 where the true value is −1.
+phases are real. With an odd number of Y it flips the sign (Yᵀ = −Y): for
+Rx(π/2)|0⟩, `q_expect_pauli` gave ⟨Y⟩ = +1 where the true value is −1. The
+tensor network gave −1 throughout.
 
-The tensor network gives −1. The fix is outside C4's scope, so this was
-not changed. The C4 tests compare against `q_expect_pauli` only for strings
-with an even number of Y.
+The fix conjugates the target amplitude: Σ_k conj(ψ_k')·phase_k·ψ_k
+(`fermion::pauli_expectation`). The pure backend's
+`PureFermionicHamiltonian::expectation` had the same pairing, reachable via
+`q_fermion_add_term` on a `q_fermion_h2("pure")` Hamiltonian, and got the
+same fix so the two backends still agree.
+
+Tests:
+- `tests/beta_tests/quantum/test_quantum_pauli_odd_y.rs`: closed forms
+  (⟨Y⟩ = −1 on Rx(π/2)|0⟩, ⟨XY⟩ = −1 on |+⟩⊗Rx(π/2)|0⟩, ⟨YYY⟩ = −1), both
+  backends, and bit-identical results in `cjc-eval` and `cjc-mir-exec`.
+- Unit tests in `fermion.rs` and `pure.rs`.
+- The C4 tests now compare the tensor network with `q_expect_pauli` for every
+  string, odd number of Y included, and check that the backend is
+  bit-identical to the test's own ⟨ψ|P|ψ⟩ oracle.
+
+No locked golden changed: the existing Hamiltonians (H₂, LiH, the VQE and
+Trotter suites) have only even-Y terms.
 
 ## Migration (phase C6)
 

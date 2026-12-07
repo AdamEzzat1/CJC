@@ -300,13 +300,11 @@ fn query_paulis(n: usize, seed: u64) -> Vec<Vec<Pauli>> {
     out
 }
 
-/// ⟨ψ|P|ψ⟩ from the statevector, written here rather than taken from
-/// `FermionicHamiltonian::expectation`: that function sums
-/// `conj(ψ_k)·phase_k·ψ_k'` where `P|k⟩ = phase_k|k'⟩`, which is the
-/// complex conjugate of each term of ⟨ψ|P|ψ⟩ = Σ_k conj(ψ_k')·phase_k·ψ_k.
-/// The two agree when `phase_k` is real (an even number of Y), and differ in
-/// sign for an odd number of Y (e.g. it gives ⟨Y⟩ = +1 for Rx(π/2)|0⟩,
-/// whose ⟨Y⟩ is −1). Pre-existing; reported, not changed here.
+/// ⟨ψ|P|ψ⟩ from the statevector, written independently of
+/// `FermionicHamiltonian::expectation` as an oracle for it:
+/// ⟨ψ|P|ψ⟩ = Σ_k conj(ψ_k')·phase_k·ψ_k where `P|k⟩ = phase_k|k'⟩`.
+/// (The backend used to sum `conj(ψ_k)·phase_k·ψ_k'`, i.e. ⟨ψ|Pᵀ|ψ⟩, which
+/// flipped the sign for an odd number of Y; fixed, see ADR-0056.)
 /// Kahan sums in basis order, like the statevector backend.
 fn sv_expectation(sv: &cjc_quantum::Statevector, p: &[Pauli]) -> f64 {
     let (mut re, mut im) = (cjc_repro::KahanAccumulatorF64::new(), cjc_repro::KahanAccumulatorF64::new());
@@ -338,8 +336,7 @@ fn sv_expectation(sv: &cjc_quantum::Statevector, p: &[Pauli]) -> f64 {
     re.finalize()
 }
 
-/// The statevector backend's own observable, for strings it handles
-/// correctly (an even number of Y; see `sv_expectation`).
+/// The statevector backend's own observable (`q_expect_pauli`).
 fn backend_expectation(sv: &cjc_quantum::Statevector, p: &[Pauli]) -> f64 {
     let mut h = FermionicHamiltonian::new(sv.n_qubits);
     h.add_term(PauliTerm { coeff: ComplexF64::ONE, ops: p.to_vec() });
@@ -452,10 +449,11 @@ fn corpus_expectations_match_statevector() {
                 case.name, p, got.re, want, e, tol
             );
             assert!(got.im.abs() <= tol, "{}: imaginary part {:e}", case.name, got.im);
-            if p.iter().filter(|&&o| o == Pauli::Y).count() % 2 == 0 {
-                let b = backend_expectation(&sv, &p);
-                assert!((got.re - b).abs() <= tol, "{}: <{:?}> vs backend {}", case.name, p, b);
-            }
+            // Every string, odd number of Y included.
+            let b = backend_expectation(&sv, &p);
+            assert!((got.re - b).abs() <= tol, "{}: <{:?}> vs backend {}", case.name, p, b);
+            // The backend sums the same products in the same order as the oracle.
+            assert_eq!(b.to_bits(), want.to_bits(), "{}: <{:?}> backend vs oracle", case.name, p);
             worst = worst.max(e / tol);
         }
     }
@@ -537,13 +535,14 @@ fn amplitude_and_cost_builtins_match_rust_api() {
     let (re, _) = tn::expectation(&c, &parse_pauli("ZIIXIIYII"), &cfg()).unwrap();
     assert!(matches!(e, Value::Float(x) if x.to_bits() == re.re.to_bits()));
     // Statevector observables still work on qubits() circuits; the tensor
-    // network agrees with q_expect_pauli (even number of Y: see
-    // `sv_expectation` for the odd case).
-    let sv = dispatch_quantum("q_expect_pauli", &[v.clone(), s("ZIIXIIYIY")]).unwrap().unwrap();
-    let (tn_even, _) = tn::expectation(&c, &parse_pauli("ZIIXIIYIY"), &cfg()).unwrap();
-    match sv {
-        Value::Float(x) => assert!((x - tn_even.re).abs() <= tol_exp(c.n_gates()), "{x} vs {}", tn_even.re),
-        other => panic!("{other}"),
+    // network agrees with q_expect_pauli for an even and an odd number of Y.
+    for text in ["ZIIXIIYIY", "ZIIXIIYII"] {
+        let sv = dispatch_quantum("q_expect_pauli", &[v.clone(), s(text)]).unwrap().unwrap();
+        let (tn_e, _) = tn::expectation(&c, &parse_pauli(text), &cfg()).unwrap();
+        match sv {
+            Value::Float(x) => assert!((x - tn_e.re).abs() <= tol_exp(c.n_gates()), "{text}: {x} vs {}", tn_e.re),
+            other => panic!("{other}"),
+        }
     }
     let exact = sv_expectation(&c.execute().unwrap(), &parse_pauli("ZIIXIIYII"));
     assert!((exact - re.re).abs() <= tol_exp(c.n_gates()));
