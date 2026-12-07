@@ -429,6 +429,132 @@ impl MpsTensor {
 }
 
 // ---------------------------------------------------------------------------
+// Environment transfer kernels (two-pass, O(chi^3))
+// ---------------------------------------------------------------------------
+//
+// A transfer step T[a,b] = Σ_{s,j,j'} o_s · env[j,j'] · conj(A^s[j,a]) · A^s[j',b]
+// is evaluated as two matrix products instead of one four-deep loop:
+//
+//   pass 1:  X^s[j',a] = Σ_j env[j,j'] · conj(A^s[j,a])         (env^T · conj(A^s))
+//   pass 2:  T[a,b]   += o_s · Σ_{j'} X^s[j',a] · A^s[j',b]
+//
+// Both passes are plain loops with a fixed nesting order, so every output
+// element accumulates its terms in the same order on every run. Products use
+// `mul_fixed` (no FMA). They are deliberately not routed through
+// `cjc_runtime::contraction`: at the bond dimensions MPS code runs at
+// (chi <= 16), the engine's per-call setup dominates (ADR-0056, phase C6).
+
+/// Pass 1 of a left-to-right transfer.
+///
+/// `env` is `bond_left × bond_left`, stored `[bra][ket]`. Returns `X` as a
+/// flat row-major `bond_left × bond_right` buffer with
+/// `X[j'*bond_right + a] = Σ_j env[j][j'] · conj(m[j, a])`, the sum taken in
+/// ascending `j`.
+pub(crate) fn left_env_conj(m: &DenseMatrix, env: &[Vec<ComplexF64>]) -> Vec<ComplexF64> {
+    let bl = m.rows;
+    let br = m.cols;
+    debug_assert_eq!(env.len(), bl);
+    let mut x = vec![ComplexF64::ZERO; bl * br];
+    for j in 0..bl {
+        let m_row = &m.data[j * br..(j + 1) * br];
+        for jp in 0..bl {
+            let e = env[j][jp];
+            if e.re == 0.0 && e.im == 0.0 {
+                continue;
+            }
+            let x_row = &mut x[jp * br..(jp + 1) * br];
+            for a in 0..br {
+                x_row[a] = x_row[a].add(e.mul_fixed(m_row[a].conj()));
+            }
+        }
+    }
+    x
+}
+
+/// Pass 2 of a left-to-right transfer: `out[a][b] += factor · Σ_{j'} x[j'][a] · m[j', b]`,
+/// the sum taken in ascending `j'`. `factor == None` means 1 with no multiply.
+pub(crate) fn left_accumulate(
+    out: &mut [Vec<ComplexF64>],
+    x: &[ComplexF64],
+    m: &DenseMatrix,
+    factor: Option<ComplexF64>,
+) {
+    let bl = m.rows;
+    let br = m.cols;
+    debug_assert_eq!(x.len(), bl * br);
+    for jp in 0..bl {
+        let m_row = &m.data[jp * br..(jp + 1) * br];
+        for a in 0..br {
+            let mut xa = x[jp * br + a];
+            if let Some(f) = factor {
+                xa = xa.mul_fixed(f);
+            }
+            if xa.re == 0.0 && xa.im == 0.0 {
+                continue;
+            }
+            let out_row = &mut out[a];
+            for b in 0..br {
+                out_row[b] = out_row[b].add(xa.mul_fixed(m_row[b]));
+            }
+        }
+    }
+}
+
+/// Pass 1 of a right-to-left transfer.
+///
+/// `env` is `bond_right × bond_right`, stored `[bra][ket]`. Returns `W` as a
+/// flat row-major `bond_right × bond_left` buffer with
+/// `W[a'*bond_left + j] = Σ_a env[a][a'] · conj(m[j, a])`, the sum taken in
+/// ascending `a`.
+pub(crate) fn right_env_conj(m: &DenseMatrix, env: &[Vec<ComplexF64>]) -> Vec<ComplexF64> {
+    let bl = m.rows;
+    let br = m.cols;
+    debug_assert_eq!(env.len(), br);
+    let mut w = vec![ComplexF64::ZERO; br * bl];
+    for a in 0..br {
+        for ap in 0..br {
+            let e = env[a][ap];
+            if e.re == 0.0 && e.im == 0.0 {
+                continue;
+            }
+            let w_row = &mut w[ap * bl..(ap + 1) * bl];
+            for j in 0..bl {
+                w_row[j] = w_row[j].add(e.mul_fixed(m.data[j * br + a].conj()));
+            }
+        }
+    }
+    w
+}
+
+/// Pass 2 of a right-to-left transfer: `out[j][j'] += factor · Σ_{a'} w[a'][j] · m[j', a']`,
+/// the sum taken in ascending `a'`. `factor == None` means 1 with no multiply.
+pub(crate) fn right_accumulate(
+    out: &mut [Vec<ComplexF64>],
+    w: &[ComplexF64],
+    m: &DenseMatrix,
+    factor: Option<ComplexF64>,
+) {
+    let bl = m.rows;
+    let br = m.cols;
+    debug_assert_eq!(w.len(), br * bl);
+    for ap in 0..br {
+        for j in 0..bl {
+            let mut wj = w[ap * bl + j];
+            if let Some(f) = factor {
+                wj = wj.mul_fixed(f);
+            }
+            if wj.re == 0.0 && wj.im == 0.0 {
+                continue;
+            }
+            let out_row = &mut out[j];
+            for jp in 0..bl {
+                out_row[jp] = out_row[jp].add(wj.mul_fixed(m.data[jp * br + ap]));
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Matrix Product State
 // ---------------------------------------------------------------------------
 
@@ -603,6 +729,68 @@ impl Mps {
 
         self.tensors[q_left] = new_left;
         self.tensors[q_right] = new_right;
+    }
+
+    /// Apply one circuit gate. Single-qubit gates are exact; two-qubit gates
+    /// go through [`Mps::apply_gate_swap_network`] (SVD split, adjacent or
+    /// via SWAPs). Toffoli is not supported on this backend.
+    pub fn apply_gate(&mut self, gate: &crate::gates::Gate) -> Result<(), String> {
+        let qs = gate.qubits();
+        for (i, &q) in qs.iter().enumerate() {
+            if q >= self.n_qubits {
+                return Err(format!("qubit {} out of range (n_qubits={})", q, self.n_qubits));
+            }
+            if qs[..i].contains(&q) {
+                return Err(format!("{}: qubit operands must be distinct", gate));
+            }
+        }
+        let m = gate.matrix();
+        match qs.len() {
+            1 => {
+                self.apply_single_qubit(qs[0], [[m[0], m[1]], [m[2], m[3]]]);
+                Ok(())
+            }
+            2 => {
+                // `apply_gate_swap_network` takes the matrix in (lower, higher)
+                // qubit order; `Gate::matrix` lists the qubits in argument order.
+                let swap_bits = |b: usize| if qs[0] < qs[1] { b } else { ((b & 1) << 1) | (b >> 1) };
+                let mut g = [[ComplexF64::ZERO; 4]; 4];
+                for (r, row) in g.iter_mut().enumerate() {
+                    for (c, x) in row.iter_mut().enumerate() {
+                        *x = m[swap_bits(r) * 4 + swap_bits(c)];
+                    }
+                }
+                self.apply_gate_swap_network(qs[0], qs[1], g);
+                Ok(())
+            }
+            _ => Err(format!("{} is not supported by the MPS backend", gate)),
+        }
+    }
+
+    /// The amplitude ⟨x|ψ⟩ of one basis state, `bits[q]` ∈ {0, 1} for qubit
+    /// `q`: the product of the site matrices `A_q[x_q]`, left to right.
+    /// O(n · χ²), so it works at any width.
+    pub fn amplitude(&self, bits: &[u8]) -> Result<ComplexF64, String> {
+        if bits.len() != self.n_qubits || bits.iter().any(|&b| b > 1) {
+            return Err(format!(
+                "amplitude needs {} bits, each 0 or 1",
+                self.n_qubits
+            ));
+        }
+        let mut row = vec![ComplexF64::ONE];
+        for (q, &b) in bits.iter().enumerate() {
+            let t = &self.tensors[q];
+            let mut next = vec![ComplexF64::ZERO; t.bond_right];
+            for (k, out) in next.iter_mut().enumerate() {
+                let mut sum = ComplexF64::ZERO;
+                for (j, &r) in row.iter().enumerate() {
+                    sum = sum.add(r.mul_fixed(t.a[b as usize].get(j, k)));
+                }
+                *out = sum;
+            }
+            row = next;
+        }
+        Ok(row[0])
     }
 
     /// Compute the full statevector from the MPS (for verification).
@@ -1483,5 +1671,219 @@ mod accuracy_tests {
         let a = brickwork_error(10, 10, 4);
         let b = brickwork_error(10, 10, 4);
         assert_eq!((a.0.to_bits(), a.1.to_bits()), (b.0.to_bits(), b.1.to_bits()));
+    }
+}
+
+/// The two-pass transfer kernels (`left_env_conj` / `left_accumulate` and the
+/// right-hand pair) against the four-deep O(chi^4) loops they replaced.
+///
+/// With small integer-valued complex entries every product and partial sum is
+/// an exact integer in f64, so the result does not depend on summation order
+/// and the kernels must match the reference bit for bit. That checks the index
+/// mapping (which side is conjugated, which bond is summed, where the factor
+/// goes) exactly. Random float inputs then bound the rounding difference.
+#[cfg(test)]
+mod transfer_kernel_tests {
+    use super::*;
+
+    struct SplitMix64(u64);
+    impl SplitMix64 {
+        fn next_u64(&mut self) -> u64 {
+            self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut z = self.0;
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            z ^ (z >> 31)
+        }
+        /// Integer in [-4, 4], with ~1/4 exact zeros to exercise the skip paths.
+        fn small_int(&mut self) -> f64 {
+            let v = self.next_u64() % 12;
+            if v < 3 { 0.0 } else { (v as i64 - 7).clamp(-4, 4) as f64 }
+        }
+        fn unit(&mut self) -> f64 {
+            (self.next_u64() >> 11) as f64 / (1u64 << 53) as f64 * 2.0 - 1.0
+        }
+    }
+
+    fn rand_c(rng: &mut SplitMix64, int: bool) -> ComplexF64 {
+        if int {
+            ComplexF64::new(rng.small_int(), rng.small_int())
+        } else {
+            ComplexF64::new(rng.unit(), rng.unit())
+        }
+    }
+
+    fn rand_matrix(rng: &mut SplitMix64, rows: usize, cols: usize, int: bool) -> DenseMatrix {
+        let mut m = DenseMatrix::zeros(rows, cols);
+        for v in m.data.iter_mut() {
+            *v = rand_c(rng, int);
+        }
+        m
+    }
+
+    fn rand_env(rng: &mut SplitMix64, n: usize, int: bool) -> Vec<Vec<ComplexF64>> {
+        (0..n).map(|_| (0..n).map(|_| rand_c(rng, int)).collect()).collect()
+    }
+
+    fn f(o: Option<ComplexF64>) -> ComplexF64 {
+        o.unwrap_or(ComplexF64::new(1.0, 0.0))
+    }
+
+    /// T[a,b] = Σ_{j,j'} o · env[j][j'] · conj(bra[j,a]) · ket[j',b]  (br × br)
+    fn naive_left(
+        env: &[Vec<ComplexF64>],
+        bra: &DenseMatrix,
+        ket: &DenseMatrix,
+        o: Option<ComplexF64>,
+    ) -> Vec<Vec<ComplexF64>> {
+        let (bl, br) = (bra.rows, bra.cols);
+        let mut t = vec![vec![ComplexF64::ZERO; br]; br];
+        for j in 0..bl {
+            for jp in 0..bl {
+                let eo = env[j][jp].mul_fixed(f(o));
+                for a in 0..br {
+                    let eoa = eo.mul_fixed(bra.data[j * br + a].conj());
+                    for b in 0..br {
+                        t[a][b] = t[a][b].add(eoa.mul_fixed(ket.data[jp * br + b]));
+                    }
+                }
+            }
+        }
+        t
+    }
+
+    /// T[j,j'] = Σ_{a,a'} o · env[a][a'] · conj(bra[j,a]) · ket[j',a']  (bl × bl)
+    fn naive_right(
+        env: &[Vec<ComplexF64>],
+        bra: &DenseMatrix,
+        ket: &DenseMatrix,
+        o: Option<ComplexF64>,
+    ) -> Vec<Vec<ComplexF64>> {
+        let (bl, br) = (bra.rows, bra.cols);
+        let mut t = vec![vec![ComplexF64::ZERO; bl]; bl];
+        for a in 0..br {
+            for ap in 0..br {
+                let eo = env[a][ap].mul_fixed(f(o));
+                for j in 0..bl {
+                    let eoa = eo.mul_fixed(bra.data[j * br + a].conj());
+                    for jp in 0..bl {
+                        t[j][jp] = t[j][jp].add(eoa.mul_fixed(ket.data[jp * br + ap]));
+                    }
+                }
+            }
+        }
+        t
+    }
+
+    fn two_pass_left(
+        env: &[Vec<ComplexF64>],
+        bra: &DenseMatrix,
+        ket: &DenseMatrix,
+        o: Option<ComplexF64>,
+    ) -> Vec<Vec<ComplexF64>> {
+        let mut t = vec![vec![ComplexF64::ZERO; bra.cols]; bra.cols];
+        let x = left_env_conj(bra, env);
+        left_accumulate(&mut t, &x, ket, o);
+        t
+    }
+
+    fn two_pass_right(
+        env: &[Vec<ComplexF64>],
+        bra: &DenseMatrix,
+        ket: &DenseMatrix,
+        o: Option<ComplexF64>,
+    ) -> Vec<Vec<ComplexF64>> {
+        let mut t = vec![vec![ComplexF64::ZERO; bra.rows]; bra.rows];
+        let w = right_env_conj(bra, env);
+        right_accumulate(&mut t, &w, ket, o);
+        t
+    }
+
+    fn bits(t: &[Vec<ComplexF64>]) -> Vec<(u64, u64)> {
+        t.iter().flatten().map(|c| (c.re.to_bits(), c.im.to_bits())).collect()
+    }
+
+    const SHAPES: [(usize, usize); 6] = [(1, 2), (2, 1), (2, 4), (4, 4), (3, 5), (8, 8)];
+
+    fn factors() -> [Option<ComplexF64>; 5] {
+        [
+            None,
+            Some(ComplexF64::new(-1.0, 0.0)),
+            Some(ComplexF64::new(0.0, -1.0)),
+            Some(ComplexF64::new(0.0, 1.0)),
+            Some(ComplexF64::new(2.0, -1.0)),
+        ]
+    }
+
+    #[test]
+    fn integer_inputs_match_naive_loops_bit_for_bit() {
+        let mut rng = SplitMix64(0x5EED_7AA5);
+        for &(bl, br) in &SHAPES {
+            for o in factors() {
+                for _ in 0..4 {
+                    // bra != ket covers the X/Y off-diagonal transfers.
+                    let bra = rand_matrix(&mut rng, bl, br, true);
+                    let ket = rand_matrix(&mut rng, bl, br, true);
+                    let env_l = rand_env(&mut rng, bl, true);
+                    let env_r = rand_env(&mut rng, br, true);
+                    assert_eq!(
+                        bits(&two_pass_left(&env_l, &bra, &ket, o)),
+                        bits(&naive_left(&env_l, &bra, &ket, o)),
+                        "left transfer, bl={bl} br={br} o={o:?}"
+                    );
+                    assert_eq!(
+                        bits(&two_pass_right(&env_r, &bra, &ket, o)),
+                        bits(&naive_right(&env_r, &bra, &ket, o)),
+                        "right transfer, bl={bl} br={br} o={o:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn float_inputs_agree_with_naive_loops_to_rounding() {
+        let mut rng = SplitMix64(0xF10A7);
+        let mut worst: f64 = 0.0;
+        for &(bl, br) in &[(4usize, 4usize), (8, 8), (16, 16), (5, 11)] {
+            for o in factors() {
+                let bra = rand_matrix(&mut rng, bl, br, false);
+                let ket = rand_matrix(&mut rng, bl, br, false);
+                let env_l = rand_env(&mut rng, bl, false);
+                let env_r = rand_env(&mut rng, br, false);
+                for (got, want, terms) in [
+                    (two_pass_left(&env_l, &bra, &ket, o), naive_left(&env_l, &bra, &ket, o), bl * bl),
+                    (two_pass_right(&env_r, &bra, &ket, o), naive_right(&env_r, &bra, &ket, o), br * br),
+                ] {
+                    for (g, w) in got.iter().flatten().zip(want.iter().flatten()) {
+                        // |terms| <= 4·|o| each (unit entries), so bound the
+                        // absolute error by terms · |o|·4 · a few ulps.
+                        let scale = terms as f64 * 4.0 * (f(o).re.abs() + f(o).im.abs()) * 4.0;
+                        let d = (g.re - w.re).abs().max((g.im - w.im).abs()) / scale;
+                        worst = worst.max(d);
+                    }
+                }
+            }
+        }
+        // Relative to the worst-case term magnitude; a few ulps of headroom
+        // per term (measured worst well below this).
+        assert!(worst < 1e-14, "worst scaled difference {worst:e}");
+    }
+
+    #[test]
+    fn kernels_are_run_to_run_bit_identical() {
+        let mut rng = SplitMix64(42);
+        let bra = rand_matrix(&mut rng, 16, 16, false);
+        let ket = rand_matrix(&mut rng, 16, 16, false);
+        let env = rand_env(&mut rng, 16, false);
+        let o = Some(ComplexF64::new(0.3, -0.7));
+        assert_eq!(
+            bits(&two_pass_left(&env, &bra, &ket, o)),
+            bits(&two_pass_left(&env, &bra, &ket, o))
+        );
+        assert_eq!(
+            bits(&two_pass_right(&env, &bra, &ket, o)),
+            bits(&two_pass_right(&env, &bra, &ket, o))
+        );
     }
 }

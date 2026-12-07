@@ -69,6 +69,41 @@ impl Gate {
         }
     }
 
+    /// The gate's unitary as a dense row-major `2^k × 2^k` matrix, where `k`
+    /// is the number of qubits in [`Gate::qubits`] order. Entry `(o, i)` is
+    /// `⟨o|G|i⟩`; in a local basis index the first listed qubit is the most
+    /// significant bit (so `CNOT(c, t)` maps `|c t⟩ = |1 0⟩` to `|1 1⟩`).
+    ///
+    /// The entries are exactly the ones the statevector kernels use: the
+    /// single-qubit matrices below (angles through `dmath`) and exact 0/±1
+    /// for the permutation and phase gates. Used by the tensor-network and
+    /// MPS backends.
+    pub fn matrix(&self) -> Vec<ComplexF64> {
+        if let Some((_, u)) = single_qubit_matrix(self) {
+            return vec![u[0][0], u[0][1], u[1][0], u[1][1]];
+        }
+        // Permutation gates: column i has a single 1 in row f(i).
+        let permutation = |k: usize, f: &dyn Fn(usize) -> usize| {
+            let dim = 1usize << k;
+            let mut m = vec![ComplexF64::ZERO; dim * dim];
+            for i in 0..dim {
+                m[f(i) * dim + i] = ComplexF64::ONE;
+            }
+            m
+        };
+        match self {
+            Gate::CNOT(..) => permutation(2, &|b| b ^ ((b >> 1) & 1)),
+            Gate::SWAP(..) => permutation(2, &|b| ((b & 1) << 1) | (b >> 1)),
+            Gate::Toffoli(..) => permutation(3, &|b| b ^ ((b >> 2) & (b >> 1) & 1)),
+            Gate::CZ(..) => {
+                let mut m = permutation(2, &|b| b);
+                m[15] = ComplexF64::new(-1.0, 0.0);
+                m
+            }
+            _ => unreachable!("single-qubit gates are handled above"),
+        }
+    }
+
     /// Apply this gate to a statevector in-place.
     /// Returns an error if any qubit index is out of range.
     pub fn apply(&self, sv: &mut Statevector) -> Result<(), String> {

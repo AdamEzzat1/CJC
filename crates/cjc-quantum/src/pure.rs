@@ -1482,11 +1482,13 @@ impl PureFermionicHamiltonian {
             let mut sum_im = 0.0f64;
             for k in 0..n {
                 let (k_prime, phase) = pure_apply_pauli(&term.ops, k);
-                // conj(ψ_k) * phase * ψ_{k'}
+                // P|k⟩ = phase|k'⟩, so ⟨ψ|P|ψ⟩ = Σ_k conj(ψ_{k'}) * phase * ψ_k.
+                // (Conjugating ψ_k instead gives ⟨ψ|Pᵀ|ψ⟩: wrong sign for an
+                // odd number of Y. Mirrors fermion::pauli_expectation.)
                 let psi_k = amplitudes[k];
                 let psi_kp = amplitudes[k_prime];
-                let conj_k = c_conj(psi_k);
-                let contrib = c_mul(c_mul(conj_k, phase), psi_kp);
+                let conj_kp = c_conj(psi_kp);
+                let contrib = c_mul(c_mul(conj_kp, phase), psi_k);
                 sum_re += contrib.0;
                 sum_im += contrib.1;
             }
@@ -1804,6 +1806,25 @@ mod tests {
         let c = c_mul(a, b);
         assert!((c.0 - (-5.0)).abs() < 1e-10);
         assert!((c.1 - 10.0).abs() < 1e-10);
+    }
+
+    /// Rx(π/2)|0⟩ = (|0⟩ − i|1⟩)/√2 has ⟨Y⟩ = −1 (regression: was +1), and
+    /// |+⟩ ⊗ Rx(π/2)|0⟩ (qubit 0 first) has ⟨X₀Y₁⟩ = −1.
+    #[test]
+    fn test_pure_pauli_expectation_odd_y_sign() {
+        let s = std::f64::consts::FRAC_1_SQRT_2;
+        let term = |ops: Vec<PurePauli>| {
+            let mut h = PureFermionicHamiltonian::new(ops.len());
+            h.add_term(PurePauliTerm { coeff_re: 1.0, coeff_im: 0.0, ops });
+            h
+        };
+        let rx = [(s, 0.0), (0.0, -s)];
+        let y = term(vec![PurePauli::Y]).expectation(&rx, 1);
+        assert!((y + 1.0).abs() < 1e-12, "<Y> should be -1, got {y}");
+        // Index k = b0 + 2*b1; amplitude = (+ on qubit 0) * (Rx on qubit 1).
+        let plus_rx = [(0.5, 0.0), (0.5, 0.0), (0.0, -0.5), (0.0, -0.5)];
+        let xy = term(vec![PurePauli::X, PurePauli::Y]).expectation(&plus_rx, 2);
+        assert!((xy + 1.0).abs() < 1e-12, "<XY> should be -1, got {xy}");
     }
 
     #[test]

@@ -15,3 +15,4 @@ pub mod test_quantum_chemistry_reference;
 pub mod test_quantum_value_semantics;
 pub mod test_quantum_state_interop;
 pub mod test_qasm;
+pub mod test_quantum_pauli_odd_y;

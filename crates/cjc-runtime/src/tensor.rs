@@ -2746,120 +2746,90 @@ impl Tensor {
     // Phase 2: Einsum
     // -----------------------------------------------------------------------
 
-    /// Einstein summation notation.
-    /// Supports patterns like "ij,jk->ik" (matmul), "ii->i" (diagonal),
-    /// "ij->ji" (transpose), "ijk,ikl->ijl" (batched matmul).
-    /// Uses BinnedAccumulator for all reductions.
+    /// Einstein summation notation, e.g. `"ij,jk->ik"`, `"ii->i"`,
+    /// `"bij,bjk->bik"`.
+    ///
+    /// Built on the contraction engine in [`crate::contraction`]:
+    /// * one or two operands: a single exact step. Each output element is
+    ///   `Σ` of products accumulated in `BinnedAccumulatorF64` and rounded
+    ///   once, so the result does not depend on loop order;
+    /// * three or more operands: contracted pairwise along the order chosen
+    ///   by [`crate::contraction::optimize_path`]. Each intermediate is
+    ///   rounded, so the order is part of the result (ADR-0056). Use
+    ///   [`Tensor::einsum_with_path`] to pin it.
+    ///
+    /// A scalar output has shape `[1]`.
     pub fn einsum(notation: &str, inputs: &[&Tensor]) -> Result<Tensor, RuntimeError> {
-        // Parse notation: "subscripts->output" or just "subscripts" (implicit)
-        let parts: Vec<&str> = notation.split("->").collect();
-        if parts.len() != 2 {
-            return Err(RuntimeError::InvalidOperation(
-                format!("einsum: expected 'subscripts->output' notation, got '{}'", notation),
-            ));
+        Self::einsum_impl(notation, inputs, None)
+    }
+
+    /// [`Tensor::einsum`] along a given contraction order, in the
+    /// `opt_einsum` linear format (see [`crate::contraction::Path`]).
+    pub fn einsum_with_path(
+        notation: &str,
+        inputs: &[&Tensor],
+        path: &[Vec<usize>],
+    ) -> Result<Tensor, RuntimeError> {
+        Self::einsum_impl(notation, inputs, Some(path))
+    }
+
+    /// The contraction order [`Tensor::einsum`] would use for these shapes,
+    /// with its multiply-add count and largest intermediate.
+    pub fn einsum_path(
+        notation: &str,
+        shapes: &[Vec<usize>],
+    ) -> Result<crate::contraction::PathInfo, RuntimeError> {
+        use crate::contraction as c;
+        let err = |m: String| RuntimeError::InvalidOperation(format!("einsum_path: {m}"));
+        let spec = c::parse_einsum(notation).map_err(err)?;
+        if spec.inputs.len() != shapes.len() {
+            return Err(err(format!(
+                "{} input specs but {} tensors",
+                spec.inputs.len(),
+                shapes.len()
+            )));
         }
-        let input_specs: Vec<&str> = parts[0].split(',').collect();
-        let output_spec = parts[1];
+        let net = c::NetworkShape::new(spec.inputs, shapes, spec.output).map_err(err)?;
+        Ok(c::optimize_path_cached(&net))
+    }
 
-        if input_specs.len() != inputs.len() {
-            return Err(RuntimeError::InvalidOperation(
-                format!("einsum: {} input specs but {} tensors", input_specs.len(), inputs.len()),
-            ));
+    fn einsum_impl(
+        notation: &str,
+        inputs: &[&Tensor],
+        path: Option<&[Vec<usize>]>,
+    ) -> Result<Tensor, RuntimeError> {
+        use crate::contraction as c;
+        let err = |m: String| RuntimeError::InvalidOperation(format!("einsum: {m}"));
+        let spec = c::parse_einsum(notation).map_err(err)?;
+        if spec.inputs.len() != inputs.len() {
+            return Err(err(format!(
+                "{} input specs but {} tensors",
+                spec.inputs.len(),
+                inputs.len()
+            )));
         }
-
-        // Build label → size mapping
-        let mut label_size = std::collections::BTreeMap::new();
-        for (i, &spec) in input_specs.iter().enumerate() {
-            let chars: Vec<char> = spec.chars().collect();
-            if chars.len() != inputs[i].ndim() {
-                return Err(RuntimeError::InvalidOperation(
-                    format!("einsum: spec '{}' has {} dims but tensor has {}", spec, chars.len(), inputs[i].ndim()),
-                ));
+        let mut operands = Vec::with_capacity(inputs.len());
+        for (labels, t) in spec.inputs.into_iter().zip(inputs) {
+            if labels.len() != t.ndim() {
+                return Err(err(format!(
+                    "spec has {} dims but tensor has {}",
+                    labels.len(),
+                    t.ndim()
+                )));
             }
-            for (d, &c) in chars.iter().enumerate() {
-                let sz = inputs[i].shape()[d];
-                if let Some(&prev) = label_size.get(&c) {
-                    if prev != sz {
-                        return Err(RuntimeError::InvalidOperation(
-                            format!("einsum: label '{}' has conflicting sizes {} vs {}", c, prev, sz),
-                        ));
-                    }
-                } else {
-                    label_size.insert(c, sz);
-                }
-            }
+            // `to_vec` returns the logical row-major contents of any view
+            // (transposed, sliced, broadcast), so strides are rebuilt below.
+            operands.push(c::DenseOperand {
+                data: t.to_vec(),
+                shape: t.shape().to_vec(),
+                labels,
+            });
         }
-
-        // Determine output shape
-        let output_chars: Vec<char> = output_spec.chars().collect();
-        let output_shape: Vec<usize> = output_chars.iter()
-            .map(|c| label_size.get(c).copied().ok_or_else(||
-                RuntimeError::InvalidOperation(format!("einsum: unknown label '{}' in output", c))))
-            .collect::<Result<_, _>>()?;
-        let out_numel = Self::shape_numel(&output_shape);
-
-        // Determine contraction labels (in input but not output)
-        let output_set: std::collections::BTreeSet<char> = output_chars.iter().copied().collect();
-        let contract_labels: Vec<char> = label_size.keys()
-            .filter(|c| !output_set.contains(c))
-            .copied()
-            .collect();
-        let contract_sizes: Vec<usize> = contract_labels.iter()
-            .map(|c| label_size[c])
-            .collect();
-        let contract_numel: usize = contract_sizes.iter().product::<usize>().max(1);
-
-        // Precompute input spec chars
-        let input_chars: Vec<Vec<char>> = input_specs.iter().map(|s| s.chars().collect()).collect();
-
-        // For each output position, iterate over contraction indices
-        let out_strides = Self::compute_strides(&output_shape);
-        let mut result = vec![0.0f64; out_numel];
-
-        // Pre-read input data
-        let input_data: Vec<Vec<f64>> = inputs.iter().map(|t| t.to_vec()).collect();
-        let input_strides: Vec<Vec<usize>> = inputs.iter().map(|t| t.strides.clone()).collect();
-        let input_offsets: Vec<usize> = inputs.iter().map(|t| t.offset).collect();
-
-        for out_idx in 0..out_numel {
-            // Compute output label values
-            let mut label_vals = std::collections::BTreeMap::new();
-            let mut remaining = out_idx;
-            for (d, &c) in output_chars.iter().enumerate() {
-                let stride = if d < out_strides.len() { out_strides[d] } else { 1 };
-                label_vals.insert(c, remaining / stride);
-                remaining %= stride;
-            }
-
-            let mut acc = BinnedAccumulatorF64::new();
-            // Iterate over all contraction index combinations
-            for cidx in 0..contract_numel {
-                // Compute contraction label values
-                let mut cr = cidx;
-                for (ci, &cl) in contract_labels.iter().enumerate() {
-                    let stride: usize = contract_sizes[ci+1..].iter().product::<usize>().max(1);
-                    label_vals.insert(cl, cr / stride);
-                    cr %= stride;
-                }
-
-                // Compute product of input elements
-                let mut product = 1.0f64;
-                for (inp_idx, chars) in input_chars.iter().enumerate() {
-                    let mut flat = input_offsets[inp_idx];
-                    for (d, &c) in chars.iter().enumerate() {
-                        flat += label_vals[&c] * input_strides[inp_idx][d];
-                    }
-                    product *= input_data[inp_idx][flat];
-                }
-                acc.add(product);
-            }
-            result[out_idx] = acc.finalize();
-        }
-
-        if output_shape.is_empty() {
-            Tensor::from_vec(result, &[1])
+        let r = c::contract_network(operands, &spec.output, path).map_err(err)?;
+        if r.shape.is_empty() {
+            Tensor::from_vec(r.data, &[1])
         } else {
-            Tensor::from_vec(result, &output_shape)
+            Tensor::from_vec(r.data, &r.shape)
         }
     }
 

@@ -298,6 +298,18 @@ pub enum GradOp {
     },
     /// Transpose a 2-D tensor (swap rows and columns).
     TransposeOp(usize),
+    /// Einstein summation over any number of nodes (ADR-0056, phase C3),
+    /// e.g. `"bqd,bkd->bqk"`. The forward value is `Tensor::einsum`; the
+    /// gradient of each operand is another `einsum` through the same
+    /// contraction engine (see [`einsum_input_grad`]).
+    Einsum {
+        /// The notation, validated against the operand shapes when the
+        /// node was built.
+        notation: String,
+        /// Node indices of the operands, in notation order. The same node
+        /// may appear more than once; its gradients accumulate.
+        inputs: Vec<usize>,
+    },
     /// Concatenate tensors along an axis, storing per-input sizes for backward splitting.
     CatOp {
         /// Node indices of the tensors to concatenate.
@@ -1174,6 +1186,47 @@ impl GradGraph {
         Tensor::from_vec_unchecked(all_data, &result_shape)
     }
 
+    /// Einstein summation over graph nodes, e.g.
+    /// `g.einsum("ij,jk->ik", &[a, b])` (ADR-0056, phase C3).
+    ///
+    /// The forward value is exactly `Tensor::einsum(notation, ...)`, so a
+    /// scalar output (`"ij->"`) has shape `[1]`. Backward differentiates
+    /// every operand; see [`GradOp::Einsum`].
+    ///
+    /// # Panics
+    /// If the notation is invalid or does not fit the operand shapes, or an
+    /// index is out of range. Use [`GradGraph::try_einsum`] to get the error.
+    pub fn einsum(&mut self, notation: &str, inputs: &[usize]) -> usize {
+        self.try_einsum(notation, inputs)
+            .unwrap_or_else(|e| panic!("{e}"))
+    }
+
+    /// [`GradGraph::einsum`], returning an error instead of panicking. The
+    /// graph is unchanged on error.
+    pub fn try_einsum(&mut self, notation: &str, inputs: &[usize]) -> Result<usize, String> {
+        let n = self.ops.len();
+        if let Some(&bad) = inputs.iter().find(|&&k| k >= n) {
+            return Err(format!(
+                "einsum: node index {bad} out of range (graph has {n} nodes)"
+            ));
+        }
+        let ts: Vec<&Tensor> = inputs.iter().map(|&k| &self.tensors[k]).collect();
+        let result = Self::einsum_forward(notation, &ts)?;
+        let idx = self.ops.len();
+        self.ops.push(GradOp::Einsum {
+            notation: notation.to_string(),
+            inputs: inputs.to_vec(),
+        });
+        self.tensors.push(result);
+        self.param_grads.push(None);
+        Ok(idx)
+    }
+
+    /// Forward kernel of [`GradGraph::einsum`], shared with `reforward`.
+    fn einsum_forward(notation: &str, tensors: &[&Tensor]) -> Result<Tensor, String> {
+        Tensor::einsum(notation, tensors).map_err(|e| format!("einsum: {e}"))
+    }
+
     /// Gather elements along an axis using indices.
     /// For a 1-D tensor, returns tensor[indices].
     pub fn gather(&mut self, a: usize, indices: &[usize], axis: usize) -> usize {
@@ -1404,7 +1457,7 @@ impl GradGraph {
             GradOp::Reshape { input, .. } => {
                 reachable[*input] = true;
             }
-            GradOp::CatOp { inputs, .. } => {
+            GradOp::CatOp { inputs, .. } | GradOp::Einsum { inputs, .. } => {
                 for &idx in inputs {
                     reachable[idx] = true;
                 }
@@ -1529,6 +1582,14 @@ impl GradGraph {
 
                     accumulate_grad(&mut grads, a, &grad_a);
                     accumulate_grad(&mut grads, b, &grad_b);
+                }
+                GradOp::Einsum { ref notation, ref inputs } => {
+                    let ts: Vec<&Tensor> = inputs.iter().map(|&k| &self.tensors[k]).collect();
+                    for (pos, &k) in inputs.iter().enumerate() {
+                        let g = einsum_input_grad(notation, &ts, &grad, pos)
+                            .unwrap_or_else(|e| panic!("einsum backward: {e}"));
+                        accumulate_grad(&mut grads, k, &g);
+                    }
                 }
                 GradOp::Sum(a) => {
                     // Gradient of sum is all ones, scaled by upstream grad
@@ -2499,7 +2560,7 @@ impl GradGraph {
             GradOp::Clamp { input, .. } | GradOp::Reshape { input, .. }
             | GradOp::GatherOp { input, .. } => vec![*input],
             GradOp::Where { cond, on_true, on_false } => vec![*cond, *on_true, *on_false],
-            GradOp::CatOp { inputs, .. } => inputs.clone(),
+            GradOp::CatOp { inputs, .. } | GradOp::Einsum { inputs, .. } => inputs.clone(),
             GradOp::StructField { parent, .. } => vec![*parent],
             GradOp::MapLookup { map_node, .. } => vec![*map_node],
             GradOp::MlpLayer { input, weight, bias, .. } => vec![*input, *weight, *bias],
@@ -2830,6 +2891,10 @@ impl GradGraph {
                 GradOp::GatherOp { input, indices, axis } => {
                     Self::gather_forward(&self.tensors[*input], indices, *axis)
                 }
+                GradOp::Einsum { notation, inputs } => {
+                    let ts: Vec<&Tensor> = inputs.iter().map(|&k| &self.tensors[k]).collect();
+                    Self::einsum_forward(notation, &ts)?
+                }
                 // Rejected by check_recomputable above; never silently keep
                 // a stale value.
                 GradOp::StructField { .. } | GradOp::MapLookup { .. } => {
@@ -3102,6 +3167,14 @@ impl GradGraph {
                     let b_val = self.tensors[*b].clone();
                     accumulate_grad(&mut grads, *a, &grad.matmul_unchecked(&b_val.transpose()));
                     accumulate_grad(&mut grads, *b, &a_val.transpose().matmul_unchecked(&grad));
+                }
+                GradOp::Einsum { notation, inputs } => {
+                    let ts: Vec<&Tensor> = inputs.iter().map(|&k| &self.tensors[k]).collect();
+                    for (pos, &k) in inputs.iter().enumerate() {
+                        let g = einsum_input_grad(notation, &ts, &grad, pos)
+                            .unwrap_or_else(|e| panic!("einsum backward: {e}"));
+                        accumulate_grad(&mut grads, k, &g);
+                    }
                 }
                 GradOp::Sum(a) => {
                     let a_shape = self.tensors[*a].shape().to_vec();
@@ -3614,6 +3687,164 @@ impl GradGraph {
             }
         }
     }
+}
+
+/// Gradient of `O = einsum(notation, inputs)` with respect to `inputs[pos]`,
+/// given the upstream gradient `grad` (shape of `O`).
+///
+/// For `"s1,...,sn->out"` the gradient of operand `i` is
+/// `einsum("out,s1..(skip i)..sn->si", G, X1..(skip i)..Xn)`, contracted by
+/// the same engine along its own optimiser-chosen path
+/// (`contract_network` with no pinned path), so it is a deterministic
+/// function of the notation, the shapes and the data. Two cases need more
+/// than that one contraction:
+///
+/// * **one-sided labels** — a label of `si` that is in no other operand
+///   and not in `out` was summed over `Xi` alone, so `O` does not depend on
+///   its index: the gradient is the same for every value of it. The
+///   contraction is done without the label and the result is broadcast
+///   along its axis.
+/// * **repeated labels** (`"ii->i"`, `"ii->"`) — the forward pass reads
+///   only the diagonal, so the gradient is the contraction's value on the
+///   diagonal and exactly `0.0` elsewhere.
+///
+/// Both are a pure copy (scatter) of the contraction's values: no extra
+/// arithmetic, hence no extra rounding. A scalar output (shape `[1]`) is
+/// read as a rank-0 operand.
+pub fn einsum_input_grad(
+    notation: &str,
+    inputs: &[&Tensor],
+    grad: &Tensor,
+    pos: usize,
+) -> Result<Tensor, String> {
+    use cjc_runtime::contraction::{self as c, DenseOperand, Label};
+
+    let spec = c::parse_einsum(notation)?;
+    if spec.inputs.len() != inputs.len() || pos >= inputs.len() {
+        return Err(format!(
+            "{} input specs, {} tensors, operand {pos}",
+            spec.inputs.len(),
+            inputs.len()
+        ));
+    }
+    let si = &spec.inputs[pos];
+    let xshape = inputs[pos].shape().to_vec();
+    if si.len() != xshape.len() {
+        return Err(format!(
+            "operand {pos}: spec has {} dims but tensor has {}",
+            si.len(),
+            xshape.len()
+        ));
+    }
+
+    // Unique labels of si (first-appearance order) and, per axis, which
+    // unique label it carries.
+    let mut uniq: Vec<Label> = Vec::new();
+    let mut axis_label: Vec<usize> = Vec::with_capacity(si.len());
+    for &l in si {
+        let u = match uniq.iter().position(|&x| x == l) {
+            Some(u) => u,
+            None => {
+                uniq.push(l);
+                uniq.len() - 1
+            }
+        };
+        axis_label.push(u);
+    }
+    // Labels the upstream contraction can produce: those in `out` or in
+    // another operand. The rest are one-sided and get broadcast.
+    let connected = |l: Label| {
+        spec.output.contains(&l)
+            || spec
+                .inputs
+                .iter()
+                .enumerate()
+                .any(|(k, s)| k != pos && s.contains(&l))
+    };
+    let conn: Vec<Label> = uniq.iter().copied().filter(|&l| connected(l)).collect();
+
+    // Upstream gradient as an operand. A scalar output is rank 0.
+    let gdata = grad.to_vec();
+    let gshape: Vec<usize> = if spec.output.is_empty() {
+        if gdata.len() != 1 {
+            return Err(format!(
+                "scalar output but upstream gradient has {} elements",
+                gdata.len()
+            ));
+        }
+        Vec::new()
+    } else {
+        grad.shape().to_vec()
+    };
+    let mut operands = Vec::with_capacity(inputs.len());
+    operands.push(DenseOperand {
+        data: gdata,
+        shape: gshape,
+        labels: spec.output.clone(),
+    });
+    for (k, (labels, t)) in spec.inputs.iter().zip(inputs).enumerate() {
+        if k != pos {
+            operands.push(DenseOperand {
+                data: t.to_vec(),
+                shape: t.shape().to_vec(),
+                labels: labels.clone(),
+            });
+        }
+    }
+    let h = c::contract_network(operands, &conn, None)?;
+
+    if conn.as_slice() == si.as_slice() {
+        // Plain case: no repeated and no one-sided labels.
+        return Tensor::from_vec(h.data, &xshape).map_err(|e| format!("{e}"));
+    }
+
+    // Scatter: element x[idx] of the gradient is h at idx's values of the
+    // connected labels if idx is on the diagonal of every repeated label,
+    // else 0.0.
+    let mut hstride_of = vec![0usize; uniq.len()];
+    {
+        let mut s = 1usize;
+        for (cpos, &l) in conn.iter().enumerate().rev() {
+            let u = uniq.iter().position(|&x| x == l).expect("conn ⊆ uniq");
+            hstride_of[u] = s;
+            s *= h.shape[cpos];
+        }
+    }
+    let numel: usize = xshape.iter().product();
+    let nd = xshape.len();
+    let mut out = vec![0.0_f64; numel];
+    let mut idx = vec![0usize; nd];
+    let mut val_of = vec![0usize; uniq.len()];
+    let mut seen = vec![false; uniq.len()];
+    for slot in out.iter_mut() {
+        seen.iter_mut().for_each(|s| *s = false);
+        let mut on_diag = true;
+        for d in 0..nd {
+            let u = axis_label[d];
+            if seen[u] {
+                if val_of[u] != idx[d] {
+                    on_diag = false;
+                    break;
+                }
+            } else {
+                seen[u] = true;
+                val_of[u] = idx[d];
+            }
+        }
+        if on_diag {
+            let off: usize = (0..uniq.len()).map(|u| val_of[u] * hstride_of[u]).sum();
+            *slot = h.data[off];
+        }
+        // Row-major increment.
+        for d in (0..nd).rev() {
+            idx[d] += 1;
+            if idx[d] < xshape[d] {
+                break;
+            }
+            idx[d] = 0;
+        }
+    }
+    Tensor::from_vec(out, &xshape).map_err(|e| format!("{e}"))
 }
 
 fn accumulate_grad(grads: &mut [Option<Tensor>], idx: usize, grad: &Tensor) {
