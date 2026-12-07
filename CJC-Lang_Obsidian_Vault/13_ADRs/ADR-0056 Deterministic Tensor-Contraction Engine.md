@@ -483,3 +483,17 @@ passes (`env·conj(A)`, then `·A`) would give that order at every χ
 without the per-call overhead. It would change last bits of
 DMRG/VQE/QAOA results; only run-to-run determinism is tested there, so no
 locked value moves. It is left as a separate change.
+
+**Follow-up done (2026-12-07).** The two-pass split landed as merge
+`4274ae5` (branch `claude/clever-raman-bf64d8`, commit `8c50918`):
+`left_env_conj`/`left_accumulate` and the right-hand pair in `mps.rs`,
+used by DMRG, VQE and QAOA. It reports 3–9× faster at χ = 8 and 8–23×
+at χ = 16. Fixed loop order, `mul_fixed` (no FMA), zero-skip.
+
+The statement above that no locked value moves was wrong. Two
+`qml_train` losses move about 1.4e-15 relative, so the cjc-quantum
+cross-platform golden in `tests/cross_platform_golden.rs` was re-locked
+from `0x5957_1534_8913_7325` to `0x60ef_f45f_a638_2d1f` with owner approval.
+Kernel tests (`6206e5e`) pin the new kernels against the four-deep loops:
+bit for bit on integer-valued inputs, where every sum is exact, and to
+rounding on float inputs.
