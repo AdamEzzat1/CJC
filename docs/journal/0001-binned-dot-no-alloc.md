@@ -3,8 +3,8 @@
 - **Date:** 2026-12-14
 - **Phase / step:** Phase 1 step 1 (design: `docs/program/PHASE1-STEP1-DESIGN.md`)
 - **Findings addressed:** audit A-15, asm gaps G-1, G-2, G-3, claim C-21
-- **Commit(s):** not committed (branch `claude/dapp-phase1-determinism`)
-- **Status:** implemented, uncommitted; awaiting learning gate
+- **Commit(s):** `5f545b7` (branch `claude/dapp-phase1-determinism`)
+- **Status:** committed `5f545b7`; learning gate passed 2026-12-14
 
 ## Problem and how it surfaced
 
@@ -109,4 +109,16 @@ index into the same struct, so it couldn't prove they don't alias those fields.
 
 ## Learning gate
 
-<Filled in after the gate runs.>
+Run 2026-12-14 on commit `5f545b7`: why-pass on the diff → Adam's explain-back → corrections
+→ 3 quiz questions → Adam re-explains what he missed. **Result: passed.**
+
+| Step | Adam's answer | Verdict / correction |
+| --- | --- | --- |
+| Explain-back | "The exact accumulator ignores order, so streaming gives the same bits" | Correct on point 1. Sharpened: streaming doesn't even reorder; exactness makes grouping and normalize timing irrelevant. Points 2 (aliasing keeps counters in memory) and 3 (branchless negation) were missing and were explained |
+| Q1 Kahan + streaming? Which test needs exactness? | "yes, same order" | Half: correct that order is kept; missed that `add_slice_then_merge_matches_single_pass` and `dot_is_repeatable_and_order_invariant` need exactness |
+| Q2 why locals in `add_iter` but not `add` | "add has no loop" | Correct |
+| Q3 `(d ^ m) - m` for d = 5 negative; why `-0.0` is safe | "m = -1, -5" | Half: missed intermediate `5 ^ -1 = -6` and the ±0 early return |
+| Re-explain | "Merging reorders sums; -0.0 returns false before limbs" | Correct (precisely: merging regroups; FP addition isn't associative) |
+
+Weak spot to revisit: the difference between *order* and *grouping* invariance, which is
+the core of Phase 1 step 2 (fixed-tree combine).
