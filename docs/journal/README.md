@@ -7,4 +7,4 @@ not copied, and an interview version that serves as the answer key for the learn
 
 | # | Title | Date | Findings |
 | --- | --- | --- | --- |
-| | *(none yet: Phase 0 was survey and baseline only; no CJC code changed)* | | |
+| [0001](0001-binned-dot-no-alloc.md) | Exact dot without allocation; accumulator bookkeeping out of memory | 2026-12-14 | A-15 (partial), G-1, G-2, G-3, C-21 |

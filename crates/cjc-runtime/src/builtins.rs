@@ -1193,8 +1193,7 @@ pub fn dispatch_builtin(name: &str, args: &[Value]) -> Result<Option<Value>, Str
             }
             let av = a.to_vec();
             let bv = b.to_vec();
-            let products: Vec<f64> = av.iter().zip(bv.iter()).map(|(x, y)| x * y).collect();
-            let sum = crate::accumulator::binned_sum_f64(&products);
+            let sum = crate::accumulator::binned_dot_f64(&av, &bv);
             Ok(Some(Value::Float(sum)))
         }
         // ---- CANA Phase 3.5a: fused matmul+dot ----

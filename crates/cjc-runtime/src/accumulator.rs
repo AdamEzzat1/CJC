@@ -202,7 +202,54 @@ impl BinnedAccumulatorF64 {
     #[inline]
     pub fn add(&mut self, value: f64) {
         self.total_count += 1;
+        if self.add_to_limbs(value) {
+            self.pending += 1;
+            if self.pending >= F64_PENDING_LIMIT {
+                self.normalize();
+            }
+        }
+    }
 
+    /// Add a slice of f64 values.
+    ///
+    /// Same state as calling [`add`](Self::add) on each value in turn.
+    #[inline]
+    pub fn add_slice(&mut self, values: &[f64]) {
+        self.add_iter(values.iter().copied());
+    }
+
+    /// Add every value of `values`; same state as calling [`add`](Self::add)
+    /// on each in turn.
+    ///
+    /// `total_count` and `pending` are kept in locals for the whole loop and
+    /// written back once: the limb stores use a data-dependent index into
+    /// `self`, so LLVM cannot keep struct fields in registers across them
+    /// (docs/ASM-GAP-ANALYSIS.md, G-1). Integer bookkeeping only; the
+    /// represented sum is unchanged.
+    #[inline]
+    fn add_iter(&mut self, values: impl Iterator<Item = f64>) {
+        let mut count: u64 = 0;
+        let mut pending = self.pending;
+        for v in values {
+            count += 1;
+            if self.add_to_limbs(v) {
+                pending += 1;
+                if pending >= F64_PENDING_LIMIT {
+                    f64_normalize_limbs(&mut self.limbs);
+                    pending = 0;
+                }
+            }
+        }
+        self.pending = pending;
+        self.total_count += count;
+    }
+
+    /// Route one value: NaN/±Inf to the special-value fields, finite non-zero
+    /// values exactly into the limbs. Returns `true` iff the limbs changed
+    /// (the caller counts that toward `pending`). Does not touch
+    /// `total_count` or `pending`.
+    #[inline(always)]
+    fn add_to_limbs(&mut self, value: f64) -> bool {
         let bits = value.to_bits();
         let biased_exp = ((bits >> 52) & 0x7FF) as u32;
         let frac = bits & F64_FRAC_MASK;
@@ -215,7 +262,7 @@ impl BinnedAccumulatorF64 {
             } else {
                 self.neg_inf_count += 1;
             }
-            return;
+            return false;
         }
 
         // |value| = mant · 2^(pos - 1074).
@@ -225,7 +272,7 @@ impl BinnedAccumulatorF64 {
             (frac | (1u64 << 52), biased_exp - 1)
         };
         if mant == 0 {
-            return; // ±0.0
+            return false; // ±0.0
         }
 
         let k = (pos >> 5) as usize; // pos ≤ 2045 → k ≤ 63, k + 2 ≤ 65
@@ -233,28 +280,12 @@ impl BinnedAccumulatorF64 {
         let d0 = (w as u64 & 0xFFFF_FFFF) as i64;
         let d1 = ((w >> 32) as u64 & 0xFFFF_FFFF) as i64;
         let d2 = (w >> 64) as i64;
-        if bits >> 63 == 0 {
-            self.limbs[k] += d0;
-            self.limbs[k + 1] += d1;
-            self.limbs[k + 2] += d2;
-        } else {
-            self.limbs[k] -= d0;
-            self.limbs[k + 1] -= d1;
-            self.limbs[k + 2] -= d2;
-        }
-
-        self.pending += 1;
-        if self.pending >= F64_PENDING_LIMIT {
-            self.normalize();
-        }
-    }
-
-    /// Add a slice of f64 values.
-    #[inline]
-    pub fn add_slice(&mut self, values: &[f64]) {
-        for &v in values {
-            self.add(v);
-        }
+        // Branchless sign (G-2): m = 0 for +, -1 for -; (d ^ m) - m = ±d.
+        let m = (bits as i64) >> 63;
+        self.limbs[k] += (d0 ^ m) - m;
+        self.limbs[k + 1] += (d1 ^ m) - m;
+        self.limbs[k + 2] += (d2 ^ m) - m;
+        true
     }
 
     /// Carry-propagate the limbs. Does not change the represented value.
@@ -566,6 +597,21 @@ impl std::fmt::Debug for BinnedAccumulatorF32 {
 pub fn binned_sum_f64(values: &[f64]) -> f64 {
     let mut acc = BinnedAccumulatorF64::new();
     acc.add_slice(values);
+    acc.finalize()
+}
+
+/// Deterministic dot product: `Σ a[i]·b[i]`, each product rounded once (as
+/// `a[i] * b[i]`, no FMA), the sum of those products accumulated exactly and
+/// rounded once.
+///
+/// Bit-identical to `binned_sum_f64(&products)` where `products` is the
+/// collected `a[i] * b[i]`, but allocates nothing (docs/ASM-GAP-ANALYSIS.md,
+/// G-3). Like `zip`, uses the first `min(a.len(), b.len())` pairs; callers
+/// that need equal lengths check them first.
+#[inline]
+pub fn binned_dot_f64(a: &[f64], b: &[f64]) -> f64 {
+    let mut acc = BinnedAccumulatorF64::new();
+    acc.add_iter(a.iter().zip(b).map(|(&x, &y)| x * y));
     acc.finalize()
 }
 

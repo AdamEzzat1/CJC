@@ -215,6 +215,11 @@ any fingerprint is persisted or compared to a golden value).
 product (the oracle's ill-conditioned case passes only because its products are exact).
 Both a memory item (program goal 4) and an accuracy-claim wording item.
 
+**Status 2026-12-14: partly fixed** (journal 0001, uncommitted, branch
+`claude/dapp-phase1-determinism`): the products `Vec` is gone (`binned_dot_f64`, bits
+unchanged); the two `to_vec()` copies remain, so M6 is not met. The rounded-products wording
+item is unchanged.
+
 ## Non-findings (checked and fine)
 
 | Checked | Result |

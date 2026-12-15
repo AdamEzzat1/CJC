@@ -185,6 +185,11 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
   one alone; `docs/ASM-GAP-ANALYSIS.md` separates them (G-1..G-3).
 - **Suggested wording:** "Builtins are compiled Rust; exact reductions cost ~5× a naive
   Rust loop and ~30× Julia's SIMD `sum` on this machine."
+- **Update 2026-12-14 (Phase 1 step 1, journal 0001, uncommitted):** interleaved A/B against
+  `560452b`: exact `sum` n = 1e6 0.67× of its Phase 0 time (range 0.63-0.72), `dot` n = 1e6
+  0.70× (0.62-0.72), `dot` n = 1e3 unchanged (0.74-1.14); output bits identical in all
+  cases; `dot` allocations 6 → 5. The ratios against Rust/Julia above were **not** re-measured;
+  dividing them by these A/B ratios is an estimate, not a measurement.
 
 ### C-22 Tiled matmul vs naive Rust (no prior claim; recorded as a baseline)
 - **Verdict:** VERIFIED (n = 64, 128) · CHECKED
