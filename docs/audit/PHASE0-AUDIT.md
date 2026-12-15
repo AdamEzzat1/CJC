@@ -144,6 +144,11 @@ builtins.** `oracles/` (Phase 0 step 6b) is the start of that oracle.
 - **Confidence:** Confirmed for the 64 threshold (Scholium tensor-sweep on `ebe9cf7`); the
   feature and bmm divergences are traced in code, not reproduced (Suspected).
 
+**Status 2026-12-15: fixed on the branch** (journal 0002, uncommitted, branch `claude/dapp-phase1-determinism`):
+one reduction structure for `matmul`, `bmm` and the fused kernels (ADR-0059). Scholium's 2
+batch-invariance checks pass; `tests/test_phase1_matmul_tree.rs` covers the feature, thread,
+thermal and bmm cases. The stale "binned" comment went with the deleted code.
+
 ### A-06 [S2][determinism] Accumulator choice depends on dispatch context
 
 `dispatch_sum_f64`/`dispatch_dot_f64` (`crates/cjc-runtime/src/dispatch.rs:121-159`): Kahan in
@@ -215,7 +220,7 @@ any fingerprint is persisted or compared to a golden value).
 product (the oracle's ill-conditioned case passes only because its products are exact).
 Both a memory item (program goal 4) and an accuracy-claim wording item.
 
-**Status 2026-12-14: partly fixed** (journal 0001, uncommitted, branch
+**Status 2026-12-14: partly fixed** (journal 0001, committed `5f545b7`, branch
 `claude/dapp-phase1-determinism`): the products `Vec` is gone (`binned_dot_f64`, bits
 unchanged); the two `to_vec()` copies remain, so M6 is not met. The rounded-products wording
 item is unchanged.
@@ -242,7 +247,7 @@ item is unchanged.
 | Job 0002 exact second order | open (sweep: rel err 3.50e-11) | not re-filed |
 | Job 0003 one copy per formula | open (ln 1 ulp, clamp ±0 in sweep) | not re-filed |
 | Job 0004 binned accumulator | **fixed** by ADR-0049; oracle case `sum-scholium-job0004` exact in both executors | design choice remains (H-4) |
-| Job 0005 matmul batch invariance | open | **extended** by A-05 |
+| Job 0005 matmul batch invariance | open; **passes** on the Phase 1 branch (2026-12-15, ADR-0059) | **extended** by A-05 |
 | Job 0006 argmax empty | open | NaN half added as A-03 |
 | Patch 0003 view reductions | not merged; 45 tensor-sweep failures | not re-filed |
 | Patch 0002 GELU/ELU/SELU cancellation | does not apply; whether master covers it is **UNTESTED** | carried to Phase 3 |
@@ -261,6 +266,10 @@ Grouped as shipping units; acceptance criteria are tests, not intentions.
   Accept: Scholium matmul batch-invariance checks pass for m ∈ {1, 8, 63, 64, 65, 256, 1000},
   `--no-default-features` gives identical bits, and a test varying `--threads` and
   `ThermalMode` is bitwise stable.
+  *Status 2026-12-15:* the A-05 part is met on the branch. Scholium's batch checks (m = 8,
+  64, 100) pass, and `tests/test_phase1_matmul_tree.rs` covers the full m list, the
+  `--no-default-features` golden hash and threads × `ThermalMode`. A-06, A-07 and A-10
+  remain open, so M3 is not closed.
 - **M4 "Determinism gates in CI"** — A-11, A-12, A-13. Accept: `disallowed_methods` for libm
   methods and `mul_add` with `-D` in CI; a cross-OS job that uploads hashes and fails on a
   mismatch.

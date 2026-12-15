@@ -2,7 +2,6 @@
 //!
 //! Tests the kernel-level helper directly across random shapes and orders.
 
-use cjc_repro::KahanAccumulatorF64;
 use cjc_runtime::accumulator::{binned_sum_f64, fused_matmul_norm_kernel};
 use proptest::prelude::*;
 
@@ -21,18 +20,9 @@ fn det_floats(seed: u64, n: usize) -> Vec<f64> {
         .collect()
 }
 
-/// Unfused reference at the kernel level.
+/// Unfused reference: the real `Tensor::matmul`, then the norm.
 fn unfused_reference(a: &[f64], w: &[f64], ord: i64, m: usize, k: usize, n: usize) -> f64 {
-    let mut intermediate = Vec::with_capacity(m * n);
-    for i in 0..m {
-        for j in 0..n {
-            let mut acc = KahanAccumulatorF64::new();
-            for kk in 0..k {
-                acc.add(a[i * k + kk] * w[kk * n + j]);
-            }
-            intermediate.push(acc.finalize());
-        }
-    }
+    let intermediate = cjc_runtime::tensor::Tensor::from_vec(a.to_vec(), &[m, k]).unwrap().matmul(&cjc_runtime::tensor::Tensor::from_vec(w.to_vec(), &[k, n]).unwrap()).unwrap().to_vec();
     match ord {
         1 => {
             let abs_vals: Vec<f64> = intermediate.iter().map(|x| x.abs()).collect();

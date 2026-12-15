@@ -105,6 +105,8 @@ pub mod sparse;
 pub mod sparse_solvers;
 /// L2-cache-friendly tiled matrix multiplication engine.
 pub mod tensor_tiled;
+
+pub mod fixed_tree;
 /// AVX2 SIMD kernels for element-wise and unary tensor operations.
 pub mod tensor_simd;
 /// Tensor memory pool for reducing allocation pressure in hot loops.

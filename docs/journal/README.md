@@ -8,3 +8,4 @@ not copied, and an interview version that serves as the answer key for the learn
 | # | Title | Date | Findings |
 | --- | --- | --- | --- |
 | [0001](0001-binned-dot-no-alloc.md) | Exact dot without allocation; accumulator bookkeeping out of memory | 2026-12-14 | A-15 (partial), G-1, G-2, G-3, C-21 |
+| [0002](0002-fixed-tree-matmul.md) | Matmul on one fixed reduction tree (batch invariance) | 2026-12-15 | A-05, H-1, Scholium job 0005, C-15, C-22, M3 (partial) |

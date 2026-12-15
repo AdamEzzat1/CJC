@@ -625,16 +625,16 @@ pub fn binned_dot_f64(a: &[f64], b: &[f64]) -> f64 {
 /// different bit-pattern in IEEE-754; this kernel picks the same order as
 /// the unfused chain by construction.
 ///
-/// Equivalent to `matmul(matmul(A, B), C)` and bit-identical when both
-/// matmul ops take the sequential path (every dim < 64).
+/// Equivalent to `matmul(matmul(A, B), C)` and bit-identical to it for every
+/// shape: both use `fixed_tree::tree_dot_strided` per entry.
 ///
 /// **Allocation:** the named intermediate Tensor wrapper is gone (we still
 /// hold a `Vec<f64>` for the [m, k] partial; that's the cheapest
 /// allocation savings). Real fusion-with-tiling would skip even that —
 /// future work.
 ///
-/// **Determinism:** per-element Kahan in both matmul steps. Order matches
-/// `matmul_sequential` exactly.
+/// **Determinism:** per-element chunked fixed-tree sum in both matmul steps,
+/// identical to `Tensor::matmul` (`fixed_tree::matmul_fixed_tree`).
 #[inline]
 pub fn fused_matmul_matmul_kernel(
     a: &[f64],
@@ -653,11 +653,8 @@ pub fn fused_matmul_matmul_kernel(
     let mut intermediate = vec![0.0f64; m * k];
     for i in 0..m {
         for q in 0..k {
-            let mut acc = cjc_repro::KahanAccumulatorF64::new();
-            for l in 0..n {
-                acc.add(a[i * n + l] * b[l * k + q]);
-            }
-            intermediate[i * k + q] = acc.finalize();
+            intermediate[i * k + q] =
+                crate::fixed_tree::tree_dot_strided(a, i * n, 1, b, q, k, n);
         }
     }
 
@@ -665,11 +662,8 @@ pub fn fused_matmul_matmul_kernel(
     let mut result = vec![0.0f64; m * p];
     for i in 0..m {
         for j in 0..p {
-            let mut acc = cjc_repro::KahanAccumulatorF64::new();
-            for q in 0..k {
-                acc.add(intermediate[i * k + q] * c[q * p + j]);
-            }
-            result[i * p + j] = acc.finalize();
+            result[i * p + j] =
+                crate::fixed_tree::tree_dot_strided(&intermediate, i * k, 1, c, j, p, k);
         }
     }
     result
@@ -681,8 +675,7 @@ pub fn fused_matmul_matmul_kernel(
 /// `w` length `k*n` (row-major `[k, n]`).
 ///
 /// Equivalent to `norm(matmul(A, W), ord)` and bit-identical to the unfused
-/// chain when matmul takes the sequential path (every dim < 64 in
-/// [`crate::tensor::Tensor::matmul`]).
+/// chain for every shape.
 ///
 /// **`ord` semantics:** matches the `norm` builtin —
 ///   - `1` → Σᵢⱼ |h[i,j]| (L1 norm, no final root)
@@ -690,14 +683,14 @@ pub fn fused_matmul_matmul_kernel(
 ///   - `p` → (Σᵢⱼ |h[i,j]|^p)^(1/p) (general L_p)
 ///
 /// **Math:** for each output element `h[i,j]`, accumulate `a[i,k] · w[k,j]`
-/// over the inner dim with a Kahan accumulator (matches `matmul_sequential`),
+/// over the inner dim with `fixed_tree::tree_dot_strided` (matches `Tensor::matmul`),
 /// transform via the ord-specific function, then accumulate across all
 /// `(i, j)` with a binned accumulator (matches `norm`).
 ///
 /// **Allocation:** stack-only — no `Vec` for the `[m, n]` intermediate.
 ///
 /// **Determinism:** order-invariant binned reduction over (i, j) matches
-/// `binned_sum_f64`; the per-element Kahan order matches `matmul_sequential`.
+/// `binned_sum_f64`; each element is summed exactly as `Tensor::matmul` does.
 #[inline]
 pub fn fused_matmul_norm_kernel(
     a: &[f64],
@@ -713,11 +706,7 @@ pub fn fused_matmul_norm_kernel(
     let mut outer = BinnedAccumulatorF64::new();
     for i in 0..m {
         for j in 0..n {
-            let mut inner = cjc_repro::KahanAccumulatorF64::new();
-            for kk in 0..k {
-                inner.add(a[i * k + kk] * w[kk * n + j]);
-            }
-            let h_ij = inner.finalize();
+            let h_ij = crate::fixed_tree::tree_dot_strided(a, i * k, 1, w, j, n, k);
             // Apply ord-specific transform (matches `norm` builtin exactly).
             let transformed = match ord {
                 1 => h_ij.abs(),
@@ -742,11 +731,10 @@ pub fn fused_matmul_norm_kernel(
 /// (row-major `[m, n]`), `v` length `n`.
 ///
 /// Equivalent to `dot(matmul(a_as_row_vec, w).flatten(), v)` and bit-identical
-/// to the unfused chain when matmul takes the sequential path (every dim < 64
-/// in [`crate::tensor::Tensor::matmul`]).
+/// to the unfused chain for every shape.
 ///
 /// **Math:** for each output column `j`, accumulate `a[i] · W[i, j]` in
-/// column-major order with a Kahan accumulator (matching matmul_sequential),
+/// order with `fixed_tree::tree_dot_strided` (matching `Tensor::matmul`),
 /// then accumulate `(intermediate[j] · v[j])` across `j` with a binned
 /// accumulator (matching `dot`).
 ///
@@ -754,7 +742,7 @@ pub fn fused_matmul_norm_kernel(
 /// is the win that makes Phase 3.5 fusion worthwhile.
 ///
 /// **Determinism:** order-invariant binned reduction over the j-axis matches
-/// `binned_sum_f64`; the per-column Kahan order matches `matmul_sequential`.
+/// `binned_sum_f64`; each column is summed exactly as `Tensor::matmul` does.
 #[inline]
 pub fn fused_matmul_dot_kernel(a: &[f64], w: &[f64], v: &[f64], m: usize, n: usize) -> f64 {
     debug_assert_eq!(a.len(), m);
@@ -763,11 +751,8 @@ pub fn fused_matmul_dot_kernel(a: &[f64], w: &[f64], v: &[f64], m: usize, n: usi
 
     let mut outer = BinnedAccumulatorF64::new();
     for j in 0..n {
-        let mut inner = cjc_repro::KahanAccumulatorF64::new();
-        for i in 0..m {
-            inner.add(a[i] * w[i * n + j]);
-        }
-        outer.add(inner.finalize() * v[j]);
+        let h_j = crate::fixed_tree::tree_dot_strided(a, 0, 1, w, j, n, m);
+        outer.add(h_j * v[j]);
     }
     outer.finalize()
 }
@@ -1083,18 +1068,11 @@ mod tests {
     // fused_matmul_dot_kernel tests
     // -----------------------------------------------------------------------
 
-    /// Reference: unfused chain — sequential Kahan matmul, then binned dot.
+    /// Reference: unfused chain — real `Tensor::matmul`, then binned dot.
     /// This is what the fused kernel must match bit-for-bit.
     fn unfused_matmul_dot_reference(a: &[f64], w: &[f64], v: &[f64], m: usize, n: usize) -> f64 {
-        // 1) intermediate[j] = sum_i a[i] * w[i*n+j] via Kahan (matches matmul_sequential)
-        let mut intermediate = Vec::with_capacity(n);
-        for j in 0..n {
-            let mut k = cjc_repro::KahanAccumulatorF64::new();
-            for i in 0..m {
-                k.add(a[i] * w[i * n + j]);
-            }
-            intermediate.push(k.finalize());
-        }
+        // 1) intermediate = a (1×m) @ w (m×n) through the public matmul
+        let intermediate = crate::tensor::Tensor::from_vec(a.to_vec(), &[1, m]).unwrap().matmul(&crate::tensor::Tensor::from_vec(w.to_vec(), &[m, n]).unwrap()).unwrap().to_vec();
         // 2) dot(intermediate, v) via binned (matches the `dot` builtin)
         let products: Vec<f64> = intermediate.iter().zip(v.iter()).map(|(x, y)| x * y).collect();
         binned_sum_f64(&products)
@@ -1134,7 +1112,8 @@ mod tests {
     #[test]
     fn fused_matmul_dot_catastrophic_cancellation_stays_bit_identical() {
         // Pathological case: mixes 1e16 with 1.0, designed to break naive
-        // summation. Binned + Kahan must still match the reference bit-exactly.
+        // summation. Fixed-tree matmul + binned dot must still match the
+        // reference bit-exactly.
         let a = vec![1e16, 1.0, -1e16];
         let w = vec![
             1.0, 2.0,    // row 0
@@ -1187,20 +1166,11 @@ mod tests {
     // fused_matmul_norm_kernel tests
     // -----------------------------------------------------------------------
 
-    /// Reference: sequential Kahan matmul, then norm (mirrors the unfused chain).
+    /// Reference: real `Tensor::matmul`, then norm (the unfused chain).
     fn unfused_matmul_norm_reference(
         a: &[f64], w: &[f64], ord: i64, m: usize, k: usize, n: usize,
     ) -> f64 {
-        let mut intermediate = Vec::with_capacity(m * n);
-        for i in 0..m {
-            for j in 0..n {
-                let mut acc = cjc_repro::KahanAccumulatorF64::new();
-                for kk in 0..k {
-                    acc.add(a[i * k + kk] * w[kk * n + j]);
-                }
-                intermediate.push(acc.finalize());
-            }
-        }
+        let intermediate = crate::tensor::Tensor::from_vec(a.to_vec(), &[m, k]).unwrap().matmul(&crate::tensor::Tensor::from_vec(w.to_vec(), &[k, n]).unwrap()).unwrap().to_vec();
         match ord {
             1 => {
                 let abs_vals: Vec<f64> = intermediate.iter().map(|x| x.abs()).collect();
@@ -1312,31 +1282,12 @@ mod tests {
     // fused_matmul_matmul_kernel tests
     // -----------------------------------------------------------------------
 
-    /// Reference: two sequential Kahan matmuls (matches matmul_sequential).
+    /// Reference: two real `Tensor::matmul` calls (the unfused chain).
     fn unfused_matmul_matmul_reference(
         a: &[f64], b: &[f64], c: &[f64], m: usize, n: usize, k: usize, p: usize,
     ) -> Vec<f64> {
-        let mut intermediate = vec![0.0f64; m * k];
-        for i in 0..m {
-            for q in 0..k {
-                let mut acc = cjc_repro::KahanAccumulatorF64::new();
-                for l in 0..n {
-                    acc.add(a[i * n + l] * b[l * k + q]);
-                }
-                intermediate[i * k + q] = acc.finalize();
-            }
-        }
-        let mut result = vec![0.0f64; m * p];
-        for i in 0..m {
-            for j in 0..p {
-                let mut acc = cjc_repro::KahanAccumulatorF64::new();
-                for q in 0..k {
-                    acc.add(intermediate[i * k + q] * c[q * p + j]);
-                }
-                result[i * p + j] = acc.finalize();
-            }
-        }
-        result
+        let intermediate = crate::tensor::Tensor::from_vec(a.to_vec(), &[m, n]).unwrap().matmul(&crate::tensor::Tensor::from_vec(b.to_vec(), &[n, k]).unwrap()).unwrap().to_vec();
+        crate::tensor::Tensor::from_vec(intermediate.to_vec(), &[m, k]).unwrap().matmul(&crate::tensor::Tensor::from_vec(c.to_vec(), &[k, p]).unwrap()).unwrap().to_vec()
     }
 
     fn assert_bits_equal(a: &[f64], b: &[f64]) {
@@ -1380,8 +1331,8 @@ mod tests {
     #[test]
     fn fused_matmul_matmul_catastrophic_cancellation_bit_identical() {
         // Pathological: mixes 1e16 with 1.0, designed to test that the
-        // per-element Kahan accumulator in both matmul steps matches the
-        // unfused reference's accumulator exactly.
+        // fixed-tree reduction in both matmul steps matches the unfused
+        // chain's reduction exactly.
         let a = vec![1e16, 1.0, -1e16, 1.0]; // [2, 2]
         let b = vec![1.0, 2.0, 1.0, 2.0];     // [2, 2]
         let c = vec![1.0, -1.0, 0.5, 0.25];   // [2, 2]

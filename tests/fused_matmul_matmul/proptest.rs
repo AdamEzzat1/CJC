@@ -1,7 +1,6 @@
 //! Property tests — `fused_matmul_matmul` equals the unfused chain bit-for-bit
 //! across random shapes and inputs.
 
-use cjc_repro::KahanAccumulatorF64;
 use cjc_runtime::accumulator::fused_matmul_matmul_kernel;
 use proptest::prelude::*;
 
@@ -20,28 +19,10 @@ fn det_floats(seed: u64, n: usize) -> Vec<f64> {
         .collect()
 }
 
+/// Unfused reference: two real `Tensor::matmul` calls.
 fn unfused_reference(a: &[f64], b: &[f64], c: &[f64], m: usize, n: usize, k: usize, p: usize) -> Vec<f64> {
-    let mut intermediate = vec![0.0f64; m * k];
-    for i in 0..m {
-        for q in 0..k {
-            let mut acc = KahanAccumulatorF64::new();
-            for l in 0..n {
-                acc.add(a[i * n + l] * b[l * k + q]);
-            }
-            intermediate[i * k + q] = acc.finalize();
-        }
-    }
-    let mut result = vec![0.0f64; m * p];
-    for i in 0..m {
-        for j in 0..p {
-            let mut acc = KahanAccumulatorF64::new();
-            for q in 0..k {
-                acc.add(intermediate[i * k + q] * c[q * p + j]);
-            }
-            result[i * p + j] = acc.finalize();
-        }
-    }
-    result
+    let intermediate = cjc_runtime::tensor::Tensor::from_vec(a.to_vec(), &[m, n]).unwrap().matmul(&cjc_runtime::tensor::Tensor::from_vec(b.to_vec(), &[n, k]).unwrap()).unwrap().to_vec();
+    cjc_runtime::tensor::Tensor::from_vec(intermediate.to_vec(), &[m, k]).unwrap().matmul(&cjc_runtime::tensor::Tensor::from_vec(c.to_vec(), &[k, p]).unwrap()).unwrap().to_vec()
 }
 
 proptest! {

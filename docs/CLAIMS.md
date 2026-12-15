@@ -97,6 +97,14 @@ Evidence paths are relative to the repo root. Scholium ledger tips refer to
 - **As tested:** run-to-run identical; but the same row changes bits when the batch crosses 64
   rows (Scholium tensor-sweep: 2 failing batch-invariance checks, tip `9e5061a1…`). Audit A-05
   adds build-feature and bmm-vs-matmul divergence (code-traced).
+- **Update 2026-12-15 (Phase 1 step 2, journal 0002, uncommitted, branch `claude/dapp-phase1-determinism`):** matmul, `bmm` and
+  the fused matmul kernels now share one reduction structure (ADR-0059: 64-product plain
+  chunks, power-of-two-split tree). Scholium tensor-sweep built against the working tree:
+  both batch-invariance checks pass, 362/409 overall, no check regressed. Tests:
+  `tests/test_phase1_matmul_tree.rs` (row bits identical for m ∈ {1, 8, 63, 64, 65, 256,
+  1000}; identical across thread counts, `ThermalMode` and with/without `parallel`, golden
+  hash `0x1f74_89ba_5f5d_518b`). Verdict for D2 batch invariance on the branch: VERIFIED;
+  `kernel_bridge::matmul_raw` remains dispatch-dependent (A-06).
 
 ## Accuracy
 
@@ -200,6 +208,13 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
   Julia OpenBLAS is 2.7-7.7× faster than CJC at every size.
 - **Consequence:** the bits of `matmul` depend on which of the four paths the shape selects
   (hazard H-3, audit A-05, Scholium job 0005); the benchmark shows it directly.
+- **Update 2026-12-15 (Phase 1 step 2, journal 0002, uncommitted, branch `claude/dapp-phase1-determinism`):** the four paths are
+  gone (ADR-0059), so "bit-identical to a naive i-k-j loop" **no longer holds** for k > 64
+  (and for the old < 64 Kahan sizes it now does, since one chunk is a plain k-ascending sum;
+  not re-measured against Rust). Interleaved A/B against the old CJC matmul, new ÷ old:
+  n = 32 0.16× (0.10-0.22), 64 1.18× (0.92-1.74; 15-round rerun 1.28×, 0.93-1.97), 128
+  0.80× (0.61-0.89), 256 0.24× (0.23-0.31), 512 0.89× (0.68-1.12). The ratios against
+  naive Rust and Julia above were **not** re-measured.
 
 ### C-23 "MIR executor is faster than the tree-walk interpreter" (`docs/T0_INTERPRETER_PERF_HANDOFF.md`, memory notes)
 - **Verdict:** VERIFIED · CHECKED

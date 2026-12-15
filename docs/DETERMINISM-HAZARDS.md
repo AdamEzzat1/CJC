@@ -40,6 +40,12 @@ Consequences:
 Program items: Phase 1 step 2 (fixed reduction structure), JAX `vmap` and vLLM
 batch-invariant mode as teachers.
 
+**Update 2026-12-15:** fixed on branch `claude/dapp-phase1-determinism` (uncommitted;
+not yet on master, so not marked Fixed). One structure for every shape and build: 64-product
+plain chunks combined in a power-of-two-split tree
+(`crates/cjc-runtime/src/fixed_tree.rs`, ADR-0059, journal 0002). The table above describes
+`ebe9cf7`.
+
 ## H-2. Dispatch-context-dependent accumulators (D2) — Code
 
 `dispatch_sum_f64` / `dispatch_dot_f64` (`crates/cjc-runtime/src/dispatch.rs:121-159`) use Kahan

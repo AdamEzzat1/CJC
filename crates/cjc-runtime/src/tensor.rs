@@ -43,7 +43,6 @@ use cjc_repro::dmath::DetMath;
 use cjc_repro::Rng;
 
 use crate::accumulator::{binned_sum_f64, BinnedAccumulatorF64};
-use cjc_repro::KahanAccumulatorF64;
 
 use crate::accumulator;
 use crate::buffer::Buffer;
@@ -51,7 +50,6 @@ use crate::dispatch;
 use crate::error::RuntimeError;
 use crate::kernel as kernel_fns;
 use crate::tensor_simd::{self, BinOp, UnaryOp};
-use crate::tensor_tiled::TiledMatmul;
 
 // ---------------------------------------------------------------------------
 // 2. Tensor Runtime
@@ -937,128 +935,11 @@ impl Tensor {
         let a = self.to_vec();
         let b = other.to_vec();
 
-        // Parallel path (Mode A): parallelize over output rows when the parallel
-        // feature is enabled and the matrix is large enough (>= 256 in any dim).
-        #[cfg(feature = "parallel")]
-        {
-            if m >= 256 || n >= 256 || k >= 256 {
-                return Self::matmul_parallel_mode_a(&a, &b, m, n, k);
-            }
-        }
-
-        // Tiled path: use L2-friendly tiled matmul for medium-to-large matrices.
-        // Threshold: any dimension >= 64 (the default tile size).
-        // NOTE: tiled path uses naive accumulation (not binned) — different
-        // numerical path for large matrices, but better cache locality.
-        if m >= 64 || n >= 64 || k >= 64 {
-            return Self::matmul_tiled(&a, &b, m, n, k);
-        }
-
-        // Sequential path: single-threaded with binned accumulation.
-        Self::matmul_sequential(&a, &b, m, n, k)
-    }
-
-    /// Sequential matmul (always available, deterministic reference).
-    fn matmul_sequential(
-        a: &[f64], b: &[f64], m: usize, n: usize, k: usize,
-    ) -> Result<Tensor, RuntimeError> {
-        let mut result = vec![0.0f64; m * n];
-        for i in 0..m {
-            for j in 0..n {
-                let mut acc = KahanAccumulatorF64::new();
-                for p in 0..k {
-                    acc.add(a[i * k + p] * b[p * n + j]);
-                }
-                result[i * n + j] = acc.finalize();
-            }
-        }
-        Tensor::from_vec(result, &[m, n])
-    }
-
-    /// Tiled matmul: delegates to `TiledMatmul` for L2-cache-friendly tiling.
-    ///
-    /// Used for medium matrices (any dimension >= 64) where cache locality
-    /// matters but parallel overhead isn't justified. The tiled path uses
-    /// naive accumulation (not binned accumulation), trading a small amount of
-    /// floating-point precision for better cache behavior.
-    fn matmul_tiled(
-        a: &[f64], b: &[f64], m: usize, n: usize, k: usize,
-    ) -> Result<Tensor, RuntimeError> {
-        let engine = TiledMatmul::new();
-        let result = engine.matmul(a, m, k, b, n);
-        Tensor::from_vec(result, &[m, n])
-    }
-
-    /// Parallel matmul Mode A: parallelize over output rows using tiled
-    /// micro-kernels for cache locality.
-    ///
-    /// Deterministic because:
-    /// - Each output row is computed by exactly one thread.
-    /// - Within each row, accumulation uses tiled AXPY (deterministic order).
-    /// - No cross-thread reduction or merge of partial sums.
-    ///
-    /// Uses KahanAccumulatorF64 (lightweight) instead of BinnedAccumulatorF64
-    /// (32KB per accumulator) to avoid massive stack pressure in parallel mode.
-    #[cfg(feature = "parallel")]
-    fn matmul_parallel_mode_a(
-        a: &[f64], b: &[f64], m: usize, n: usize, k: usize,
-    ) -> Result<Tensor, RuntimeError> {
-        use rayon::prelude::*;
-        use cjc_repro::KahanAccumulatorF64;
-
-        // For large matrices, use tiled matmul (sequential but cache-friendly).
-        // The tiling provides far better cache locality than parallel row-wise
-        // with column-strided B access, and avoids the 32KB-per-element
-        // BinnedAccumulator overhead that caused the 128→256 regression.
-        if m >= 512 && n >= 512 {
-            // Only use rayon for very large matrices where thread overhead
-            // is amortized. Split into row-bands, each processed with tiled matmul.
-            // Wrapped in `run_parallel` so the thermal policy throttles
-            // concurrency (band count auto-scales to the live pool's
-            // `current_num_threads()`); the per-band tiled result is identical
-            // regardless of how the rows are banded, so output is bit-identical.
-            let result = crate::runtime_policy::run_parallel(|| {
-                let band_size =
-                    ((m + rayon::current_num_threads() - 1) / rayon::current_num_threads()).max(64);
-                let mut result = vec![0.0f64; m * n];
-                result
-                    .par_chunks_mut(band_size * n)
-                    .enumerate()
-                    .for_each(|(band_idx, band)| {
-                        let i_start = band_idx * band_size;
-                        let i_end = (i_start + band_size).min(m);
-                        let band_m = i_end - i_start;
-                        let a_band = &a[i_start * k..i_end * k];
-                        let engine = crate::tensor_tiled::TiledMatmul::new();
-                        let tiled_result = engine.matmul(a_band, band_m, k, b, n);
-                        band[..band_m * n].copy_from_slice(&tiled_result);
-                    });
-                result
-            });
-
-            return Tensor::from_vec(result, &[m, n]);
-        }
-
-        // For medium matrices (256-511), use Kahan accumulator (16 bytes, not 32KB).
-        // Each output row is independent, so throttling concurrency via
-        // `run_parallel` leaves the values bit-identical.
-        let result = crate::runtime_policy::run_parallel(|| {
-            let mut result = vec![0.0f64; m * n];
-            result
-                .par_chunks_mut(n)
-                .enumerate()
-                .for_each(|(i, row)| {
-                    for j in 0..n {
-                        let mut acc = KahanAccumulatorF64::new();
-                        for p in 0..k {
-                            acc.add(a[i * k + p] * b[p * n + j]);
-                        }
-                        row[j] = acc.finalize();
-                    }
-                });
-            result
-        });
-
+        // One reduction structure for every shape, build and thread count
+        // (DAPP Phase 1 step 2, docs/program/PHASE1-STEP2-DESIGN.md): chunks of
+        // K_CHUNK products summed in order, combined on the fixed power-of-two
+        // tree. Row i of the result does not depend on m (Scholium job 0005).
+        let result = crate::fixed_tree::matmul_fixed_tree(&a, &b, m, n, k);
         Tensor::from_vec(result, &[m, n])
     }
 
@@ -1122,21 +1003,10 @@ impl Tensor {
             let a_slice = &a[batch * mat_a_stride..(batch + 1) * mat_a_stride];
             let b_slice = &b[batch * mat_b_stride..(batch + 1) * mat_b_stride];
 
-            if m >= 64 || n >= 64 || k >= 64 {
-                let engine = crate::tensor_tiled::TiledMatmul::new();
-                let tiled = engine.matmul(a_slice, m, k, b_slice, n);
-                c_slice.copy_from_slice(&tiled);
-            } else {
-                for i in 0..m {
-                    for j in 0..n {
-                        let mut acc = KahanAccumulatorF64::new();
-                        for p in 0..k {
-                            acc.add(a_slice[i * k + p] * b_slice[p * n + j]);
-                        }
-                        c_slice[i * n + j] = acc.finalize();
-                    }
-                }
-            }
+            // Same per-entry structure as 2-D `matmul`, so bmm(A, B)[b] is
+            // bit-identical to matmul(A[b], B[b]) for every shape.
+            let r = crate::fixed_tree::matmul_fixed_tree(a_slice, b_slice, m, n, k);
+            c_slice.copy_from_slice(&r);
         };
 
         // Parallel path: parallelize over batches when workload is large enough
