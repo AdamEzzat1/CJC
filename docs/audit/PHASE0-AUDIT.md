@@ -144,7 +144,7 @@ builtins.** `oracles/` (Phase 0 step 6b) is the start of that oracle.
 - **Confidence:** Confirmed for the 64 threshold (Scholium tensor-sweep on `ebe9cf7`); the
   feature and bmm divergences are traced in code, not reproduced (Suspected).
 
-**Status 2026-12-15: fixed on the branch** (journal 0002, uncommitted, branch `claude/dapp-phase1-determinism`):
+**Status 2026-12-15: fixed on the branch** (journal 0002, committed `e047d64`, branch `claude/dapp-phase1-determinism`):
 one reduction structure for `matmul`, `bmm` and the fused kernels (ADR-0059). Scholium's 2
 batch-invariance checks pass; `tests/test_phase1_matmul_tree.rs` covers the feature, thread,
 thermal and bmm cases. The stale "binned" comment went with the deleted code.

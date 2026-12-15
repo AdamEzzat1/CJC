@@ -40,7 +40,7 @@ Consequences:
 Program items: Phase 1 step 2 (fixed reduction structure), JAX `vmap` and vLLM
 batch-invariant mode as teachers.
 
-**Update 2026-12-15:** fixed on branch `claude/dapp-phase1-determinism` (uncommitted;
+**Update 2026-12-15:** fixed on branch `claude/dapp-phase1-determinism` (`e047d64`;
 not yet on master, so not marked Fixed). One structure for every shape and build: 64-product
 plain chunks combined in a power-of-two-split tree
 (`crates/cjc-runtime/src/fixed_tree.rs`, ADR-0059, journal 0002). The table above describes

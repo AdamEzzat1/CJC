@@ -97,7 +97,7 @@ Evidence paths are relative to the repo root. Scholium ledger tips refer to
 - **As tested:** run-to-run identical; but the same row changes bits when the batch crosses 64
   rows (Scholium tensor-sweep: 2 failing batch-invariance checks, tip `9e5061a1…`). Audit A-05
   adds build-feature and bmm-vs-matmul divergence (code-traced).
-- **Update 2026-12-15 (Phase 1 step 2, journal 0002, uncommitted, branch `claude/dapp-phase1-determinism`):** matmul, `bmm` and
+- **Update 2026-12-15 (Phase 1 step 2, journal 0002, committed `e047d64`, branch `claude/dapp-phase1-determinism`):** matmul, `bmm` and
   the fused matmul kernels now share one reduction structure (ADR-0059: 64-product plain
   chunks, power-of-two-split tree). Scholium tensor-sweep built against the working tree:
   both batch-invariance checks pass, 362/409 overall, no check regressed. Tests:
@@ -208,7 +208,7 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
   Julia OpenBLAS is 2.7-7.7× faster than CJC at every size.
 - **Consequence:** the bits of `matmul` depend on which of the four paths the shape selects
   (hazard H-3, audit A-05, Scholium job 0005); the benchmark shows it directly.
-- **Update 2026-12-15 (Phase 1 step 2, journal 0002, uncommitted, branch `claude/dapp-phase1-determinism`):** the four paths are
+- **Update 2026-12-15 (Phase 1 step 2, journal 0002, committed `e047d64`, branch `claude/dapp-phase1-determinism`):** the four paths are
   gone (ADR-0059), so "bit-identical to a naive i-k-j loop" **no longer holds** for k > 64
   (and for the old < 64 Kahan sizes it now does, since one chunk is a plain k-ascending sum;
   not re-measured against Rust). Interleaved A/B against the old CJC matmul, new ÷ old:

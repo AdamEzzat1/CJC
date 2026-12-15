@@ -5,8 +5,8 @@
 - **Findings addressed:** audit A-05, hazard H-1, Scholium job 0005, claims C-15 and C-22,
   milestone M3 (A-05 part)
 - **Decision record:** ADR-0059 (`CJC-Lang_Obsidian_Vault/13_ADRs/ADR-0059 Fixed-Tree Matmul Reduction.md`)
-- **Commit(s):** none yet (working tree on `d6cea15`, branch `claude/dapp-phase1-determinism`)
-- **Status:** implemented and verified; uncommitted; learning gate **not run**
+- **Commit(s):** `e047d64` (branch `claude/dapp-phase1-determinism`)
+- **Status:** committed `e047d64`; learning gate **not run**
 
 ## Problem and how it surfaced
 
