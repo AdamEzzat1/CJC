@@ -1,0 +1,196 @@
+# Determinism hazard list (Phase 0, step 4)
+
+Written 2026-12-13 against master `ebe9cf7`. Merged with Scholium's findings (repo
+`C:\Users\adame\scholium`, jobs 0000-0006, `reports/tensor`). Shipped code only
+(`crates/*/src`, test modules excluded).
+
+**Determinism has three levels, and the hazards differ by level:**
+
+- **D1 reproducible:** same program, same input, same build, same machine → same bits.
+- **D2 invariant:** also the same bits across thread counts, batch sizes, input sizes, build
+  features, and thermal/throttle schedules. That is the program's goal 1.
+- **D3 portable:** also the same bits across OS, CPU and toolchain.
+
+Most hazards below are D2 or D3; CJC is D1-clean on everything probed so far.
+
+Status key: **Confirmed** = reproduced (command or Scholium record cited); **Code** = traced
+in the code, not yet reproduced; **Fixed** = verified fixed on master.
+
+## H-1. Matmul uses different summation schemes by size and build feature (D2) — Confirmed
+
+`Tensor::matmul` (`crates/cjc-runtime/src/tensor.rs:920-958`):
+
+| Condition | Path | Per-entry accumulation |
+| --- | --- | --- |
+| all dims < 64 | `matmul_sequential` (:961-975) | Kahan, k ascending |
+| any dim ≥ 64, no `parallel` feature or all < 256 | `matmul_tiled` (:952-953 → `tensor_tiled.rs:63-90`) | naive axpy, k ascending in tiles |
+| `parallel` feature and any dim ≥ 256, m, n ≥ 512 | row bands of tiled (:1013-1035) | naive |
+| `parallel` feature and any dim ≥ 256, otherwise | row-parallel Kahan (:1045-1058) | Kahan |
+
+Consequences:
+- The same row gives different bits as the batch grows past 64. This is **Scholium job 0005**,
+  confirmed by `scholium tensor-sweep` on `ebe9cf7`: 2 failing checks, ledger tip
+  `9e5061a1…ba8836`.
+- In 256-511, the default build (Kahan) and a `--no-default-features` build (tiled) differ.
+- `bmm` (`tensor.rs:1121-1136`) has no ≥ 256 branch, so `bmm` and `matmul` on the same 300×300
+  matrix use different schemes.
+- The comment at `tensor.rs:956` and Scholium job 0005's text both say the small path is
+  "binned"; the code is Kahan.
+
+Program items: Phase 1 step 2 (fixed reduction structure), JAX `vmap` and vLLM
+batch-invariant mode as teachers.
+
+## H-2. Dispatch-context-dependent accumulators (D2) — Code
+
+`dispatch_sum_f64` / `dispatch_dot_f64` (`crates/cjc-runtime/src/dispatch.rs:121-159`) use Kahan
+in serial mode and Binned in parallel / nogc / strict / linalg mode. So `kernel_bridge`
+matmul, linear, layer-norm and conv (`crates/cjc-runtime/src/kernel_bridge.rs:386-553`) can give
+different bits depending on the execution context. Not yet reproduced from `.cjcl`.
+
+## H-3. Order-dependent but fixed-order reductions (D2 under refactoring) — Code
+
+Kahan and naive sums are reproducible (D1) but not order-invariant, so any future
+parallelisation, tiling or loop reorder changes the bits. Sites that matter:
+- interpreter `var`/`std` tensor methods: naive `.sum()` at `crates/cjc-eval/src/lib.rs:3199-3208`
+  and `crates/cjc-mir-exec/src/lib.rs:4060-4071`, while `Tensor::sum`/`mean` use the exact
+  accumulator. User-visible statistics are computed by two schemes.
+- QR and eigh Householder dots (`crates/cjc-runtime/src/linalg.rs:152-215`, :556-612).
+- `cjc-data` `tidy_dispatch.rs:1230-1243` (mean, var); quantum `pure.rs`, `density.rs`,
+  `qml.rs:234`; `hypothesis.rs`, `stationarity.rs`; vizor, abng, locke (about 40 sites total).
+- `cjc-abng/src/blr.rs:1106` uses a lane-parallel Kahan order only when `d ≥ 8 && d % 4 == 0`.
+- Gradient fan-in in `cjc-ad` (`accumulate_grad`, `lib.rs:3619`) is a plain add in node order.
+
+## H-4. The binned accumulator — Fixed (D2), with a residual
+
+- **Scholium job 0004** (found on CJC `31058a8`): `BinnedAccumulatorF64` was not
+  order-invariant (16 distinct bit patterns over 50 orderings of 1000 values).
+- **Fixed on master** by `170f5ed` / ADR-0049: now an exact Kulisch superaccumulator
+  (`accumulator.rs:127`, 68 i64 limbs, one rounding). Scholium's order-invariance checks pass on
+  `ebe9cf7`, and the oracle case `sum-scholium-job0004` gives the exact
+  `3.0000000000000004` in both executors (`bench_results/oracles/`).
+- **Residual:** `BinnedAccumulatorF32` (`accumulator.rs:415`) is still f64-binned: order-invariant
+  only while a bin holds < 2^29 values, and not correctly rounded.
+- **Open decision (Adam):** Scholium's `ExactAccumulator` (one i128 per exponent bin) is a
+  different exact design from master's 68-limb one. Phase 1 step 1 is a choice between the two,
+  not a port.
+
+## H-5. Float sort and NaN (D1-correctness, D2 under input order) — Confirmed
+
+- `sort` on arrays (`crates/cjc-runtime/src/builtins.rs:852`) compares with
+  `partial_cmp(..).unwrap_or(Equal)`. NaN is "equal" to everything, so the comparator is not a
+  total order. Repro (both executors):
+
+  ```
+  sort([3.0, NaN, 1.0, 2.0])  →  [3, NaN, 1, 2]     (not sorted)
+  sort([NaN, 3.0, 1.0, 2.0])  →  [NaN, 1, 2, 3]
+  sort([3.0, 1.0, NaN, 2.0])  →  [1, 3, NaN, 2]
+  ```
+
+  The result depends on where the NaN starts. Since Rust 1.81 a non-total comparator may also
+  panic in `sort_by`.
+- About 33 more `unwrap_or(Equal)` sites: `sort_axis`/`argsort_axis` (`tensor.rs:2645-2727`),
+  `cjc-data` (`lib.rs:2948`, :2967, :4126-4307, :5170, :7870; median/quantile
+  `agg_kernels.rs:106`, :126), `sparse_eigen.rs:93`, :205, vizor stats.
+- Three `partial_cmp(..).unwrap()` sites panic on NaN (`cjc-quantum/src/pure.rs:215`,
+  `cjc-vizor/src/layout.rs:571`, `render.rs:2126`).
+- Inconsistency: `argsort` (`tensor.rs:2070`) and `topk` (:1535) use `total_cmp` (NaN last,
+  −0 < +0); `sort` and `sort_axis` do not.
+- `argmax`/`argmin` skip NaN (`tensor.rs:1370-1395`): `argmax([3, NaN, 1, 2]) = 0` and
+  `argmax([NaN, NaN]) = 0` (both executors), where NumPy and Julia return the NaN's index.
+  Related to, but distinct from, **Scholium job 0006** (empty input returns 0).
+
+## H-6. Platform libm (D3) — Fixed, not enforced
+
+- No shipped code calls platform `sin`/`exp`/`ln`/`powf` etc.: all go through
+  `crates/cjc-repro/src/dmath.rs` (ADR-0046) via the `DetMath` trait (180 `det_*` call sites).
+- `dmath` lacks `cbrt`, `asinh`, `acosh`, `exp2` and all f32 variants, so the first person to
+  need one will reach for the platform version.
+- **Not enforced:** no `clippy.toml` `disallowed_methods`, CI clippy is warnings-only
+  (`.github/workflows/ci.yml:31-32`), no source-scanning test. Test-harness code is not
+  covered either (the ABNG canary cross-OS break fixed in `72e93b1` came from test code).
+- The program's assumption "some crates use platform libm, the quantum crate has its own" is
+  out of date: everything uses dmath.
+
+## H-7. FMA (D3) — Clean, not enforced
+
+No `mul_add`, `fmadd` or `target_feature = "fma"`; no rustflags (see
+`docs/ARCHITECTURE-NOTES.md` §9). A one-line `disallowed_methods` entry for `f64::mul_add`
+would make this a gate.
+
+## H-8. Thread count, throttling and thermal state (D2) — Clean by inspection, not tested
+
+- No cross-thread float reduction exists (`docs/ARCHITECTURE-NOTES.md` §4).
+- Matmul band size is `ceil(m / current_num_threads())` (`tensor.rs:1021-1022`), which depends on
+  the thermal mode and on the wall-clock throttle (`runtime_policy.rs:369-481`). Bits are
+  unaffected only because each entry is computed whole inside one band. **Nothing enforces
+  that**; the program's Phase 1 step 3 contract ("thermal chooses which worker and when, never
+  chunk boundaries or combine order") is today an accident of the kernel's structure.
+- CANA's thermal-aware planner can change whether `loop_unroll` runs
+  (`crates/cjc-cana/src/thermal_cost_model.rs:58`). Unrolling is float-exact, so this is
+  invisible to results today, but only because every gated pass happens to be exact.
+- No test varies `--threads`, `ThermalMode` or the throttle schedule and compares bits.
+
+## H-9. Hashing (D3) — Low
+
+No `HashMap`/`HashSet` in shipped code. Three `DefaultHasher::new()` uses (SipHash with fixed
+keys, but its output is not stable across Rust releases): `cjc-data/src/detcoll/det_open.rs:96`
+(slot order exposed by `iter()` at :228; callers told to use `iter_sorted()`), and shape
+fingerprints in `dharht.rs:501` and `dharht_memory.rs:914`. Any stored or golden fingerprint
+can change on a toolchain upgrade.
+
+## H-10. Second-order AD depends on a step size (D2 in a parameter) — Confirmed (Scholium)
+
+`hessian`, `hessian_diag` and `double_backward` use central differences (`eps = 1e-5`): rel err
+3.50e-11 on `ebe9cf7` (Scholium sweep, ledger tip `4a46b93b…c01d7b`), and the "same" Hessian
+changes with `eps`. **Scholium job 0002.**
+
+## H-11. Duplicated derivative formulas drift apart (D1 across code paths) — Confirmed (Scholium)
+
+`backward` vs `backward_with_seed` differ by 1 ulp on `ln` and in the sign of zero on `clamp`
+(Scholium sweep on `ebe9cf7`, the 2 non-second-order failures). Fused and unfused paths carry
+separate copies. **Scholium job 0003.** Also job 0001 (sigmoid/tanh gradient tails), which the
+oracle case `sigmoid-grad-tail` reproduces through the language: `sigmoid'(-40) = 4.25e-18`
+(correct) but `sigmoid'(+40) = 0`.
+
+## H-12. View-unaware reductions (D1-correctness) — Confirmed (Scholium)
+
+Reductions read the underlying buffer instead of the view: 39 view-consistency plus 6
+reductions-on-views failures in `scholium tensor-sweep` on `ebe9cf7`. Scholium patch 0003
+applies cleanly to master and is not merged.
+
+## H-13. User-visible nondeterminism by design — Documented
+
+`clock` (`cjc-eval/src/lib.rs:2442`, `cjc-mir-exec/src/lib.rs:2650`), `datetime_now`
+(`cjc-runtime/src/datetime.rs:28`, marked NONDET), `getenv` (`builtins.rs:4655`). Fine as long
+as nothing numeric depends on them; there is no "deterministic mode" that rejects them.
+
+## H-14. Front-end value errors invisible to parity (D1-correctness) — Confirmed
+
+Not a nondeterminism, but it defeats the main determinism test: suffixed and malformed numeric
+literals evaluate to 0 in **both** executors (audit A-01), so executor parity passes on wrong
+values. Any check that compares eval vs MIR cannot see bugs in the shared front end.
+
+## Checked and clean
+
+| Item | Evidence |
+| --- | --- |
+| Pointer addresses influencing results | only `aligned_pool.rs:52` (alignment offset) |
+| `Rc::ptr_eq` ordering | tests only |
+| Integer overflow build-profile dependence | `wrapping_*` in eval `lib.rs:1822`, mir-exec `lib.rs:1905`, folder `optimize.rs:664` |
+| Constant folding vs runtime | 19 edge expressions identical in eval / MIR / MIR+thermal (`docs/CLAIMS.md` C-09) |
+| Signed zero through negation | `-0.0`, `-z`, `1/(-0.0) = -inf` correct in both executors |
+| AD tape order | reverse construction order, fixed (`cjc-ad/src/lib.rs:1458`) |
+| Sensors / real thermal readings | none exist |
+
+## Not yet checked (carry to Phase 1)
+
+- D3 portability: no cross-OS bit comparison was run here. In CI (3 OSes), D3 is enforced
+  only where a test hard-codes a golden value that every OS must reproduce (the ABNG demo
+  canaries in `.github/workflows/cross-platform-determinism.yml`). The cronos-gan
+  "Byte-Identity" jobs (`.github/workflows/cjc-cronos-gan-determinism.yml:93-145`) compare two
+  runs **on the same OS**; their comment says identity is verified "when all three matrix runs
+  upload the same artifact value", but there is no upload or cross-job comparison step. The
+  cross-platform claim for cronos-gan is therefore CLAIMED, not ENFORCED (`docs/CLAIMS.md` C-11).
+- `NumericMode` / strict mode paths end to end.
+- The quantum and ABNG thread-count-dependent chunking (docs claim bit-identical; not tested
+  here).

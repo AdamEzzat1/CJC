@@ -1,0 +1,36 @@
+{
+ "schema": "cjc-oracle-case/1",
+ "id": "mean-skipna-001",
+ "area": "data.na",
+ "op": "mean_skipna",
+ "inputs": {
+  "x": {
+   "dtype": "f64",
+   "shape": [
+    4
+   ],
+   "values": [
+    1.0,
+    null,
+    3.0,
+    8.0
+   ]
+  }
+ },
+ "teachers": [
+  "r",
+  "numpy",
+  "julia"
+ ],
+ "tolerance": {
+  "metric": "ulp",
+  "max": 0.5,
+  "why": "Exact mean is 4.0; any sane algorithm is exact here."
+ },
+ "notes": "NA handling: R mean(na.rm=TRUE), NumPy nanmean. CJC TidyView NA path not wired into the oracle yet.",
+ "reference": "mpmath",
+ "params": {},
+ "outputs": [
+  "y"
+ ]
+}

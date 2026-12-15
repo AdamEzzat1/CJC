@@ -1,0 +1,50 @@
+{
+ "schema": "cjc-oracle-case/1",
+ "id": "broadcast-3x1-1x4",
+ "area": "broadcasting",
+ "op": "add_broadcast",
+ "inputs": {
+  "a": {
+   "dtype": "f64",
+   "shape": [
+    3,
+    1
+   ],
+   "bits": [
+    "3ff0000000000000",
+    "4000000000000000",
+    "4008000000000000"
+   ]
+  },
+  "b": {
+   "dtype": "f64",
+   "shape": [
+    1,
+    4
+   ],
+   "bits": [
+    "4024000000000000",
+    "4034000000000000",
+    "403e000000000000",
+    "4044000000000000"
+   ]
+  }
+ },
+ "teachers": [
+  "julia",
+  "numpy",
+  "torch",
+  "jax"
+ ],
+ "spec_teacher": "numpy",
+ "tolerance": {
+  "metric": "exact-vs-spec",
+  "why": "Each output is one correctly rounded IEEE add, so any correct broadcast gives identical bits; NumPy is the spec for the shape."
+ },
+ "notes": "NumPy broadcasting (trailing-dimension alignment) -> shape [3, 4].",
+ "reference": "mpmath",
+ "params": {},
+ "outputs": [
+  "y"
+ ]
+}

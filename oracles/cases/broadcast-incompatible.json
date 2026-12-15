@@ -1,0 +1,48 @@
+{
+ "schema": "cjc-oracle-case/1",
+ "id": "broadcast-incompatible",
+ "area": "broadcasting",
+ "op": "add_broadcast",
+ "inputs": {
+  "a": {
+   "dtype": "f64",
+   "shape": [
+    3
+   ],
+   "bits": [
+    "3ff0000000000000",
+    "4000000000000000",
+    "4008000000000000"
+   ]
+  },
+  "b": {
+   "dtype": "f64",
+   "shape": [
+    4
+   ],
+   "bits": [
+    "3ff0000000000000",
+    "4000000000000000",
+    "4008000000000000",
+    "4010000000000000"
+   ]
+  }
+ },
+ "teachers": [
+  "julia",
+  "numpy",
+  "torch",
+  "jax"
+ ],
+ "spec_teacher": "numpy",
+ "tolerance": {
+  "metric": "exact-vs-spec",
+  "why": "NumPy raises; the correct CJC behaviour is an error (R would silently recycle, which CJC must not copy)."
+ },
+ "notes": "Expected: error in every teacher and in CJC.",
+ "reference": "mpmath",
+ "params": {},
+ "outputs": [
+  "y"
+ ]
+}

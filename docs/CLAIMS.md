@@ -1,0 +1,223 @@
+# Claim ledger
+
+Every performance, accuracy and determinism claim about CJC-Lang, with its evidence and
+verdict. Started 2026-12-13 (DAPP Phase 0) on master `ebe9cf7`.
+
+Verdicts (from the `jestyr-readiness` methodology): **VERIFIED** (reproduced under the stated
+conditions, data on disk), **QUALIFIED** (true, but narrower than stated: the conditions are
+part of the verdict), **UNSUPPORTED** (no evidence either way), **REFUTED** (tested and false),
+**UNTESTABLE** (cannot be operationalised as stated), **UNTESTED** (in scope, not examined yet).
+Enforcement: **ENFORCED** (a running gate fails if it regresses) vs **CHECKED** (verified once,
+by hand) vs **CLAIMED** (asserted only).
+
+Evidence paths are relative to the repo root. Scholium ledger tips refer to
+`C:\Users\adame\scholium` runs against `ebe9cf7` (see `docs/program/PHASE0-STATUS.md`).
+
+## Determinism
+
+### C-02 "BinnedAccumulatorF64 gives bit-identical results regardless of addition order, thread count, chunk size" (`crates/cjc-runtime/src/accumulator.rs` docs, ADR-0049)
+- **Verdict:** VERIFIED · CHECKED (Scholium tensor-sweep; not a CJC CI gate)
+- **As tested:** Scholium's order-invariance (permutations, chunk + merge) checks pass on
+  `ebe9cf7` (tensor-sweep ledger tip `9e5061a1737550c4277f4c8b193ed3164cbf9b8432e7d2df95ff962951ba8836`);
+  Scholium job 0004's counterexample now gives the exact `3.0000000000000004` in both executors
+  (`bench_results/oracles/*/results.jsonl`, case `sum-scholium-job0004`).
+- **History:** REFUTED on `31058a8` (Scholium job 0004); fixed by `170f5ed`.
+- **Scope note:** `BinnedAccumulatorF32` is not covered by this claim and is not exact.
+
+### C-05 "Same seed = bit-identical output" (CLAUDE.md, README)
+- **Verdict:** QUALIFIED
+- **As tested:** D1 only (same binary, same Windows machine): the A/A runs of
+  `bench/baseline` produced one output hash per case across all runs, and the 17 oracle cases
+  are stable. Not tested across machines, OSes or thread counts here.
+- **Suggested wording:** "Same seed, same build and same machine give bit-identical output;
+  cross-thread-count and cross-platform identity are being gated (see `docs/DETERMINISM-HAZARDS.md`)."
+
+### C-06 "Both executors agree" (CLAUDE.md prime directive 7)
+- **Verdict:** VERIFIED · ENFORCED (parity tests in CI) — with a stated blind spot
+- **As tested:** eval and MIR printed identical values on all 17 oracle cases
+  (`bench_results/oracles/*/report.md`, "Executor parity") and all 5 audit repros.
+- **Limit:** parity cannot detect bugs in the shared front end or shared builtins; both A-01
+  and A-02 (`docs/audit/PHASE0-AUDIT.md`) pass parity with wrong values.
+
+### C-07 "Thermal awareness is invisible to numerical results" (program goal 5)
+- **Verdict:** QUALIFIED · CLAIMED (true by code inspection; no test)
+- **As tested:** code trace only (`docs/ARCHITECTURE-NOTES.md` §6): thermal state changes the
+  thread count, matmul band size and whether `loop_unroll` runs; none changes a reduction
+  order today. `cjcl run --mir-opt` (thermal-aware) and `--no-thermal-aware` gave identical
+  output on 19 edge expressions (`docs/audit/repros/fold_vs_runtime.cjcl`). No test varies
+  threads, thermal mode or the throttle.
+- **Next:** Phase 1 step 3 (type/API boundary) and step 6 (property tests).
+
+### C-08 "Tiled matmul is bit-identical regardless of how rows are banded" (`crates/cjc-runtime/src/tensor.rs:1015-1019` comment)
+- **Verdict:** QUALIFIED
+- **As tested:** at n = 128 (single thread), CJC's tiled AVX2 matmul and a naive i-k-j Rust
+  loop produce the same output hash (`bench_results/baseline/*/report.md`, "bits = rust"):
+  both sum each entry over k in ascending order with separate multiply and add. Not tested
+  across thread counts at n ≥ 512, where banding actually varies.
+
+### C-09 "Constant folding agrees with runtime evaluation"
+- **Verdict:** VERIFIED (19 edge expressions) · CHECKED
+- **As tested:** integer wrap, `i64::MIN / -1`, `%` on negatives, shifts ≥ 64, float `%`, NaN,
+  ±inf, `0.1 + 0.2`, `**`: identical in `cjcl run`, `--mir-opt --no-thermal-aware` and
+  `--mir-opt` (`docs/audit/repros/fold_vs_runtime.cjcl`).
+
+### C-10 "Thermal predictions don't change PassPlans today" (`crates/cjc-cli/src/lib.rs:1087-1092`)
+- **Verdict:** REFUTED (premise) — effect UNTESTED
+- **Why:** the comment's reason ("current passes are not in `THERMALLY_AGGRESSIVE_PASSES`") is
+  false: `loop_unroll` is in both `DEFAULT_PASS_SEQUENCE` (`crates/cjc-mir/src/optimize.rs:39`)
+  and `THERMALLY_AGGRESSIVE_PASSES` (`crates/cjc-cana/src/thermal_cost_model.rs:58`). No program
+  was found where the plan actually changes. Harmless to results today (unrolling is exact).
+- **Suggested wording:** "Thermal predictions can only change whether float-exact passes such
+  as `loop_unroll` run."
+
+### C-11 "cjc-cronos-gan output is byte-identical across Linux, Windows and macOS" (`.github/workflows/cjc-cronos-gan-determinism.yml:107-111`)
+- **Verdict:** UNSUPPORTED · CLAIMED
+- **Why:** the jobs run on three OSes but each compares two runs on its own OS; nothing uploads
+  or compares hashes across jobs (audit A-12).
+
+### C-12 "No FMA anywhere" (CLAUDE.md determinism rules)
+- **Verdict:** VERIFIED · CHECKED (not enforced)
+- **As tested:** no `mul_add`, `fmadd`, `target_feature = "fma"` or rustflags in shipped code
+  (`docs/DETERMINISM-HAZARDS.md` H-7). No lint gate.
+
+### C-13 "All workspace math goes through dmath" (project memory; ADR-0046)
+- **Verdict:** VERIFIED for shipped code · CHECKED (not enforced)
+- **As tested:** zero platform-libm calls outside `#[cfg(test)]` (H-6). Test code still uses
+  platform functions in places; no `disallowed_methods` gate.
+
+### C-14 Scholium baseline on `ebe9cf7`
+- **Verdict:** VERIFIED
+- **Evidence:** `scholium sweep` 136/141 pass (ledger tip
+  `4a46b93b541d45a12817a723a3952295a8cd6c54200876e21359438bedc01d7b`); `scholium tensor-sweep`
+  360/409 (tip `9e5061a1737550c4277f4c8b193ed3164cbf9b8432e7d2df95ff962951ba8836`);
+  `scholium ledger verify` intact on all four committed ledgers.
+
+### C-15 "Matmul is deterministic" / batch invariance (Scholium job 0005)
+- **Verdict:** QUALIFIED — D1 yes, D2 no
+- **As tested:** run-to-run identical; but the same row changes bits when the batch crosses 64
+  rows (Scholium tensor-sweep: 2 failing batch-invariance checks, tip `9e5061a1…`). Audit A-05
+  adds build-feature and bmm-vs-matmul divergence (code-traced).
+
+## Accuracy
+
+### C-03 "`sum` is exact / correctly rounded" (ADR-0049)
+- **Verdict:** VERIFIED on 3 oracle cases · CHECKED
+- **As tested:** max error 0, 0 and 0.5 ulp of the mpmath double-double reference on
+  `sum-cancel-001` (exact 2.0 under catastrophic cancellation), `sum-scholium-job0004`,
+  `sum-uniform-1000`. Julia, NumPy and PyTorch are off by up to 2.25e15 ulp on the first;
+  R (long-double accumulator) and JAX were also exact there
+  (`bench_results/oracles/*/report.md`).
+
+### C-04 "dmath: ≤ 1 ulp for exp/log1p/expm1/sin, ≤ 2 for tanh" (`docs/julia_comparison/ACCURACY_HARNESS_PLAN.md` §5)
+- **Verdict:** QUALIFIED (36 edge points)
+- **As tested:** max 0.674 ulp (`exp`), 0.426 (`expm1`), 0.289 (`log1p`), 0.222 (`sin`, incl.
+  `sin(1e22)`), 0.435 (`tanh`) against mpmath double-double. Not correctly rounded (`exp` 0.674
+  where the teachers give 0.326). Only edge grids, not a sweep.
+
+### C-16 "`dot` is exact"
+- **Verdict:** QUALIFIED
+- **Why:** the `dot` builtin sums *rounded* products exactly (`crates/cjc-runtime/src/builtins.rs:1196-1197`):
+  each product is rounded first, so it is not a correctly rounded dot product. The ill-conditioned
+  oracle case passes (0.047 ulp) only because its products are exact in f64.
+- **Suggested wording:** "`dot` returns the correctly rounded sum of the f64-rounded products."
+
+### C-17 Documented literal syntax (`docs/SYNTAX.md:134-147`: `100i64`, `3.14f64`, … are valid)
+- **Verdict:** REFUTED
+- **As tested:** every suffixed literal evaluates to 0 in both executors; `cjcl check` reports
+  OK (`docs/audit/repros/a01_literals.cjcl`, `a01_int_suffix.cjcl`; audit A-01).
+
+### C-18 Broadcasting follows NumPy semantics
+- **Verdict:** QUALIFIED (3 cases) · CHECKED
+- **As tested:** `[3,1] + [1,4]`, `[3] + [2,3]` and the incompatible `[3] + [4]` (error) agree
+  with NumPy, Julia, PyTorch and JAX (oracle cases `broadcast-*`).
+
+### C-19 Matmul accuracy within Higham's bound
+- **Verdict:** VERIFIED on 1 case (8×40×16) · CHECKED
+- **As tested:** worst entry at 0.0094 of γ_K·Σ|a||b| (CJC Kahan path) vs 0.034-0.044 for
+  Julia, NumPy, PyTorch, JAX (oracle case `matmul-8x40x16`). Scholium's tensor-sweep checks the
+  same bound on more shapes.
+
+### C-20 "Gradients are accurate" (sigmoid/tanh tails; Scholium job 0001)
+- **Verdict:** REFUTED in the tails
+- **As tested:** `sigmoid'(20)` is off by 1.8e8 ulp and `sigmoid'(40)` returns 0 (true value
+  4.25e-18); `tanh'(±20)` returns 0. PyTorch and JAX fail identically; Julia ForwardDiff is
+  within 1.21 ulp (oracle cases `*-grad-tail`).
+
+## Dependencies
+
+### C-01 "Zero external runtime dependencies" (program text; README)
+- **Verdict:** QUALIFIED
+- **As tested:** reading each shipped crate's `[dependencies]`: the default build pulls `rayon`
+  (`crates/cjc-runtime/Cargo.toml:14-20`, `default = ["parallel"]`) and `memmap2`
+  (`crates/cjc-abng`); `cjc-analyzer` (LSP tool) pulls `lsp-server`, `lsp-types`, `serde`,
+  `serde_json`; `png`/`flate2`/`zstd`/`backtrace` are behind off-by-default features.
+  `cargo tree -p cjc-cli -e normal` (2026-12-13): the shipped CLI links exactly 7 external
+  crates: `rayon`, `rayon-core`, `crossbeam-deque`, `crossbeam-epoch`, `crossbeam-utils`,
+  `either` (all via `rayon`) and `memmap2`. `horus` and `polytrace` are in-repo path crates.
+  `--no-default-features` on `cjc-cli` does not remove `rayon`: `cjc-abng` depends on
+  `cjc-runtime` with its default `parallel` feature. The whole workspace (benches, demos,
+  analyzer) adds `serde*`, `lsp-*`, `flate2`, `zstd*`, `tempfile`, `getrandom` and others.
+- **Suggested wording:** "No external dependencies beyond `rayon` (parallel feature, on by
+  default) and `memmap2` (ABNG); everything else is opt-in."
+
+## Performance
+
+Run: `bench_results/baseline/2026-12-13_datawolf/{report.md,results.json}`, method
+`bench/baseline/run.py` (A/A noise floor at start and end, 9 interleaved rounds per pair,
+each sample the in-process median of 9 ~50 ms batches, 95% bootstrap CI of the median ratio).
+Machine: i7-11390H, Windows 11, Balanced power plan, clock 3418/3418 MHz at start and end,
+CPU load 7% at start, no competing processes recorded at start or end. Temperature not
+readable without admin. **Noise floor ±52.2%**: a ratio counts as a difference only when its
+whole 95% CI lies outside 1 ± 0.522. Hygiene note: during this run I also executed five
+sub-second `cjc` repro scripts (audit A-01..A-03); any affected samples sit inside that floor.
+Ratios are CJC time / teacher time (> 1 = CJC slower). Rust teacher = naive idiomatic code,
+same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, OpenBLAS 1 thread.
+
+### C-21 "CJC builtins run at native (Rust) speed" (implied by "speed comes from Rust builtins"; `docs/ARCHITECTURE-NOTES.md` §1)
+- **Verdict:** QUALIFIED
+- **As tested:** exact `sum` n = 1e6 is 5.46× slower than a naive Rust loop (CI 4.75-6.49);
+  n = 1e3 5.01×; `dot` n = 1e6 9.59× (CI 8.76-10.66) with 6 allocations per call (A-15);
+  `exp` over 1e6 (dmath `det_exp` vs platform `f64::exp`) 1.83×, within noise. Against Julia:
+  `sum` 31.8×, `dot` 13.9×, `exp` 1.50× (within noise), matmul 2.7-8.1× (BLAS).
+- **Why:** the reductions pay for exactness (68-limb Kulisch accumulator) and order
+  invariance; the Rust and Julia teachers are not order-invariant (and are less accurate:
+  C-03, oracle `sum-*`). The ratio is the determinism tax plus implementation quality, not
+  one alone; `docs/ASM-GAP-ANALYSIS.md` separates them (G-1..G-3).
+- **Suggested wording:** "Builtins are compiled Rust; exact reductions cost ~5× a naive
+  Rust loop and ~30× Julia's SIMD `sum` on this machine."
+
+### C-22 Tiled matmul vs naive Rust (no prior claim; recorded as a baseline)
+- **Verdict:** VERIFIED (n = 64, 128) · CHECKED
+- **As tested:** n = 64: 0.33× (CI 0.28-0.37), n = 128: 0.31× (CI 0.29-0.35), i.e. CJC about
+  3× faster than a naive i-k-j Rust loop, **and bit-identical to it** (FNV hash of output
+  bits equal). n = 32 (Kahan path, < 64) is 2.25× slower and not bit-identical; n = 256
+  (row-parallel Kahan path, `parallel` feature) is 0.44×, inside the noise floor, 111 allocs.
+  Julia OpenBLAS is 2.7-7.7× faster than CJC at every size.
+- **Consequence:** the bits of `matmul` depend on which of the four paths the shape selects
+  (hazard H-3, audit A-05, Scholium job 0005); the benchmark shows it directly.
+
+### C-23 "MIR executor is faster than the tree-walk interpreter" (`docs/T0_INTERPRETER_PERF_HANDOFF.md`, memory notes)
+- **Verdict:** VERIFIED · CHECKED
+- **As tested:** a 1e5-iteration scalar loop: MIR 38.8 ms, 148 allocations total; eval
+  70.9 ms, 300 090 allocations (3 per iteration). Same output hash in both and in Rust/Julia.
+- **Language-level gap:** MIR is 268× slower than compiled Rust (CI 241-295) and 266× slower
+  than Julia; eval 511× slower than Rust. There is no native backend (ARCHITECTURE-NOTES §2).
+
+### C-24 ADR-0049 measured cost: "binned_sum n=1e6 3.06× slower, Tensor::mean 3.33×, dot 1.65×, n=8 0.11×" (`CJC-Lang_Obsidian_Vault/13_ADRs/ADR-0049*.md`)
+- **Verdict:** UNTESTED as stated
+- **Why:** those ratios compare the new exact accumulator with the old CJC one. This run
+  compares CJC with naive Rust and Julia (C-21) and does not rebuild the pre-ADR-0049 code.
+  Consistent in direction (the exact sum is several times slower than a plain loop) but not
+  a reproduction.
+
+### C-25 README: "Arena-based GradGraph with fused MLP layers (2.76× backward pass speedup)", "4.3× filter speedup", "expression-to-kernel gap of 1.71×", "up to 5,000× compression" (`README.md:69-83`)
+- **Verdict:** UNTESTED (Phase 0 did not benchmark AD or TidyView)
+- **Note:** no conditions (size, machine, baseline, noise floor) are stated next to these
+  numbers; under this program's rules they need a reproducing benchmark or a qualifier.
+
+### C-26 "Benchmarks on this machine are reproducible to a few percent"
+- **Verdict:** REFUTED (for wall-clock on this laptop)
+- **As tested:** A/A ratios (same binary vs itself) ranged 0.82-1.52 at the start and
+  0.87-1.22 at the end; floor ±52.2%. Output bits were stable in every A/A pair. Speed claims
+  below ~1.5× on this machine need allocation counts, thread CPU time, or a quieter machine
+  (consistent with the existing note that wall-clock here misleads by up to ~2×).

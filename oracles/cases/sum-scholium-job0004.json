@@ -1,0 +1,37 @@
+{
+ "schema": "cjc-oracle-case/1",
+ "id": "sum-scholium-job0004",
+ "area": "numerics.reduction",
+ "op": "sum",
+ "inputs": {
+  "x": {
+   "dtype": "f64",
+   "shape": [
+    3
+   ],
+   "bits": [
+    "3ff0000000000000",
+    "3ff0000000000001",
+    "3ff0000000000001"
+   ]
+  }
+ },
+ "teachers": [
+  "julia",
+  "numpy",
+  "torch",
+  "jax",
+  "r"
+ ],
+ "tolerance": {
+  "metric": "ulp",
+  "max": 0.5,
+  "why": "CJC claims an exact, order-invariant sum (ADR-0049), i.e. the correctly rounded value: |err| <= 0.5 ulp of the exact sum. Teachers using pairwise or naive summation are only bound by Higham gamma_(n-1) * sum|x_i|, so they may exceed it."
+ },
+ "notes": "Scholium job 0004 counterexample; exact sum 3 + 2^-51 = 3.0000000000000004.",
+ "reference": "mpmath",
+ "params": {},
+ "outputs": [
+  "y"
+ ]
+}
