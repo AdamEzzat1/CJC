@@ -80,6 +80,9 @@ every shape, where before only for all dims < 64.
 With `parallel` and `m > 64`, `m·n·k ≥ 2²¹`, rows are split into fixed bands of 64; each
 band runs the same serial kernel. Band boundaries do not affect any entry (D1).
 
+**Amended 2026-12-15 (kernel speed-up, below):** bands are now 32 rows and threads start at
+`m > 32`, `m·n·k ≥ 2²⁴`. Same reason as before: band boundaries cannot change any entry.
+
 ## Measured cost
 
 Interleaved A/B (`cjc-ab-bench`), 2026-12-15, release, Windows 11 desktop, nothing else
@@ -148,3 +151,88 @@ Reading:
   `fused_*` suites, `test_phase1_matmul_tree`, `cjc-runtime --lib`: 916 passed, 0 failed; the oracle test was added after);
   then the full workspace was rerun: 331 suites, 12,554 passed, 0 failed, 125 ignored
   (pre-existing).
+
+## Kernel speed-up (2026-12-15)
+
+Same bits, faster execution. Adam asked to A/B alternatives against Julia before moving on.
+Nothing in D1–D3 changed; the golden hash `0x1f74_89ba_5f5d_518b` is unchanged in both
+builds.
+
+### What changed (`crates/cjc-runtime/src/fixed_tree.rs`)
+
+- **Register-blocked chunk kernels, chosen by CPU at run time.** AVX-512: 4 rows × 16
+  columns (8 zmm accumulators); AVX2: 4 × 8 (8 ymm); otherwise scalar rows. A block of C
+  stays in registers for the whole 64-product chunk. Accumulators start at `setzero` and
+  add `mul(a, b)`, so each lane does exactly the scalar loop's `0.0 + a·b + …` (including
+  `+0.0` for a `-0.0` product). Never FMA. The CPU therefore changes speed, never bits.
+- **Small sizes:** AVX detection once per call; the tree stack is sized to the real tile
+  and shared by the tile's rows (all rows walk the same chunk sequence); when k ≤ 64 there
+  is one chunk, so sums go straight to C with no stack, zero-fill or copy-out.
+- **Threads:** 32-row bands, threshold `m·n·k ≥ 2²⁴` (was 64 rows, 2²¹).
+
+### Alternatives measured and rejected
+
+Standalone harness (kernels copied verbatim, each checked bit-identical to the committed
+kernel on ragged and square shapes before timing; 7–9 rounds, rotating order, paired ratio
+vs the step 2 kernel, single thread unless stated). Windows 11, Intel i7-11390H (Tiger Lake,
+4 cores / 8 threads), release.
+
+| Option | Effect alone | Verdict |
+| --- | --- | --- |
+| AVX2 4×8 register block | 0.32–0.35× at every n | the main win |
+| Small-size fixes | 0.77–1.10× | kept: with the micro-kernel, n = 32 goes 0.34 → 0.24 |
+| Pack B panel | 0.89–1.14× | rejected: no gain alone or combined (64×64 tile is L1-sized, already unit stride) |
+| Threads, 64-row bands | slower below n = 256 | threshold raised to 2²⁴ |
+| AVX2 6×8 | ≈ 4×8 | no gain |
+| AVX2 4×12 | 0.52–0.63× (half the 4×8 speed) | rejected: 16 live ymm, spills |
+| AVX-512 4×16 | 0.18–0.32× (best by 0.02–0.06) | **kept** |
+| AVX-512 8×16, 12×16, 6×24 | ≈ 4×16 or worse | no gain |
+| 32-row bands, 8 threads | n = 256: 0.17 → 0.13 | **kept** |
+
+Why AVX-512 is not 2×: this CPU has one 512-bit FP port but two 256-bit ones, so both
+widths peak at 8 flops/cycle without FMA. All good kernels sit near 25 GFLOP/s, about the
+no-FMA ceiling here.
+
+### Measured cost
+
+Through `Tensor::matmul` (`cjc-ab-bench`), 2026-12-15, old = `e047d64`, new = working
+tree, default `RuntimePolicy`, 9 rounds:
+
+| n | Old | New | New ÷ old (median, range) | Bits equal | Allocs |
+| ---: | ---: | ---: | --- | --- | --- |
+| 32 | 75.2 µs | 5.75 µs | **0.10×** (0.06–0.19) | yes | 12 → 10 |
+| 64 | 249 µs | 110 µs | **0.40×** (0.25–0.57) | yes | 12 → 10 |
+| 128 | 982 µs | 650 µs | **0.66×** (0.39–0.81) | yes | 115 → 11 |
+| 256 | 4.37 ms | 1.94 ms | **0.45×** (0.41–0.48) | yes | 119 → 119 |
+| 512 | 19.4 ms | 9.05 ms | **0.47×** (0.42–0.56) | yes | 127 → 127 |
+
+Absolute times were taken right after a build on a laptop and are high; the paired ratios
+are the result. This supersedes the "n = 64 ~1.2× slower" and "128 is on the threshold"
+readings in Measured cost above.
+
+Against Julia 1.10 OpenBLAS, interleaved process by process (scratch copy of
+`bench/baseline/julia/kernels.jl`, because the repo script pins BLAS to 1 thread), CJC
+z4x16 ÷ Julia, median (range), 5 rounds:
+
+| n | 1 thread each | 8 threads each |
+| ---: | --- | --- |
+| 32 | 0.26 (0.19–0.30) | — (CJC stays serial) |
+| 64 | 0.54 (0.43–0.81) | — |
+| 128 | 1.17 (0.97–1.49) | — |
+| 256 | 1.35 (1.11–1.48) | 1.26 (1.02–1.41) |
+| 512 | 1.61 (1.47–1.95) | 1.01 (0.92–1.06) |
+
+The remaining single-thread gap at n ≥ 128 is mostly FMA (one instruction per multiply-add,
+twice our flop rate per port), which the determinism contract forbids.
+
+### Verification
+
+- `fixed_tree::tests::every_isa_kernel_gives_the_same_bits`: scalar, AVX2 and AVX-512
+  kernels forced one by one, every entry equal to `tree_dot_strided`, shapes with ragged
+  rows and columns and k ∈ {1, 3, 64, 65, 200, 1000}.
+- `fixed_tree::tests::parallel_bands_equal_serial`: 300×260×260 (above 2²⁴) threaded =
+  serial. The golden-hash shape (7.0 M multiply-adds) no longer reaches the threshold.
+- Mutation: replacing one `add(mul)` with `_mm512_fmadd_pd` in the 4×16 kernel fails the
+  per-ISA test, `kernel_equals_scalar_entry` and the golden hash.
+- Workspace: 331 suites, 12,556 passed, 0 failed, 125 ignored (pre-existing).
+

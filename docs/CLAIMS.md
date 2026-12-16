@@ -215,6 +215,11 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
   n = 32 0.16× (0.10-0.22), 64 1.18× (0.92-1.74; 15-round rerun 1.28×, 0.93-1.97), 128
   0.80× (0.61-0.89), 256 0.24× (0.23-0.31), 512 0.89× (0.68-1.12). The ratios against
   naive Rust and Julia above were **not** re-measured.
+- **Update 2026-12-15, kernel speed-up (same bits; commit after `e047d64`; ADR-0059 "Kernel speed-up"):**
+  `Tensor::matmul` vs `e047d64`, bits equal: n = 32 0.10×, 64 0.40×, 128 0.66×, 256 0.45×,
+  512 0.47×. Julia re-measured interleaved (OpenBLAS): CJC ÷ Julia single thread 0.26× (n =
+  32), 0.54× (64), 1.17× (128), 1.35× (256), 1.61× (512); 8 threads each 1.26× (256), 1.01×
+  (512). So the "Julia 2.7-7.7× faster" above is stale; naive Rust was not re-measured.
 
 ### C-23 "MIR executor is faster than the tree-walk interpreter" (`docs/T0_INTERPRETER_PERF_HANDOFF.md`, memory notes)
 - **Verdict:** VERIFIED · CHECKED

@@ -6,7 +6,7 @@
   milestone M3 (A-05 part)
 - **Decision record:** ADR-0059 (`CJC-Lang_Obsidian_Vault/13_ADRs/ADR-0059 Fixed-Tree Matmul Reduction.md`)
 - **Commit(s):** `e047d64` (branch `claude/dapp-phase1-determinism`)
-- **Status:** committed `e047d64`; learning gate **not run**
+- **Status:** committed `e047d64`, kernel speed-up (same bits) in the commit after it; learning gate **not run**
 
 ## Problem and how it surfaced
 
@@ -82,6 +82,31 @@ both hold with room.
 vLLM batch-invariant mode and JAX `vmap` (program text): fix the reduction split
 independently of the batch. Not copied: the shape-dependent split-K heuristics of
 standard GPU GEMM libraries, which is exactly what batch-invariant mode switches off.
+
+## Follow-up: kernel speed-up, same bits (2026-12-15)
+
+Adam held the learning gate to A/B alternatives against Julia first. Each option was tried
+alone, then in combination, in a scratch harness that rejects any variant whose bits differ
+from `e047d64`. Kept: register-blocked chunk kernels picked by CPU (AVX-512 4×16, AVX2 4×8,
+scalar), small-size fixes (one chunk writes straight to C; stack sized to the tile), and
+32-row thread bands from m·n·k ≥ 2²⁴. Rejected: packing B (no gain), AVX2 4×12 (register
+spill), larger AVX-512 blocks (no gain). Full tables: ADR-0059 "Kernel speed-up".
+
+Through `Tensor::matmul` vs `e047d64`, 9 paired rounds, bits equal at every size: n = 32
+0.10× (0.06–0.19), 64 0.40× (0.25–0.57), 128 0.66× (0.39–0.81), 256 0.45× (0.41–0.48), 512
+0.47× (0.42–0.56). Against Julia OpenBLAS, interleaved: single thread 0.26× at n = 32,
+0.54× at 64, 1.17× at 128, 1.35× at 256, 1.61× at 512; with 8 threads each 1.26× at 256 and
+1.01× at 512. The single-thread gap left at n ≥ 128 is mostly FMA, which the contract
+forbids.
+
+Verification: `every_isa_kernel_gives_the_same_bits` forces each kernel; an FMA mutation
+in the AVX-512 kernel fails it, `kernel_equals_scalar_entry` and the golden hash;
+`parallel_bands_equal_serial` covers the new threshold; golden hash unchanged in both
+builds; workspace 12,556 passed, 0 failed, 125 ignored.
+
+Measurement trap found: `bench/baseline/julia/kernels.jl` pins BLAS to 1 thread, so the
+first "Julia 4/8 threads" comparison was single-threaded Julia. The multi-thread numbers
+above come from a scratch copy that reads the thread count from the environment.
 
 ## Learning gate
 

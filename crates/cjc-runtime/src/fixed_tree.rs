@@ -127,12 +127,16 @@ pub fn tree_dot_strided(
 
 /// `C = A × B` (A is `m×k`, B is `k×n`, both row-major) under design D-1/D-2:
 /// `C[i,j]` depends only on row i of A, column j of B and k. It never depends on
-/// m, n, thread count, thermal state or build features.
+/// m, n, thread count, thermal state, build features or the CPU's vector width.
 ///
 /// Bit-identical to `tree_dot_strided(a, i*k, 1, b, j, n, k)` for every entry.
-/// The kernel tiles rows and columns (and, with the `parallel` feature,
-/// splits fixed bands of [`TILE`] rows over threads), but each entry's
-/// chunks and tree are the same.
+/// Execution choices that cannot change bits (ADR-0059 amendment, 2026-12-15):
+/// - 64×64 tiles; with the `parallel` feature and `m·n·k ≥ 2²⁴`, fixed bands of
+///   [`BAND`] rows over threads;
+/// - the chunk kernel is picked from the CPU: AVX-512 4×16 register blocks, AVX2
+///   4×8 blocks, or scalar rows. Every lane does the same IEEE mul then add, in the
+///   same p order, from `0.0`, so all three give the same bits (never FMA);
+/// - when `k ≤ K_CHUNK` there is one chunk and no tree: results go straight to C.
 pub fn matmul_fixed_tree(a: &[f64], b: &[f64], m: usize, n: usize, k: usize) -> Vec<f64> {
     debug_assert_eq!(a.len(), m * k);
     debug_assert_eq!(b.len(), k * n);
@@ -140,82 +144,121 @@ pub fn matmul_fixed_tree(a: &[f64], b: &[f64], m: usize, n: usize, k: usize) -> 
     if m == 0 || n == 0 || k == 0 {
         return c;
     }
+    let isa = Isa::detect();
 
     #[cfg(feature = "parallel")]
     {
-        // Bands are a fixed TILE rows, never sized by the thread count, and
-        // each entry is computed inside one band, so threads change nothing.
-        if m > TILE && m.saturating_mul(n).saturating_mul(k) >= (1 << 21) {
+        // Bands are a fixed BAND rows, never sized by the thread count, and each
+        // entry is computed inside one band, so threads change nothing. Below
+        // 2^24 multiply-adds (n = 256 square) threads cost more than they save
+        // (Phase 1 step 2 A/B, journal 0002).
+        if m > BAND && m.saturating_mul(n).saturating_mul(k) >= (1 << 24) {
             use rayon::prelude::*;
             crate::runtime_policy::run_parallel(|| {
-                c.par_chunks_mut(TILE * n).enumerate().for_each(|(bi, band)| {
+                c.par_chunks_mut(BAND * n).enumerate().for_each(|(bi, band)| {
                     let rows = band.len() / n;
-                    matmul_band(a, b, band, bi * TILE, rows, n, k);
+                    matmul_band(a, b, band, bi * BAND, rows, n, k, isa);
                 });
             });
             return c;
         }
     }
 
-    matmul_band(a, b, &mut c, 0, m, n, k);
+    matmul_band(a, b, &mut c, 0, m, n, k, isa);
     c
 }
 
+/// Rows per thread band in the parallel path. An execution choice only.
+#[cfg_attr(not(feature = "parallel"), allow(dead_code))]
+const BAND: usize = 32;
+
+/// Vector instruction set used for chunk sums. Chosen once per call.
+#[derive(Clone, Copy)]
+enum Isa {
+    Scalar,
+    #[cfg(target_arch = "x86_64")]
+    Avx2,
+    #[cfg(target_arch = "x86_64")]
+    Avx512,
+}
+
+impl Isa {
+    fn detect() -> Isa {
+        #[cfg(target_arch = "x86_64")]
+        {
+            if std::is_x86_feature_detected!("avx512f") && std::is_x86_feature_detected!("avx2") {
+                return Isa::Avx512;
+            }
+            if std::is_x86_feature_detected!("avx2") {
+                return Isa::Avx2;
+            }
+        }
+        Isa::Scalar
+    }
+}
+
+/// Where a chunk's sums go: `buf[off + r*stride + j]` for row r, column j.
+struct Dst<'a> {
+    buf: &'a mut [f64],
+    off: usize,
+    stride: usize,
+}
+
 /// Fill `c_band` (`rows × n`) with rows `i0 .. i0 + rows` of `A × B`.
+#[allow(clippy::too_many_arguments)]
 fn matmul_band(
     a: &[f64], b: &[f64], c_band: &mut [f64],
-    i0: usize, rows: usize, n: usize, k: usize,
+    i0: usize, rows: usize, n: usize, k: usize, isa: Isa,
 ) {
     let chunks = k.div_ceil(K_CHUNK);
+    // One chunk: its sum is the entry, so write straight into C (already 0.0).
+    let direct = chunks == 1;
     let levels = (usize::BITS - chunks.leading_zeros()) as usize + 1;
-    // Per row of the tile: `levels` stack slots of TILE partial sums each.
-    let mut stacks = vec![0.0f64; TILE * levels * TILE];
-    let mut sizes = vec![0usize; TILE * levels];
-    let mut lens = [0usize; TILE];
+    let (tr, tc) = (TILE.min(rows), TILE.min(n));
+    // Stack level l, row r, column j lives at (l*tr + r)*tc + j. Every row of a
+    // tile walks the same chunk sequence, so one stack length serves the tile.
+    let mut stacks = if direct { Vec::new() } else { vec![0.0f64; levels * tr * tc] };
+    let mut sizes = [0usize; MAX_LEVELS];
 
     let mut ii = 0;
     while ii < rows {
         let ie = (ii + TILE).min(rows);
+        let tile_rows = ie - ii;
         let mut jj = 0;
         while jj < n {
             let je = (jj + TILE).min(n);
             let w = je - jj;
-            lens.fill(0);
-
+            let mut len = 0usize;
             for ch in 0..chunks {
                 let p0 = ch * K_CHUNK;
                 let p1 = (p0 + K_CHUNK).min(k);
-                for i in ii..ie {
-                    let r = i - ii;
-                    let mut len = lens[r];
-                    let slot = (r * levels + len) * TILE;
-                    let buf = &mut stacks[slot..slot + w];
-                    buf.fill(0.0);
-                    let arow = (i0 + i) * k;
-                    for p in p0..p1 {
-                        // Separate mul + add (no FMA): same bits as the scalar loop.
-                        crate::tensor_simd::simd_axpy(buf, &b[p * n + jj..p * n + je], a[arow + p], w);
-                    }
-                    sizes[r * levels + len] = 1;
-                    len += 1;
-                    while len >= 2 && sizes[r * levels + len - 1] == sizes[r * levels + len - 2] {
-                        add_slot(&mut stacks, (r * levels + len - 2) * TILE, (r * levels + len - 1) * TILE, w);
-                        sizes[r * levels + len - 2] *= 2;
-                        len -= 1;
-                    }
-                    lens[r] = len;
+                let dst = if direct {
+                    Dst { buf: &mut *c_band, off: ii * n + jj, stride: n }
+                } else {
+                    Dst { buf: &mut stacks, off: len * tr * tc, stride: tc }
+                };
+                chunk_sums(isa, a, k, i0 + ii, tile_rows, p0, p1, b, p0 * n + jj, n, dst, w);
+                if direct {
+                    continue;
+                }
+                sizes[len] = 1;
+                len += 1;
+                // Merge the top two while they hold equal-sized blocks.
+                while len >= 2 && sizes[len - 1] == sizes[len - 2] {
+                    add_level(&mut stacks, len - 2, tr, tc, tile_rows, w);
+                    sizes[len - 2] *= 2;
+                    len -= 1;
                 }
             }
-
-            for i in ii..ie {
-                let r = i - ii;
-                let len = lens[r];
-                // Fold from the top: slot[idx] = slot[idx] + (everything above it).
+            if !direct {
+                // Fold from the top: level[idx] = level[idx] + (everything above it).
                 for idx in (0..len - 1).rev() {
-                    add_slot(&mut stacks, (r * levels + idx) * TILE, (r * levels + idx + 1) * TILE, w);
+                    add_level(&mut stacks, idx, tr, tc, tile_rows, w);
                 }
-                let base = (r * levels) * TILE;
-                c_band[i * n + jj..i * n + je].copy_from_slice(&stacks[base..base + w]);
+                for r in 0..tile_rows {
+                    c_band[(ii + r) * n + jj..(ii + r) * n + je]
+                        .copy_from_slice(&stacks[r * tc..r * tc + w]);
+                }
             }
             jj += TILE;
         }
@@ -223,13 +266,165 @@ fn matmul_band(
     }
 }
 
-/// `stacks[dst..dst+w] += stacks[src..src+w]`, with `dst < src` (non-overlapping).
+/// `level[lo] += level[lo + 1]` for the tile's `rows × w` entries.
 #[inline]
-fn add_slot(stacks: &mut [f64], dst: usize, src: usize, w: usize) {
-    debug_assert!(dst + w <= src);
-    let (lo, hi) = stacks.split_at_mut(src);
-    for (d, s) in lo[dst..dst + w].iter_mut().zip(&hi[..w]) {
-        *d += *s;
+fn add_level(stacks: &mut [f64], lo: usize, tr: usize, tc: usize, rows: usize, w: usize) {
+    let (low, high) = stacks.split_at_mut((lo + 1) * tr * tc);
+    let low = &mut low[lo * tr * tc..];
+    for r in 0..rows {
+        for (d, s) in low[r * tc..r * tc + w].iter_mut().zip(&high[r * tc..r * tc + w]) {
+            *d += *s;
+        }
+    }
+}
+
+/// One chunk for a `rows × w` block: `dst[r][j] = Σ_{p0≤p<p1} a[i0+r, p] * b[p, j]`,
+/// p ascending, from `0.0`, separate multiply and add. `b` element (p, j) is at
+/// `boff + (p - p0) * bs + j`.
+#[allow(clippy::too_many_arguments)]
+#[inline]
+fn chunk_sums(
+    isa: Isa, a: &[f64], k: usize, i0: usize, rows: usize, p0: usize, p1: usize,
+    b: &[f64], boff: usize, bs: usize, dst: Dst<'_>, w: usize,
+) {
+    match isa {
+        Isa::Scalar => chunk_scalar(a, k, i0, rows, p0, p1, b, boff, bs, dst, w),
+        // SAFETY: the variant was chosen by runtime feature detection.
+        #[cfg(target_arch = "x86_64")]
+        Isa::Avx2 => unsafe { x86::chunk_4x8(a, k, i0, rows, p0, p1, b, boff, bs, dst, w) },
+        #[cfg(target_arch = "x86_64")]
+        Isa::Avx512 => unsafe { x86::chunk_4x16(a, k, i0, rows, p0, p1, b, boff, bs, dst, w) },
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn chunk_scalar(
+    a: &[f64], k: usize, i0: usize, rows: usize, p0: usize, p1: usize,
+    b: &[f64], boff: usize, bs: usize, dst: Dst<'_>, w: usize,
+) {
+    for r in 0..rows {
+        let row = &mut dst.buf[dst.off + r * dst.stride..dst.off + r * dst.stride + w];
+        row.fill(0.0);
+        for p in p0..p1 {
+            let s = a[(i0 + r) * k + p];
+            let br = &b[boff + (p - p0) * bs..boff + (p - p0) * bs + w];
+            for (d, x) in row.iter_mut().zip(br) {
+                *d += s * *x;
+            }
+        }
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+mod x86 {
+    //! Register-blocked chunk kernels. A block of C stays in vector registers for
+    //! the whole chunk, so each product costs one broadcast-multiply and one add,
+    //! with no load or store of C. Accumulators start at `setzero` (not at the
+    //! first product), so `0.0 + (-0.0) = +0.0` exactly as in the scalar loop.
+    use super::{chunk_scalar, Dst};
+    use std::arch::x86_64::*;
+
+    /// AVX2: 4 rows × 8 columns (8 ymm accumulators). Leftover rows and columns
+    /// go to the scalar loop.
+    #[target_feature(enable = "avx2")]
+    #[allow(clippy::too_many_arguments)]
+    pub(super) unsafe fn chunk_4x8(
+        a: &[f64], k: usize, i0: usize, rows: usize, p0: usize, p1: usize,
+        b: &[f64], boff: usize, bs: usize, dst: Dst<'_>, w: usize,
+    ) {
+        let rd = rows - rows % 4;
+        let cd = w - w % 8;
+        debug_assert!(dst.buf.len() >= dst.off + (rows.max(1) - 1) * dst.stride + w);
+        let (ap, bp, dp) = (a.as_ptr(), b.as_ptr(), dst.buf.as_mut_ptr());
+        let mut r = 0;
+        while r < rd {
+            let mut j = 0;
+            while j < cd {
+                let mut acc = [[_mm256_setzero_pd(); 2]; 4];
+                for p in p0..p1 {
+                    let bq = bp.add(boff + (p - p0) * bs + j);
+                    let b0 = _mm256_loadu_pd(bq);
+                    let b1 = _mm256_loadu_pd(bq.add(4));
+                    for (rr, acc_r) in acc.iter_mut().enumerate() {
+                        let x = _mm256_set1_pd(*ap.add((i0 + r + rr) * k + p));
+                        acc_r[0] = _mm256_add_pd(acc_r[0], _mm256_mul_pd(x, b0));
+                        acc_r[1] = _mm256_add_pd(acc_r[1], _mm256_mul_pd(x, b1));
+                    }
+                }
+                for (rr, acc_r) in acc.iter().enumerate() {
+                    let d = dp.add(dst.off + (r + rr) * dst.stride + j);
+                    _mm256_storeu_pd(d, acc_r[0]);
+                    _mm256_storeu_pd(d.add(4), acc_r[1]);
+                }
+                j += 8;
+            }
+            r += 4;
+        }
+        edges(a, k, i0, rows, p0, p1, b, boff, bs, dst, w, rd, cd);
+    }
+
+    /// AVX-512: 4 rows × 16 columns (8 zmm accumulators). Leftover columns and
+    /// rows go to the AVX2 kernel (which hands its own leftovers to scalar).
+    #[target_feature(enable = "avx512f,avx2")]
+    #[allow(clippy::too_many_arguments)]
+    pub(super) unsafe fn chunk_4x16(
+        a: &[f64], k: usize, i0: usize, rows: usize, p0: usize, p1: usize,
+        b: &[f64], boff: usize, bs: usize, dst: Dst<'_>, w: usize,
+    ) {
+        let rd = rows - rows % 4;
+        let cd = w - w % 16;
+        debug_assert!(dst.buf.len() >= dst.off + (rows.max(1) - 1) * dst.stride + w);
+        let (ap, bp, dp) = (a.as_ptr(), b.as_ptr(), dst.buf.as_mut_ptr());
+        let mut r = 0;
+        while r < rd {
+            let mut j = 0;
+            while j < cd {
+                let mut acc = [[_mm512_setzero_pd(); 2]; 4];
+                for p in p0..p1 {
+                    let bq = bp.add(boff + (p - p0) * bs + j);
+                    let b0 = _mm512_loadu_pd(bq);
+                    let b1 = _mm512_loadu_pd(bq.add(8));
+                    for (rr, acc_r) in acc.iter_mut().enumerate() {
+                        let x = _mm512_set1_pd(*ap.add((i0 + r + rr) * k + p));
+                        acc_r[0] = _mm512_add_pd(acc_r[0], _mm512_mul_pd(x, b0));
+                        acc_r[1] = _mm512_add_pd(acc_r[1], _mm512_mul_pd(x, b1));
+                    }
+                }
+                for (rr, acc_r) in acc.iter().enumerate() {
+                    let d = dp.add(dst.off + (r + rr) * dst.stride + j);
+                    _mm512_storeu_pd(d, acc_r[0]);
+                    _mm512_storeu_pd(d.add(8), acc_r[1]);
+                }
+                j += 16;
+            }
+            r += 4;
+        }
+        // Right strip of the blocked rows, then the leftover rows, through AVX2.
+        if cd < w && rd > 0 {
+            let strip = Dst { buf: &mut *dst.buf, off: dst.off + cd, stride: dst.stride };
+            chunk_4x8(a, k, i0, rd, p0, p1, b, boff + cd, bs, strip, w - cd);
+        }
+        if rd < rows {
+            let rest = Dst { buf: dst.buf, off: dst.off + rd * dst.stride, stride: dst.stride };
+            chunk_4x8(a, k, i0 + rd, rows - rd, p0, p1, b, boff, bs, rest, w);
+        }
+    }
+
+    /// Scalar edges of the 4×8 kernel: columns `cd..w` of rows `0..rd`, then rows
+    /// `rd..rows` in full.
+    #[allow(clippy::too_many_arguments)]
+    unsafe fn edges(
+        a: &[f64], k: usize, i0: usize, rows: usize, p0: usize, p1: usize,
+        b: &[f64], boff: usize, bs: usize, dst: Dst<'_>, w: usize, rd: usize, cd: usize,
+    ) {
+        if cd < w && rd > 0 {
+            let strip = Dst { buf: &mut *dst.buf, off: dst.off + cd, stride: dst.stride };
+            chunk_scalar(a, k, i0, rd, p0, p1, b, boff + cd, bs, strip, w - cd);
+        }
+        if rd < rows {
+            let rest = Dst { buf: dst.buf, off: dst.off + rd * dst.stride, stride: dst.stride };
+            chunk_scalar(a, k, i0 + rd, rows - rd, p0, p1, b, boff, bs, rest, w);
+        }
     }
 }
 
@@ -366,11 +561,58 @@ mod tests {
         }
     }
 
+    /// Every chunk kernel the CPU offers (scalar, AVX2 4x8, AVX-512 4x16) gives the
+    /// same bits as `tree_dot_strided`, including ragged edges (rows not a multiple
+    /// of 4, columns not a multiple of 8 or 16, k = 1, k on and off a chunk boundary).
+    /// The dispatcher picks only one of them, so each is forced here.
+    #[test]
+    fn every_isa_kernel_gives_the_same_bits() {
+        let mut isas = vec![("scalar", Isa::Scalar)];
+        #[cfg(target_arch = "x86_64")]
+        {
+            if std::is_x86_feature_detected!("avx2") {
+                isas.push(("avx2", Isa::Avx2));
+            }
+            if std::is_x86_feature_detected!("avx512f") && std::is_x86_feature_detected!("avx2") {
+                isas.push(("avx512", Isa::Avx512));
+            }
+        }
+        eprintln!("kernels tested: {:?}", isas.iter().map(|x| x.0).collect::<Vec<_>>());
+        for &(m, n, k) in &[(1, 1, 1), (5, 7, 3), (67, 70, 64), (13, 37, 65), (66, 129, 200), (4, 16, 1000)] {
+            let a = det_data(m * k, 11);
+            let b = det_data(k * n, 12);
+            for &(name, isa) in &isas {
+                let mut c = vec![0.0; m * n];
+                matmul_band(&a, &b, &mut c, 0, m, n, k, isa);
+                for i in 0..m {
+                    for j in 0..n {
+                        let e = tree_dot_strided(&a, i * k, 1, &b, j, n, k);
+                        assert_eq!(c[i * n + j].to_bits(), e.to_bits(), "{name} ({m},{n},{k}) at ({i},{j})");
+                    }
+                }
+            }
+        }
+    }
+
+    /// Above the 2^24 threshold the `parallel` build splits 32-row bands over
+    /// threads; the result must equal one serial band over all rows.
+    #[test]
+    fn parallel_bands_equal_serial() {
+        let (m, n, k) = (300, 260, 260); // 20.3 M multiply-adds >= 2^24
+        assert!(m * n * k >= 1 << 24);
+        let a = det_data(m * k, 5);
+        let b = det_data(k * n, 6);
+        let par = matmul_fixed_tree(&a, &b, m, n, k);
+        let mut ser = vec![0.0; m * n];
+        matmul_band(&a, &b, &mut ser, 0, m, n, k, Isa::detect());
+        assert_eq!(fnv(&par), fnv(&ser));
+    }
+
     /// Same constant with and without the `parallel` feature (audit M3:
     /// `--no-default-features` gives identical bits). Run both:
     /// `cargo test -p cjc-runtime --lib fixed_tree` and the same with
-    /// `--no-default-features`. 300 x 260 x 90 takes the parallel band path when
-    /// the feature is on.
+    /// `--no-default-features`. Since the 2^24 threshold (2026-12-15) this shape
+    /// runs serially in both builds; `parallel_bands_equal_serial` covers bands.
     #[test]
     fn golden_hash_same_in_every_build() {
         let (m, n, k) = (300, 90, 260);
