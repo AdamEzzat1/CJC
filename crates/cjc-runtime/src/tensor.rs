@@ -932,15 +932,28 @@ impl Tensor {
             });
         }
 
-        let a = self.to_vec();
-        let b = other.to_vec();
-
         // One reduction structure for every shape, build and thread count
         // (DAPP Phase 1 step 2, docs/program/PHASE1-STEP2-DESIGN.md): chunks of
         // K_CHUNK products summed in order, combined on the fixed power-of-two
         // tree. Row i of the result does not depend on m (Scholium job 0005).
-        let result = crate::fixed_tree::matmul_fixed_tree(&a, &b, m, n, k);
+        // Contiguous inputs are read in place; only views are copied. The
+        // kernel sees the same values either way, so the bits do not change.
+        let result = self.with_row_major(|a| {
+            other.with_row_major(|b| crate::fixed_tree::matmul_fixed_tree(a, b, m, n, k))
+        });
         Tensor::from_vec(result, &[m, n])
+    }
+
+    /// Run `f` on this tensor's elements in row-major order: borrowed from the
+    /// buffer when the tensor is contiguous, otherwise from a copy (`to_vec`).
+    fn with_row_major<R>(&self, f: impl FnOnce(&[f64]) -> R) -> R {
+        if self.is_contiguous() {
+            let data = self.buffer.borrow_data();
+            // The buffer may hold more than the tensor (Scratchpad capacity).
+            f(&data[..self.len()])
+        } else {
+            f(&self.to_vec())
+        }
     }
 
     // -- Transformer Kernels ------------------------------------------------
