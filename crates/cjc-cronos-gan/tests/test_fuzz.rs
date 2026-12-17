@@ -352,7 +352,8 @@ fn fuzz_random_liquid_configs() {
             // Phase 7a.1: full f64 range for every float field — the
             // previous workaround that bounded these to realistic
             // values is no longer needed now that
-            // `LiquidConfig::validate` rejects dt/tau_min overflow
+            // `LiquidConfig::validate` rejects dt/tau_min overflow, an
+            // unstable step (dt/tau_min > 2)
             // and out-of-range init_scale.
             //
             // The contract: every random config either
