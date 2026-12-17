@@ -136,6 +136,13 @@ would make this a gate.
   invisible to results today, but only because every gated pass happens to be exact.
 - No test varies `--threads`, `ThermalMode` or the throttle schedule and compares bits.
 
+- **Update 2026-12-16 (Phase 1 step 3, ADR-0060, journal 0003): enforced.** Matmul bands are a
+  fixed 32 rows (step 2). All parallel kernels run on `cjc_runtime::schedule` units fixed by
+  shape; thermal policy chooses only concurrency; cross-unit reductions only via `reduce_units`
+  (unit order, fixed tree); CANA's thermal penalty applies only to float-exact passes. A
+  source-scan test rejects parallelism outside the schedule layer, and bit tests vary thermal
+  mode, thread cap, adaptive and injected throttle patterns (`tests/thermal_contract.rs`).
+
 ## H-9. Hashing (D3) — Low
 
 No `HashMap`/`HashSet` in shipped code. Three `DefaultHasher::new()` uses (SipHash with fixed

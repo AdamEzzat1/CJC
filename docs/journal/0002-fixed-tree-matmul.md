@@ -5,8 +5,8 @@
 - **Findings addressed:** audit A-05, hazard H-1, Scholium job 0005, claims C-15 and C-22,
   milestone M3 (A-05 part)
 - **Decision record:** ADR-0059 (`CJC-Lang_Obsidian_Vault/13_ADRs/ADR-0059 Fixed-Tree Matmul Reduction.md`)
-- **Commit(s):** `e047d64` (branch `claude/dapp-phase1-determinism`)
-- **Status:** committed `e047d64`, kernel speed-up (same bits) in the commit after it, masked-edge kernel and block-resident path (same bits) uncommitted; learning gate **not run**
+- **Commit(s):** `e047d64`, `5d90c7c`, `e090d00`, `37febd4` (branch `claude/dapp-phase1-determinism`)
+- **Status:** committed (`e047d64` fixed tree; `5d90c7c`, `e090d00`, `37febd4` speed-ups, same bits); learning gate: explain-back and quiz **passed** 2026-12-16, writing `fixed_tree_reduce` **pending**
 
 ## Problem and how it surfaced
 
@@ -152,11 +152,23 @@ came from a harness that threaded every size, not from the library.
 
 ## Learning gate
 
-The Phase 1 gate says Adam writes the fixed-tree combine. **Not met as written.** Adam chose
-the shape (plain chunks, power-of-two split, 2026-12-14) and asked Claude to write it;
-Claude scaffolded `fixed_tree_reduce` and wrote the three expressions (`split`, the two
-recursive calls, the combine). The why-pass / explain-back / quiz has not been run. Adam to
-decide whether to rewrite the function himself or run the gate on this code before merging.
+Run 2026-12-16 after `37febd4`: why-pass on the step → Adam's explain-back → corrections →
+3 quiz questions → re-explain. **Explain-back and quiz: passed.** The phase gate's other part,
+Adam writing the fixed-tree combine himself, is **pending**: Claude wrote the library body
+(Adam chose the shape, 2026-12-14), so a scratch copy with the body blanked and the golden
+shape tests was prepared; Adam has the split point (`n.next_power_of_two() / 2`, his answer
+after a hint) and will finish the base cases, recursion and combine later.
+
+| Step | Adam's answer | Verdict / correction |
+| --- | --- | --- |
+| Explain-back | "The tree fixes the grouping, so every optimization only changes scheduling" | Core correct. Missing: D2 also fixes each chunk's inside (64 products, p ascending from 0.0, no FMA), and threads are safe because they split rows (D1), not k |
+| Q1 tree for 5 chunks; does `K_CHUNK = 32` change bits? | "((c0+c1)+(c2+c3))+c4, yes bits change" | Tree correct; reason missing (grouping moves inside chunks and in the tree) |
+| Q2 binary-counter stack for 6 chunks | "((c0+c1)+(c2+c3)) and (c4+c5), fold adds them, matches" | Correct (sizes 4 and 2: 6 in binary) |
+| Q3 split-k with 8 and 6 chunks | "8 yes, 6 no; split must match the tree" | Correct; sharpened: only at subtree boundaries (6 → 4/2, never 3/3), which is step 3's thermal contract |
+| Re-explain (with a worked `1e16 + 1 + 1` example, at Adam's request) | "Inside a chunk D2 fixes order, grouping and rounding"; "Changing K_CHUNK moves the parentheses, so rounding happens elsewhere" | Correct |
+
+Weak spot to revisit: telling the arithmetic contract (what must never change) apart from the
+schedule (who computes what, when), stated without prompting.
 
 ## Interview version
 

@@ -1025,18 +1025,11 @@ impl Tensor {
         // Parallel path: parallelize over batches when workload is large enough
         #[cfg(feature = "parallel")]
         {
-            if batch_size > 1 && m * k >= 4096 {
-                use rayon::prelude::*;
-                // Each batch is independent → throttling concurrency via
-                // `run_parallel` keeps output bit-identical.
-                crate::runtime_policy::run_parallel(|| {
-                    result
-                        .par_chunks_mut(mat_c_stride)
-                        .enumerate()
-                        .for_each(|(batch, c_slice)| {
-                            compute_batch(batch, c_slice);
-                        });
-                });
+            if batch_size > 1 && m * k >= 4096 && mat_c_stride > 0 {
+                // One unit per batch matrix: batches are independent, so the
+                // thermal policy can only change how many run at once.
+                let batches = crate::schedule::Partition::new(result.len(), mat_c_stride);
+                crate::schedule::for_each_unit(&batches, &mut result, compute_batch);
 
                 let mut out_shape = batch_dims_a.to_vec();
                 out_shape.push(m);

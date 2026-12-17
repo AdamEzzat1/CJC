@@ -153,12 +153,10 @@ pub fn matmul_fixed_tree(a: &[f64], b: &[f64], m: usize, n: usize, k: usize) -> 
         // 2^24 multiply-adds (n = 256 square) threads cost more than they save
         // (Phase 1 step 2 A/B, journal 0002).
         if m > BAND && m.saturating_mul(n).saturating_mul(k) >= (1 << 24) {
-            use rayon::prelude::*;
-            crate::runtime_policy::run_parallel(|| {
-                c.par_chunks_mut(BAND * n).enumerate().for_each(|(bi, band)| {
-                    let rows = band.len() / n;
-                    matmul_band(a, b, band, bi * BAND, rows, n, k, isa);
-                });
+            let bands = crate::schedule::Partition::new(m * n, BAND * n);
+            crate::schedule::for_each_unit(&bands, &mut c, |bi, band| {
+                let rows = band.len() / n;
+                matmul_band(a, b, band, bi * BAND, rows, n, k, isa);
             });
             return c;
         }
