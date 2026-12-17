@@ -1,0 +1,42 @@
+gate: 3 variants bit-identical to the library kernel (serial and banded)
+rounds=15; median CI = order statistics 4..12 (1-based)
+case       variant             median  GFLOP/s   ratio          95% CI  verdict
+t8:r512x512x200 c0                 1.766ms    59.37   1.000   1.000-1.000    champion
+t8:r512x512x200 c0-aa              1.764ms    59.45   1.006   0.974-1.017    A/A ok
+t8:r512x512x200 h1-hybrid          1.629ms    64.37   0.935   0.884-0.950    BETTER
+t8:r1024x256x128 c0                 1.167ms    57.53   1.000   1.000-1.000    champion
+t8:r1024x256x128 c0-aa              1.147ms    58.49   0.983   0.971-1.004    A/A ok
+t8:r1024x256x128 h1-hybrid          1.040ms    64.55   0.895   0.872-0.929    BETTER
+t8:r2048x64x256 c0                981.55us    68.37   1.000   1.000-1.000    champion
+t8:r2048x64x256 c0-aa             986.85us    68.00   1.000   0.989-1.012    A/A ok
+t8:r2048x64x256 h1-hybrid         902.36us    74.37   0.889   0.873-0.918    BETTER
+t8:r256x1024x256 c0                 1.850ms    72.56   1.000   1.000-1.000    champion
+t8:r256x1024x256 c0-aa              1.869ms    71.79   1.023   0.994-1.034    A/A ok
+t8:r256x1024x256 h1-hybrid          1.842ms    72.88   1.022   0.972-1.029    noise
+t8:r300x300x250 c0                799.67us    56.27   1.000   1.000-1.000    champion
+t8:r300x300x250 c0-aa             782.45us    57.51   1.007   0.922-1.038    A/A ok
+t8:r300x300x250 h1-hybrid         797.18us    56.45   0.977   0.926-1.046    noise
+t8:r256x256x300 c0                638.94us    61.54   1.000   1.000-1.000    champion
+t8:r256x256x300 c0-aa             650.19us    60.48   0.977   0.953-1.046    A/A ok
+t8:r256x256x300 h1-hybrid         640.11us    61.43   0.983   0.951-1.059    noise
+t8:r512x512x1000 c0                 6.530ms    80.29   1.000   1.000-1.000    champion
+t8:r512x512x1000 c0-aa              6.536ms    80.21   0.991   0.967-1.052    A/A ok
+t8:r512x512x1000 h1-hybrid          6.718ms    78.04   1.025   0.981-1.084    noise
+t4:r512x512x200 c0                 2.247ms    46.66   1.000   1.000-1.000    champion
+t4:r512x512x200 c0-aa              2.197ms    47.73   0.981   0.839-1.017    A/A ok
+t4:r512x512x200 h1-hybrid          2.267ms    46.25   0.960   0.881-1.079    noise
+r333x129x250 c0                 1.056ms    20.34   1.000   1.000-1.000    champion
+r333x129x250 c0-aa              1.040ms    20.66   0.986   0.913-1.164    A/A ok
+r333x129x250 h1-hybrid          1.021ms    21.04   0.970   0.854-1.087    noise
+r1000x64x96 c0                582.76us    21.09   1.000   1.000-1.000    champion
+r1000x64x96 c0-aa             548.75us    22.39   0.994   0.894-1.185    A/A ok
+r1000x64x96 h1-hybrid         528.57us    23.25   0.993   0.750-1.099    noise
+r300x200x100 c0                535.68us    22.40   1.000   1.000-1.000    champion
+r300x200x100 c0-aa             560.28us    21.42   1.039   0.917-1.214    A/A ok
+r300x200x100 h1-hybrid         499.85us    24.01   0.968   0.743-1.515    noise
+r96x96x96  c0                 87.24us    20.28   1.000   1.000-1.000    champion
+r96x96x96  c0-aa              78.68us    22.49   0.985   0.846-1.060    A/A ok
+r96x96x96  h1-hybrid          78.40us    22.57   0.974   0.843-1.008    noise
+r256x256x1000 c0                 5.803ms    22.59   1.000   1.000-1.000    champion
+r256x256x1000 c0-aa              6.179ms    21.21   1.072   0.984-1.346    A/A ok
+r256x256x1000 h1-hybrid          5.571ms    23.53   1.013   0.881-1.154    noise

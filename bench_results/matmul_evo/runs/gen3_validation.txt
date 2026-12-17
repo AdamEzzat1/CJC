@@ -1,0 +1,30 @@
+gate: 3 variants bit-identical to the library kernel (serial and banded)
+rounds=15; median CI = order statistics 4..12 (1-based)
+case       variant             median  GFLOP/s   ratio          95% CI  verdict
+r300x200x100 c0                 1.010ms    11.88   1.000   1.000-1.000    champion
+r300x200x100 c0-aa              1.077ms    11.15   1.082   0.853-1.290    A/A ok
+r300x200x100 h1-hybrid          1.032ms    11.63   1.007   0.902-1.143    noise
+r1000x64x96 c0                784.66us    15.66   1.000   1.000-1.000    champion
+r1000x64x96 c0-aa             735.13us    16.72   1.006   0.822-1.271    A/A ok
+r1000x64x96 h1-hybrid         687.17us    17.88   0.994   0.891-1.150    noise
+r77x513x190 c0                 1.062ms    14.14   1.000   1.000-1.000    champion
+r77x513x190 c0-aa              1.106ms    13.57   1.033   0.912-1.199    A/A ok
+r77x513x190 h1-hybrid         974.56us    15.40   1.005   0.828-1.171    noise
+r512x64x256 c0                 1.065ms    15.76   1.000   1.000-1.000    champion
+r512x64x256 c0-aa             917.65us    18.28   0.950   0.855-1.035    A/A ok
+r512x64x256 h1-hybrid         987.04us    17.00   0.951   0.820-1.113    noise
+r64x512x200 c0                614.55us    21.33   1.000   1.000-1.000    champion
+r64x512x200 c0-aa             662.69us    19.78   1.035   0.942-1.133    A/A ok
+r64x512x200 h1-hybrid         611.46us    21.44   0.959   0.828-1.028    noise
+r333x129x250 c0                 1.716ms    12.52   1.000   1.000-1.000    champion
+r333x129x250 c0-aa              1.701ms    12.62   0.985   0.880-1.174    A/A ok
+r333x129x250 h1-hybrid          1.552ms    13.84   0.989   0.858-1.036    noise
+r96x96x96  c0                 94.62us    18.70   1.000   1.000-1.000    champion
+r96x96x96  c0-aa              97.83us    18.09   1.015   0.874-1.080    A/A ok
+r96x96x96  h1-hybrid          86.97us    20.34   0.876   0.845-1.015    noise
+r256x256x1000 c0                 8.361ms    15.68   1.000   1.000-1.000    champion
+r256x256x1000 c0-aa              8.238ms    15.91   0.947   0.888-1.097    A/A ok
+r256x256x1000 h1-hybrid          7.926ms    16.54   0.960   0.895-1.071    noise
+r1000x20x150 c0                870.46us     6.89   1.000   1.000-1.000    champion
+r1000x20x150 c0-aa             933.59us     6.43   1.053   0.946-1.228    A/A ok
+r1000x20x150 h1-hybrid         971.68us     6.17   1.071   0.833-1.248    noise

@@ -220,6 +220,28 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
   512 0.47×. Julia re-measured interleaved (OpenBLAS): CJC ÷ Julia single thread 0.26× (n =
   32), 0.54× (64), 1.17× (128), 1.35× (256), 1.61× (512); 8 threads each 1.26× (256), 1.01×
   (512). So the "Julia 2.7-7.7× faster" above is stale; naive Rust was not re-measured.
+- **Update 2026-12-15, masked edges (same bits; uncommitted; ADR-0059 "Evolution round"):**
+  kernel level vs the previous kernel, paired rounds with an A/A control, 1000×20×150:
+  0.63× (CI 0.50-0.74) and 0.59× (0.53-0.75); 333×129×250 0.82× (0.71-0.88) in 1 of 2 runs;
+  square sizes 32-512 and 8 other rectangular shapes noise. **Hypothesis, not verified:**
+  the single-thread gap to Julia at n ≥ 128 is all FMA. Support: `mmevo peak` measures the
+  no-FMA 4×16 loop at 26.8-29.7 GFLOP/s and the kernel at 27-30, but OpenBLAS's own FMA
+  rate was not measured.
+- **Update 2026-12-16, block-resident path for 65 ≤ k ≤ 256 (same bits; uncommitted; ADR-0059):**
+  `Tensor::matmul` vs `5d90c7c`, 101 rounds, A/A control 0.99-1.04: n = 128 **0.867×**
+  (CI 0.831-0.890), VERIFIED; n = 256 at 8 threads 0.954× (CI 0.878-1.026), **not
+  significant** (kernel-level 0.88× in five runs). The API's input copies cost 1.5-1.7×
+  the kernel time at n = 64-256 (probe, `bench_results/matmul_evo/runs/probe_api_copies.txt`).
+  Julia ratios were not re-measured for this change.
+- **Update 2026-12-16, input copies removed (same bits; commit `e090d00`):** `Tensor::matmul`
+  now reads contiguous inputs in place. vs the previous build, 101 rounds, A/A 0.96-0.98:
+  n = 32 0.865×, 64 **0.592×**, 128 0.704×, 256 0.669×, 512 0.756× (every CI < 1), VERIFIED;
+  2 fewer allocations per call. Julia re-measured through the API (`Tensor::matmul` vs
+  `A * B`, both with an output copy, 15 rounds, `runs/julia_vs_nocopy_api_15.txt`), CJC ÷
+  Julia at 1 / 4 / 8 threads: n = 32 0.30 / 0.27 / 0.33; 64 0.84 (CI 0.73-1.07) / 0.80 /
+  0.88; 128 1.13 / 1.07 / 0.91 (CI 0.78-1.08); 256 1.34 / 1.17 / 1.11; 512 1.49 / 1.09
+  (CI 0.93-1.17) / 1.03 (CI 0.87-1.27). The earlier 4- and 8-thread Julia ratios were taken
+  with a harness that threaded every size; the library threads only from m·n·k ≥ 2²⁴.
 
 ### C-23 "MIR executor is faster than the tree-walk interpreter" (`docs/T0_INTERPRETER_PERF_HANDOFF.md`, memory notes)
 - **Verdict:** VERIFIED · CHECKED

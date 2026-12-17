@@ -173,7 +173,7 @@ pub fn matmul_fixed_tree(a: &[f64], b: &[f64], m: usize, n: usize, k: usize) -> 
 const BAND: usize = 32;
 
 /// Vector instruction set used for chunk sums. Chosen once per call.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Isa {
     Scalar,
     #[cfg(target_arch = "x86_64")]
@@ -204,11 +204,47 @@ struct Dst<'a> {
     stride: usize,
 }
 
+/// Largest chunk count for the block-resident AVX-512 path: its B panel is
+/// k × 16 doubles = 8 KB per chunk, so 4 chunks (32 KB) still fit a 48 KB L1d.
+#[cfg(target_arch = "x86_64")]
+const RESIDENT_MAX_CHUNKS: usize = 4;
+
 /// Fill `c_band` (`rows × n`) with rows `i0 .. i0 + rows` of `A × B`.
+///
+/// Execution choice only (same bits either way): with AVX-512 and 2..=4 chunks,
+/// the 4-row × 16-column interior runs block-resident (each block walks all its
+/// chunks with its own 2 KB tree stack); the ragged right strip and bottom rows
+/// take the tiled path. Otherwise everything takes the tiled path.
 #[allow(clippy::too_many_arguments)]
 fn matmul_band(
     a: &[f64], b: &[f64], c_band: &mut [f64],
     i0: usize, rows: usize, n: usize, k: usize, isa: Isa,
+) {
+    #[cfg(target_arch = "x86_64")]
+    if isa == Isa::Avx512 {
+        let chunks = k.div_ceil(K_CHUNK);
+        let (rd, cd) = (rows - rows % 4, n - n % 16);
+        if (2..=RESIDENT_MAX_CHUNKS).contains(&chunks) && rd > 0 && cd > 0 {
+            // SAFETY: AVX-512 was detected at run time; indices are within a, b, c_band.
+            unsafe { x86::resident_band(a, k, i0, rd, b, n, cd, c_band) };
+            if cd < n {
+                matmul_tiled(a, b, c_band, i0, rd, n, k, isa, cd);
+            }
+            if rd < rows {
+                matmul_tiled(a, b, &mut c_band[rd * n..], i0 + rd, rows - rd, n, k, isa, 0);
+            }
+            return;
+        }
+    }
+    matmul_tiled(a, b, c_band, i0, rows, n, k, isa, 0);
+}
+
+/// Tiled path for columns `j_lo .. n` of the band: 64×64 tiles, one tree stack
+/// per tile, chunk sums by `isa`.
+#[allow(clippy::too_many_arguments)]
+fn matmul_tiled(
+    a: &[f64], b: &[f64], c_band: &mut [f64],
+    i0: usize, rows: usize, n: usize, k: usize, isa: Isa, j_lo: usize,
 ) {
     let chunks = k.div_ceil(K_CHUNK);
     // One chunk: its sum is the entry, so write straight into C (already 0.0).
@@ -224,7 +260,7 @@ fn matmul_band(
     while ii < rows {
         let ie = (ii + TILE).min(rows);
         let tile_rows = ie - ii;
-        let mut jj = 0;
+        let mut jj = j_lo;
         while jj < n {
             let je = (jj + TILE).min(n);
             let w = je - jj;
@@ -321,7 +357,7 @@ mod x86 {
     //! the whole chunk, so each product costs one broadcast-multiply and one add,
     //! with no load or store of C. Accumulators start at `setzero` (not at the
     //! first product), so `0.0 + (-0.0) = +0.0` exactly as in the scalar loop.
-    use super::{chunk_scalar, Dst};
+    use super::{chunk_scalar, Dst, K_CHUNK, MAX_LEVELS, TILE};
     use std::arch::x86_64::*;
 
     /// AVX2: 4 rows × 8 columns (8 ymm accumulators). Leftover rows and columns
@@ -363,50 +399,149 @@ mod x86 {
         edges(a, k, i0, rows, p0, p1, b, boff, bs, dst, w, rd, cd);
     }
 
-    /// AVX-512: 4 rows × 16 columns (8 zmm accumulators). Leftover columns and
-    /// rows go to the AVX2 kernel (which hands its own leftovers to scalar).
+    /// AVX-512: blocks of 4 rows × 16 columns (8 zmm accumulators), then one block
+    /// of the 1..3 leftover rows. A ragged right edge (1..15 columns) runs the same
+    /// loop under a lane mask: masked-off lanes are never loaded or stored, and each
+    /// active lane does exactly the scalar loop's `0.0 + a·b + …` in p order.
     #[target_feature(enable = "avx512f,avx2")]
     #[allow(clippy::too_many_arguments)]
     pub(super) unsafe fn chunk_4x16(
         a: &[f64], k: usize, i0: usize, rows: usize, p0: usize, p1: usize,
         b: &[f64], boff: usize, bs: usize, dst: Dst<'_>, w: usize,
     ) {
-        let rd = rows - rows % 4;
-        let cd = w - w % 16;
         debug_assert!(dst.buf.len() >= dst.off + (rows.max(1) - 1) * dst.stride + w);
         let (ap, bp, dp) = (a.as_ptr(), b.as_ptr(), dst.buf.as_mut_ptr());
         let mut r = 0;
-        while r < rd {
-            let mut j = 0;
-            while j < cd {
-                let mut acc = [[_mm512_setzero_pd(); 2]; 4];
-                for p in p0..p1 {
-                    let bq = bp.add(boff + (p - p0) * bs + j);
-                    let b0 = _mm512_loadu_pd(bq);
-                    let b1 = _mm512_loadu_pd(bq.add(8));
-                    for (rr, acc_r) in acc.iter_mut().enumerate() {
-                        let x = _mm512_set1_pd(*ap.add((i0 + r + rr) * k + p));
-                        acc_r[0] = _mm512_add_pd(acc_r[0], _mm512_mul_pd(x, b0));
-                        acc_r[1] = _mm512_add_pd(acc_r[1], _mm512_mul_pd(x, b1));
-                    }
-                }
-                for (rr, acc_r) in acc.iter().enumerate() {
-                    let d = dp.add(dst.off + (r + rr) * dst.stride + j);
-                    _mm512_storeu_pd(d, acc_r[0]);
-                    _mm512_storeu_pd(d.add(8), acc_r[1]);
-                }
-                j += 16;
-            }
+        while r + 4 <= rows {
+            rows_x16::<4>(ap.add((i0 + r) * k), k, p0, p1, bp, boff, bs, dp, dst.off + r * dst.stride, dst.stride, w);
             r += 4;
         }
-        // Right strip of the blocked rows, then the leftover rows, through AVX2.
-        if cd < w && rd > 0 {
-            let strip = Dst { buf: &mut *dst.buf, off: dst.off + cd, stride: dst.stride };
-            chunk_4x8(a, k, i0, rd, p0, p1, b, boff + cd, bs, strip, w - cd);
+        let (ar, dr) = (ap.add((i0 + r) * k), dst.off + r * dst.stride);
+        match rows - r {
+            1 => rows_x16::<1>(ar, k, p0, p1, bp, boff, bs, dp, dr, dst.stride, w),
+            2 => rows_x16::<2>(ar, k, p0, p1, bp, boff, bs, dp, dr, dst.stride, w),
+            3 => rows_x16::<3>(ar, k, p0, p1, bp, boff, bs, dp, dr, dst.stride, w),
+            _ => {}
         }
-        if rd < rows {
-            let rest = Dst { buf: dst.buf, off: dst.off + rd * dst.stride, stride: dst.stride };
-            chunk_4x8(a, k, i0 + rd, rows - rd, p0, p1, b, boff, bs, rest, w);
+    }
+
+    /// `MR` rows (A row r at `ap + r*k`) over all `w` columns, 16 at a time; the
+    /// last 1..15 columns under a mask.
+    #[target_feature(enable = "avx512f,avx2")]
+    #[allow(clippy::too_many_arguments)]
+    unsafe fn rows_x16<const MR: usize>(
+        ap: *const f64, k: usize, p0: usize, p1: usize,
+        bp: *const f64, boff: usize, bs: usize, dp: *mut f64, doff: usize, ds: usize, w: usize,
+    ) {
+        let mut j = 0;
+        while j < w {
+            let rem = (w - j).min(16);
+            let full = rem == 16;
+            let m0: __mmask8 = if rem >= 8 { 0xFF } else { ((1u16 << rem) - 1) as u8 };
+            let m1: __mmask8 = if rem >= 16 { 0xFF } else if rem > 8 { ((1u16 << (rem - 8)) - 1) as u8 } else { 0 };
+            let mut acc = [[_mm512_setzero_pd(); 2]; MR];
+            for p in p0..p1 {
+                let bq = bp.add(boff + (p - p0) * bs + j);
+                let (b0, b1) = if full {
+                    (_mm512_loadu_pd(bq), _mm512_loadu_pd(bq.add(8)))
+                } else {
+                    (_mm512_maskz_loadu_pd(m0, bq), _mm512_maskz_loadu_pd(m1, bq.add(8)))
+                };
+                for (rr, acc_r) in acc.iter_mut().enumerate() {
+                    let x = _mm512_set1_pd(*ap.add(rr * k + p));
+                    acc_r[0] = _mm512_add_pd(acc_r[0], _mm512_mul_pd(x, b0));
+                    acc_r[1] = _mm512_add_pd(acc_r[1], _mm512_mul_pd(x, b1));
+                }
+            }
+            for (rr, acc_r) in acc.iter().enumerate() {
+                let d = dp.add(doff + rr * ds + j);
+                if full {
+                    _mm512_storeu_pd(d, acc_r[0]);
+                    _mm512_storeu_pd(d.add(8), acc_r[1]);
+                } else {
+                    _mm512_mask_storeu_pd(d, m0, acc_r[0]);
+                    _mm512_mask_storeu_pd(d.add(8), m1, acc_r[1]);
+                }
+            }
+            j += 16;
+        }
+    }
+
+    /// Block-resident path over rows `i0 .. i0 + rd` (rd a multiple of 4) and columns
+    /// `0 .. cd` (cd a multiple of 16): 64-row tiles, then 16-column panels, then
+    /// 4-row blocks. Each block walks every chunk in order, holding its sums in
+    /// registers and its tree levels in a 2 KB stack, with exactly the merges and
+    /// final fold of the tiled path; results go straight to `c` (stride n).
+    #[target_feature(enable = "avx512f,avx2")]
+    #[allow(clippy::too_many_arguments)]
+    pub(super) unsafe fn resident_band(
+        a: &[f64], k: usize, i0: usize, rd: usize, b: &[f64], n: usize, cd: usize, c: &mut [f64],
+    ) {
+        debug_assert!(rd % 4 == 0 && cd % 16 == 0 && cd <= n);
+        debug_assert!(a.len() >= (i0 + rd) * k && b.len() >= k * n && c.len() >= rd * n);
+        let chunks = k.div_ceil(K_CHUNK);
+        let levels = (usize::BITS - chunks.leading_zeros()) as usize + 1;
+        let mut stack = [_mm512_setzero_pd(); 8 * (super::RESIDENT_MAX_CHUNKS.ilog2() as usize + 2)];
+        debug_assert!(levels * 8 <= stack.len());
+        let (ap, bp, cp, sp) = (a.as_ptr(), b.as_ptr(), c.as_mut_ptr(), stack.as_mut_ptr());
+        let mut ii = 0;
+        while ii < rd {
+            let ie = (ii + TILE).min(rd);
+            let mut j0 = 0;
+            while j0 < cd {
+                let mut r = ii;
+                while r < ie {
+                    let arow = ap.add((i0 + r) * k);
+                    let mut sizes = [0usize; MAX_LEVELS];
+                    let mut len = 0usize;
+                    for ch in 0..chunks {
+                        let p0 = ch * K_CHUNK;
+                        let p1 = (p0 + K_CHUNK).min(k);
+                        let mut acc = [[_mm512_setzero_pd(); 2]; 4];
+                        for p in p0..p1 {
+                            let bq = bp.add(p * n + j0);
+                            let b0 = _mm512_loadu_pd(bq);
+                            let b1 = _mm512_loadu_pd(bq.add(8));
+                            for (rr, acc_r) in acc.iter_mut().enumerate() {
+                                let x = _mm512_set1_pd(*arow.add(rr * k + p));
+                                acc_r[0] = _mm512_add_pd(acc_r[0], _mm512_mul_pd(x, b0));
+                                acc_r[1] = _mm512_add_pd(acc_r[1], _mm512_mul_pd(x, b1));
+                            }
+                        }
+                        let lv = sp.add(len * 8);
+                        for (rr, acc_r) in acc.iter().enumerate() {
+                            *lv.add(rr * 2) = acc_r[0];
+                            *lv.add(rr * 2 + 1) = acc_r[1];
+                        }
+                        sizes[len] = 1;
+                        len += 1;
+                        // Merge the top two while they hold equal-sized blocks.
+                        while len >= 2 && sizes[len - 1] == sizes[len - 2] {
+                            let (lo, hi) = (sp.add((len - 2) * 8), sp.add((len - 1) * 8));
+                            for q in 0..8 {
+                                *lo.add(q) = _mm512_add_pd(*lo.add(q), *hi.add(q));
+                            }
+                            sizes[len - 2] *= 2;
+                            len -= 1;
+                        }
+                    }
+                    // Fold from the top: level[idx] = level[idx] + (everything above it).
+                    for idx in (0..len - 1).rev() {
+                        let (lo, hi) = (sp.add(idx * 8), sp.add((idx + 1) * 8));
+                        for q in 0..8 {
+                            *lo.add(q) = _mm512_add_pd(*lo.add(q), *hi.add(q));
+                        }
+                    }
+                    for rr in 0..4 {
+                        let d = cp.add((r + rr) * n + j0);
+                        _mm512_storeu_pd(d, *sp.add(rr * 2));
+                        _mm512_storeu_pd(d.add(8), *sp.add(rr * 2 + 1));
+                    }
+                    r += 4;
+                }
+                j0 += 16;
+            }
+            ii = ie;
         }
     }
 
@@ -606,6 +741,24 @@ mod tests {
         let mut ser = vec![0.0; m * n];
         matmul_band(&a, &b, &mut ser, 0, m, n, k, Isa::detect());
         assert_eq!(fnv(&par), fnv(&ser));
+    }
+
+    /// k = 256 (4 chunks) takes the block-resident AVX-512 path where available,
+    /// inside threaded bands (i0 != 0), with a ragged right strip (n = 260) and a
+    /// 2-row last band. Every entry must equal the scalar tree dot product.
+    #[test]
+    fn resident_path_in_bands_equals_entry() {
+        let (m, n, k) = (322, 260, 256); // 21.4 M multiply-adds >= 2^24
+        assert!(m * n * k >= 1 << 24);
+        let a = det_data(m * k, 7);
+        let b = det_data(k * n, 8);
+        let c = matmul_fixed_tree(&a, &b, m, n, k);
+        for i in 0..m {
+            for j in 0..n {
+                let e = tree_dot_strided(&a, i * k, 1, &b, j, n, k);
+                assert_eq!(c[i * n + j].to_bits(), e.to_bits(), "({i},{j})");
+            }
+        }
     }
 
     /// Same constant with and without the `parallel` feature (audit M3:

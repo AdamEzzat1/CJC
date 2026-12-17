@@ -2,9 +2,15 @@
 # Prints "<seconds_per_call> <fnv1a_hash> na", the same line format as the Rust harness.
 # Same SplitMix64 inputs as bench/baseline/src/main.rs. Timing: median of 9 batches of ~50 ms,
 # after one warm-up call (so JIT compilation is excluded, as Rust's compile time is).
-# BLAS is pinned to 1 thread so the comparison is single-core like CJC's paths at these sizes.
+# BLAS threads: CJC_BLAS_THREADS (default 1, single-core like CJC's serial paths). The count is
+# read back from BLAS and reported on stderr; a mismatch is an error, so a "4-thread" Julia run
+# can never silently be single-threaded (it was, before 2026-12-15: this line forced 1).
 using LinearAlgebra
-BLAS.set_num_threads(1)
+const BLAS_THREADS = parse(Int, get(ENV, "CJC_BLAS_THREADS", "1"))
+BLAS.set_num_threads(BLAS_THREADS)
+BLAS.get_num_threads() == BLAS_THREADS ||
+    error("asked for $BLAS_THREADS BLAS threads, BLAS reports $(BLAS.get_num_threads())")
+println(stderr, "blas_threads=", BLAS.get_num_threads())
 
 function splitmix(seed::Integer, n, lo, hi)
     s = UInt64(seed)   # 0x5EED0001 is a UInt32 literal in Julia

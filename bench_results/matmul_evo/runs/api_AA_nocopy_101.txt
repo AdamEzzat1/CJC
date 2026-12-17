@@ -1,0 +1,2 @@
+{"case": "matmul_cjc", "n": 64, "old_med": 8.575765e-05, "new_med": 8.425636e-05, "ratio_med": 0.978775726790949, "ratio_min": 0.3804800580838366, "ratio_max": 2.136612943658218, "ci95": [0.9305205042576051, 1.02712718604535], "bits_equal": true, "old_allocs": 10, "new_allocs": 10}
+{"case": "matmul_cjc", "n": 256, "old_med": 0.001781432, "new_med": 0.001651424, "ratio_med": 0.9579237441338939, "ratio_min": 0.39269823764155004, "ratio_max": 2.5156540956537303, "ci95": [0.915234976656232, 1.0058274853376525], "bits_equal": true, "old_allocs": 111, "new_allocs": 111}

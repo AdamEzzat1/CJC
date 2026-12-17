@@ -6,7 +6,7 @@
   milestone M3 (A-05 part)
 - **Decision record:** ADR-0059 (`CJC-Lang_Obsidian_Vault/13_ADRs/ADR-0059 Fixed-Tree Matmul Reduction.md`)
 - **Commit(s):** `e047d64` (branch `claude/dapp-phase1-determinism`)
-- **Status:** committed `e047d64`, kernel speed-up (same bits) in the commit after it; learning gate **not run**
+- **Status:** committed `e047d64`, kernel speed-up (same bits) in the commit after it, masked-edge kernel and block-resident path (same bits) uncommitted; learning gate **not run**
 
 ## Problem and how it surfaced
 
@@ -107,6 +107,48 @@ builds; workspace 12,556 passed, 0 failed, 125 ignored.
 Measurement trap found: `bench/baseline/julia/kernels.jl` pins BLAS to 1 thread, so the
 first "Julia 4/8 threads" comparison was single-threaded Julia. The multi-thread numbers
 above come from a scratch copy that reads the thread count from the environment.
+
+## Follow-up: evolution round, masked edges (2026-12-15)
+
+Adam asked to keep what is faster and improve what is still slower before the gate, as a
+ratchet: the committed kernel is the champion and a candidate must reproduce its bits and
+beat it credibly with no regression. The scratch harness became `bench/matmul_evo` (gate
+first, paired rounds, order-statistic CI, an A/A control that voids a case when the
+champion disagrees with itself); every candidate and why it lost is in
+`bench_results/matmul_evo/REGISTRY.md`.
+
+Promoted: the AVX-512 kernel now handles a tile's ragged edges itself, masked lanes for the
+last 1..15 columns and a 1..3-row block for the last rows, instead of handing them to AVX2
+and then to the scalar loop. Kernel level, 1000×20×150 runs in 0.63× and 0.59× of the
+time (two runs); every square size is unchanged, as it should be (no ragged edge there).
+
+Two traps, both caught by the harness rather than by reasoning:
+- The first CI used the wrong order statistics (82% coverage), which made one-run "wins"
+  look significant. Fixed and re-judged at 15 rounds; two of the four gen-1 "wins" vanished.
+- A throttling laptop made the champion "1.28× worse" than itself. The A/A control now
+  voids such a case instead of letting it promote or reject anything.
+
+What is left: square single-thread sizes run at 27–30 GFLOP/s against a measured 27–30
+ceiling for no-FMA code on this CPU, so the single-thread gap to OpenBLAS (1.2–1.6×) is FMA,
+which D2 forbids. The open lead is 8 threads at n = 256 (a hybrid kernel, 0.82–0.88 in three
+runs, not promoted because one n = 512 run flagged it as slower).
+
+Update 2026-12-16: that n = 512 flag was on code identical to the champion (8 chunks is
+outside the hybrid's gate), so it was a false positive. Rebased on the masked-edge kernel, the
+hybrid held at 8 threads, n = 256 (0.88, fifth run) and on three held-out 8-thread shapes
+(0.89–0.94), with no regression anywhere, and is promoted: block-resident AVX-512 path for
+65 ≤ k ≤ 256. Through `Tensor::matmul` (101 rounds with an A/A control) it is 0.87× at
+n = 128 single thread, but **not** significant at 8 threads n = 256 (0.95, CI 0.88–1.03).
+Reason found: `Tensor::matmul` copies both inputs before the kernel, and those copies cost
+about as much as the kernel at n = 64–256 (probe: 1.5–1.7×). That is the biggest cost left
+at those sizes and is outside this kernel.
+
+Update 2026-12-16, later: removed. `Tensor::matmul` reads contiguous inputs from their buffer
+and copies only views (`e090d00`); 0.59× at n = 64, 0.67–0.76× at 128–512, same bits. Against
+Julia through the API, CJC is now faster at n = 32 (0.27–0.33) and n = 64 (0.80–0.88), even
+within noise at 128 on 8 threads and at 512 on 4 and 8, and still slower at 256 (1.11–1.34)
+and at 512 single thread (1.49). The small-size "threaded overhead" in the first Julia table
+came from a harness that threaded every size, not from the library.
 
 ## Learning gate
 

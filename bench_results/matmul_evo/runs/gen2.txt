@@ -1,0 +1,27 @@
+gate: 3 variants bit-identical to the library kernel (serial and banded)
+rounds=15; median CI = order statistics 4..12 (1-based)
+case       variant             median  GFLOP/s   ratio          95% CI  verdict
+s32        c0                  2.35us    27.87   1.000   1.000-1.000    champion
+s32        g4-res-nopk         2.60us    25.21   1.151   1.033-1.206    worse
+s32        g5-fused            7.27us     9.01   3.227   2.910-3.508    worse
+s64        c0                 16.09us    32.58   1.000   1.000-1.000    champion
+s64        g4-res-nopk        16.72us    31.36   1.034   1.015-1.059    worse
+s64        g5-fused           21.65us    24.22   1.334   1.302-1.387    worse
+s128       c0                184.46us    22.74   1.000   1.000-1.000    champion
+s128       g4-res-nopk       202.66us    20.70   0.929   0.905-0.999    BETTER
+s128       g5-fused          173.01us    24.24   0.975   0.889-1.106    noise
+s256       c0                 1.673ms    20.05   1.000   1.000-1.000    champion
+s256       g4-res-nopk        1.510ms    22.22   0.901   0.712-0.973    BETTER
+s256       g5-fused           1.685ms    19.91   0.989   0.846-1.086    noise
+s512       c0                14.603ms    18.38   1.000   1.000-1.000    champion
+s512       g4-res-nopk       20.328ms    13.20   1.393   1.248-1.715    worse
+s512       g5-fused          13.874ms    19.35   0.965   0.827-1.058    noise
+t8:256     c0                668.41us    50.20   1.000   1.000-1.000    champion
+t8:256     g4-res-nopk       636.58us    52.71   0.917   0.856-0.957    BETTER
+t8:256     g5-fused          705.37us    47.57   0.988   0.958-1.057    noise
+t8:512     c0                 4.009ms    66.96   1.000   1.000-1.000    champion
+t8:512     g4-res-nopk        4.787ms    56.07   1.144   1.058-1.314    worse
+t8:512     g5-fused           4.206ms    63.82   1.027   0.972-1.106    noise
+t4:512     c0                 6.028ms    44.53   1.000   1.000-1.000    champion
+t4:512     g4-res-nopk        6.053ms    44.35   1.021   0.975-1.263    noise
+t4:512     g5-fused           5.852ms    45.87   0.978   0.852-1.040    noise

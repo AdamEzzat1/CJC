@@ -1,0 +1,21 @@
+[package]
+name = "cjc-matmul-evo"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Evolutionary A/B harness for the fixed-tree matmul kernel (ADR-0059): bit gate, paired rounds, median CI"
+
+# Standalone on purpose, like bench/baseline: not a workspace member, never a dependency.
+[workspace]
+
+[[bin]]
+name = "mmevo"
+path = "src/main.rs"
+
+[dependencies]
+# Serial build: the champion c0 is the library's own matmul_fixed_tree.
+cjc-runtime = { path = "../../crates/cjc-runtime", default-features = false }
+rayon = "=1.11.0"
+
+[profile.release]
+debug = false

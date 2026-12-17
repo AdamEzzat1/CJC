@@ -236,3 +236,105 @@ twice our flop rate per port), which the determinism contract forbids.
   per-ISA test, `kernel_equals_scalar_entry` and the golden hash.
 - Workspace: 331 suites, 12,556 passed, 0 failed, 125 ignored (pre-existing).
 
+## Evolution round (2026-12-15): masked AVX-512 edges, same bits
+
+Adam asked to keep improving before the learning gate, under a ratchet: the committed kernel
+is the champion, a candidate is promoted only if it reproduces its bits and is credibly
+faster with no regression anywhere. Harness `bench/matmul_evo` (`mmevo`); registry, rules,
+every candidate and its rejection reason: `bench_results/matmul_evo/REGISTRY.md`, raw runs
+in `bench_results/matmul_evo/runs/`.
+
+### Method
+
+- **Gate before timing:** each candidate must equal `matmul_fixed_tree` bit for bit on 10
+  ragged shapes plus every timed shape, serially and in 3-thread bands; else it is not timed.
+- **Paired rounds**, rotating order, ratio candidate ÷ champion per round, median with a
+  distribution-free 95% CI from binomial order statistics (2..8 of 9, 4..12 of 15, 6..16
+  of 21). Better = whole CI < 1; worse = whole CI > 1.
+- **A/A control:** the champion runs twice in every case. If champion ÷ champion is not
+  noise, the case is void. Added after an identical code path came out "1.28× worse"
+  while the laptop throttled (peak probe 29.7 → 23 GFLOP/s).
+- **Validation shapes kept apart from screening:** 9 rectangular shapes (e.g. 1000×20×150,
+  77×513×190, 333×129×250, 256×256×1000).
+- A bug in the first CI (order statistics 3..7 of 9, about 82% coverage instead of 95%) was
+  found and fixed; generation-1 verdicts were re-judged at 15 rounds.
+
+### What changed
+
+`x86::chunk_4x16` now covers every column and every row of a tile itself: 4-row blocks,
+then one block of the 1..3 leftover rows (`rows_x16::<MR>`, MR = 1..3), and a ragged right
+edge of 1..15 columns under AVX-512 lane masks (`_mm512_maskz_loadu_pd` /
+`_mm512_mask_storeu_pd`). Masked-off lanes are never loaded or stored; each active lane
+does exactly the scalar `0.0 + a·b + …` in p order, so bits are unchanged. Before, those
+edges went to the AVX2 kernel and its own leftovers (< 8 columns) to the scalar loop.
+AVX2 and scalar kernels are unchanged.
+
+### Candidates (kernel level, single thread unless stated)
+
+| Candidate | Idea | Result | Verdict |
+| --- | --- | --- | --- |
+| unroll p ×2 | fewer loop branches | noise everywhere | rejected |
+| 8×8 (1 zmm per row) | more rows per B load | noise; worse at 8 threads n = 256 | rejected |
+| resident 4×16 (+/− packed B) | one block over all chunks with its own stack | 0.87–0.89 at n = 128, worse at 32, 64 and (unpacked) 512 | archived |
+| fused tree epilogue | merges done in registers | 3.2× worse at n = 32 (zeroed a 64 KB stack per call), noise elsewhere | rejected as built |
+| 16- / 64-row bands | thread granularity | noise or worse | rejected; 32 stays |
+| shape-gated hybrid (resident when k is 2–4 chunks) | best of both | 8 threads n = 256: 0.82–0.88 in 3 runs; one t8 n = 512 "worse" at 15 rounds, noise at 21 | open here; **promoted 2026-12-16**, below |
+| **masked edges** | no scalar tail | 1000×20×150: **0.63 and 0.59**; 333×129×250: 0.82 (1 of 2 runs); all else noise | **promoted** |
+
+Ceiling probe (`mmevo peak`, the 4×16 inner loop on L1-resident data): 26.8–29.7 GFLOP/s.
+The champion reaches 27–30 GFLOP/s at n = 128–512 when the machine is cool, so square
+single-thread sizes are at the no-FMA ceiling of this CPU; the gap to OpenBLAS there is FMA
+(2× the flops per port), which D2 forbids. Gains are left only in shapes, threads and
+overheads.
+
+### Block-resident path for 2–4 chunks (2026-12-16), same bits
+
+**What changed.** `matmul_band` now dispatches: with AVX-512 and 2 ≤ chunks ≤ 4
+(`RESIDENT_MAX_CHUNKS`, i.e. 65 ≤ k ≤ 256), the 4-row × 16-column interior of the band runs
+`x86::resident_band`: each 4×16 block walks all of its chunks in order with its sums in
+registers and its tree levels in an on-stack array of at most 32 zmm (2 KB), doing exactly
+the tiled path's merges and final fold. The ragged right strip and the bottom rows go
+through the tiled path, which gained a start column (`matmul_tiled(.., j_lo)`). Everything
+else is unchanged.
+
+**Why the bound is 4 chunks.** The tiled path's tree stack for a 32-row band is levels × 32 ×
+64 × 8 B = 64 KB at k = 256, more than the 48 KB L1d, and two hyperthreads share each L1.
+The resident path instead re-reads a k × 16 B panel: 32 KB at k = 256 (fits L1), 64 KB at
+k = 512 (does not). Measured consistently with this: the gain appears at 8 threads only (4
+and 2 threads, single thread: noise), and widening the gate to 8 chunks leans worse at
+n = 512 (1.023, CI 0.998–1.069; an earlier variant 1.14). The bound is a measured fit for
+this CPU (i7-11390H), not derived for others.
+
+**Measured (kernel harness, A/A controlled).** 8 threads n = 256: 0.882 (CI 0.83–0.96) at
+21 rounds, five independent runs at 0.82–0.91. Held-out shapes at 8 threads: 512×512×200
+0.935, 1024×256×128 0.895, 2048×64×256 0.889 (all CI < 1); 9 other shapes noise; no
+regression on any protected or validation case.
+
+**Measured (`Tensor::matmul`, 101 rounds vs `5d90c7c`, A/A 1.04 and 0.99).** n = 128 (single
+thread) **0.867** (CI 0.831–0.890), allocations 11 → 10; n = 256 (8 threads) 0.954 (CI
+0.878–1.026), **not significant**. The API copies both inputs before the kernel; a probe of
+just those copies (plus the bench's result copy) costs 1.69× at n = 64 and 1.52× at n = 256
+over the library call alone, which dilutes kernel gains at those sizes. About 1.1 ms of the
+2.35 ms API time at 8 threads, n = 256 is not yet accounted for. Neither is changed here.
+
+**Verification.** New test `resident_path_in_bands_equals_entry` (322×260×256, above the
+thread threshold: resident path inside bands with i0 ≠ 0, ragged strip, 2-row last band;
+every entry against `tree_dot_strided`). Mutations, each caught: no tree merges in the
+resident path (2 tests fail), FMA in the resident path (2), ignoring the band offset i0 (only
+the new test). The golden hash does **not** cover this path (its k = 260 is 5 chunks).
+`fixed_tree` tests 12/12 in both builds.
+
+### Input copies removed (2026-12-16, `e090d00`), same bits
+
+`Tensor::matmul` (`crates/cjc-runtime/src/tensor.rs`) borrows a contiguous input's buffer
+(`Tensor::with_row_major`) and copies only views, which the kernel sees as the same values.
+New ÷ old, 101 rounds, A/A 0.96–0.98, bits equal: n = 32 0.865, 64 0.592, 128 0.704,
+256 0.669, 512 0.756 (all CI < 1); allocations −2 per call. Tests:
+`crates/cjc-runtime/tests/matmul_borrowed_inputs.rs` (transposed and sliced views, offset,
+buffer longer than the tensor, same tensor on both sides, threaded size).
+
+CJC ÷ Julia through the API afterwards (15 rounds; `bench_results/matmul_evo/REGISTRY.md`),
+1 / 4 / 8 threads: n = 32 0.30 / 0.27 / 0.33; 64 0.84 / 0.80 / 0.88; 128 1.13 / 1.07 / 0.91;
+256 1.34 / 1.17 / 1.11; 512 1.49 / 1.09 / 1.03. The single-thread gap at n ≥ 256 is
+attributed to FMA (hypothesis: the kernel runs at the measured no-FMA ceiling; OpenBLAS's
+FMA rate was not measured).
