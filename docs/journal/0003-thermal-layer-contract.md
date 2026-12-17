@@ -93,3 +93,6 @@ The mutation test showed it: the same million numbers summed to bits ending `…
 **Q3.** Why let CANA's thermal planner steer `loop_unroll` but not `vectorize`?
 **A.** Unrolling replays the same operations in the same order (float-exact); vectorizing
 can reorder additions. Thermal state may choose among passes that cannot change a result.
+*Update 2026-12-16 (journal 0004):* unrolling turned out to be float-exact but not
+scope-exact: its copies leaked top-level `let`s, so toggling it could change a result (H-15,
+M3). Fixed in step 4.

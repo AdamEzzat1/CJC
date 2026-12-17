@@ -171,6 +171,60 @@ Reductions read the underlying buffer instead of the view: 39 view-consistency p
 reductions-on-views failures in `scholium tensor-sweep` on `ebe9cf7`. Scholium patch 0003
 applies cleanly to master and is not merged.
 
+- **Update 2026-12-16 (Phase 1 step 4, journal 0004): fixed.** Scholium patch 0003 applied as a
+  CJC change (Scholium untouched): `sum`, `sum_axis`, the `reduce_axis` family, `max/min_axis`,
+  `var_axis`, `sort_axis` and `argsort_axis` index the logical copy with logical strides.
+  Reproduced first on `eaf6af9`: transposed `[[1,2],[3,4]]`, `sum_axis(0)` gave `[4,6]` (should
+  be `[3,7]`); a row slice panicked. Step 4 also found the same class one level down (H-17).
+
+## H-15. `--mir-opt` changed what programs compute (D1 across optimization levels) — Fixed
+
+Found by the Phase 1 step 4 audit (`docs/program/PHASE1-STEP4-DESIGN.md` §3), reproduced on
+`eaf6af9`, fixed in journal 0004. Every float rewrite was already exact; these were semantic:
+
+- **M1 CSE** merged two equal `let`s across a reassignment of an operand:
+  `let mut x = 1.0; let a = x*3.0; x = 2.0; let b = x*3.0;` made `b` 3 (top-level code).
+- **M2 LICM** did not count `p.x = ..` (or `a[i] = ..`, or writes inside expression-position
+  `if`/blocks/tail expressions) as writing `p`, so it hoisted `let v = p.x` out of the loop: a
+  loop summing `p.x` while incrementing it printed 3 instead of 6.
+- **M3 loop_unroll** spliced the body copies flat, so a `let` in the body leaked into the next
+  copy and past the loop in `__main`. `loop_unroll` is a "Universal" pass, so CANA's thermal
+  planner may toggle it (ADR-0060): until this fix, thermal pressure could change the output of
+  a top-level program. Also: a `break` inside an expression-position `if` was not detected.
+
+Fix: one complete variable-effects walker (`VarEffects`, `crates/cjc-mir/src/optimize.rs`)
+shared by CSE, LICM and unrolling; CSE scans in order and forgets an expression when anything
+it reads is written or rebound; LICM refuses lets that could shadow or be shadowed; an unrolled
+copy of a body that binds a name is a block (let-free bodies stay flat, so CANA's node counts and
+committed plans do not move). Tests: `tests/mir_opt_miscompile.rs` (14; 11 fail on the old optimizer),
+run through eval, plain MIR, `--mir-opt`, default passes and six explicit pass orders.
+
+**Still open:** M4 SCCP `Lattice::meet` compares floats with `==`, so `0.0` and `-0.0` merge
+(`ssa_optimize.rs:243`; not on the `--mir-opt` path). M5 DCE can delete an Int `a/0`; LICM can
+raise one for a loop that runs zero times. Neither reproduced yet.
+
+## H-16. Batch-variant autodiff rules (D2, and wrong values) — Fixed
+
+`GradGraph::softmax`, `layer_norm` and `cross_entropy` normalised over the **whole flattened
+tensor**, so on `[B, C]` input row 0 depended on every other row (their docs said "along the
+last axis"). Reproduced: `[[0,1],[5,6]]` row 0 gave `[0.0018, 0.0049]`, alone `[0.269, 0.731]`.
+Fixed in journal 0004 by one row-wise kernel module (`rowwise`, `crates/cjc-ad/src/lib.rs`)
+shared by forward, `reforward` and both backward passes (also closes the H-11 duplication for
+these three). 1-D inputs keep their exact bits. AD `gather` on any axis other than 0 of a 2-D
+input read indices as flat positions; now one select-along-axis rule for every rank.
+
+**Still open:** `GradGraph::batch_norm` normalises the whole tensor, not per feature as its doc
+says (batch-dependent by definition either way). `cumsum` has no axis form.
+
+## H-17. Contiguous views on longer buffers (D1-correctness) — Fixed
+
+A slice that keeps offset 0 and standard strides (row 0 of a batch) counts as contiguous but
+sits on the whole batch's buffer. Fast paths that borrowed the raw buffer without trimming to
+`len()` then worked on every row: `Tensor::softmax` of row 0 of a 2-row batch failed with
+`ShapeMismatch`, element-wise binops built results with oversized buffers, and the `fused_*`
+kernels computed over the whole buffer. Found by the step 4 "row as a view" batch test; fixed
+by trimming at the seven sites in `crates/cjc-runtime/src/tensor.rs`.
+
 ## H-13. User-visible nondeterminism by design — Documented
 
 `clock` (`cjc-eval/src/lib.rs:2442`, `cjc-mir-exec/src/lib.rs:2650`), `datetime_now`

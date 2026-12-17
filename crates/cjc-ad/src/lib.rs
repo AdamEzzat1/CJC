@@ -714,8 +714,8 @@ impl GradGraph {
         idx
     }
 
-    /// Softmax along the last axis (treats tensor as a flat vector for 1-D).
-    /// Uses numerically stable log-sum-exp: softmax(x_i) = exp(x_i - max(x)) / sum(exp(x_j - max(x)))
+    /// Softmax along the last axis: each row is normalised on its own; a
+    /// 1-D input is one row. Uses numerically stable log-sum-exp: softmax(x_i) = exp(x_i - max(x)) / sum(exp(x_j - max(x)))
     pub fn softmax(&mut self, a: usize) -> usize {
         let result = Self::softmax_forward(&self.tensors[a]);
         let idx = self.ops.len();
@@ -738,46 +738,26 @@ impl GradGraph {
     }
 
     /// Forward kernel of [`GradGraph::softmax`], shared with `reforward`.
+    /// Softmax along the last axis: every row is normalised on its own
+    /// (see [`rowwise`]).
     fn softmax_forward(a_t: &Tensor) -> Tensor {
-        use cjc_repro::KahanAccumulatorF64;
-        let data = a_t.to_vec();
-        let max_val = data.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-        let exp_shifted: Vec<f64> = data.iter().map(|&x| (x - max_val).det_exp()).collect();
-        let mut sum_acc = KahanAccumulatorF64::new();
-        for &v in &exp_shifted {
-            sum_acc.add(v);
-        }
-        let sum_exp = sum_acc.finalize();
-        let softmax_data: Vec<f64> = exp_shifted.iter().map(|&e| e / sum_exp).collect();
-        Tensor::from_vec_unchecked(softmax_data, a_t.shape())
+        let (_, inner) = rowwise::last_axis(a_t.shape());
+        Tensor::from_vec_unchecked(rowwise::softmax(&a_t.to_vec(), inner), a_t.shape())
     }
 
     /// Forward kernel of [`GradGraph::cross_entropy`], shared with `reforward`.
+    /// `-Σ targets · log_softmax(logits)`, with log-softmax taken along the
+    /// last axis and the sum over every row: one scalar.
     fn cross_entropy_forward(logits_t: &Tensor, targets_t: &Tensor) -> Tensor {
-        use cjc_repro::KahanAccumulatorF64;
-        let logits_data = logits_t.to_vec();
-        let targets_data = targets_t.to_vec();
-        // Numerically stable: log_softmax = x_i - max(x) - log(sum(exp(x_j - max(x))))
-        let max_val = logits_data.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-        let shifted: Vec<f64> = logits_data.iter().map(|&x| x - max_val).collect();
-        let exp_shifted: Vec<f64> = shifted.iter().map(|&x| x.det_exp()).collect();
-        let mut sum_acc = KahanAccumulatorF64::new();
-        for &v in &exp_shifted {
-            sum_acc.add(v);
-        }
-        let log_sum_exp = sum_acc.finalize().det_ln();
-        let log_softmax: Vec<f64> = shifted.iter().map(|&x| x - log_sum_exp).collect();
-        // CE = -sum(targets * log_softmax)
-        let mut ce_acc = KahanAccumulatorF64::new();
-        for (t, ls) in targets_data.iter().zip(log_softmax.iter()) {
-            ce_acc.add(-t * ls);
-        }
-        let ce = ce_acc.finalize();
+        let (_, inner) = rowwise::last_axis(logits_t.shape());
+        let ce = rowwise::cross_entropy(&logits_t.to_vec(), &targets_t.to_vec(), inner);
         Tensor::from_vec_unchecked(vec![ce], &[1])
     }
 
-    /// Layer normalization: normalize input to zero mean and unit variance.
-    /// y = (x - mean(x)) / sqrt(var(x) + eps), where eps = 1e-5.
+    /// Layer normalization along the last axis: each row is shifted to
+    /// zero mean and scaled to unit variance on its own,
+    /// y = (x - mean(x)) / sqrt(var(x) + eps), eps = 1e-5. A 1-D input is
+    /// one row.
     pub fn layer_norm(&mut self, a: usize) -> usize {
         let result = Self::layer_norm_forward(&self.tensors[a]);
         let idx = self.ops.len();
@@ -801,27 +781,10 @@ impl GradGraph {
     }
 
     /// Forward kernel of [`GradGraph::layer_norm`], shared with `reforward`.
+    /// Normalises each row of the last axis on its own (see [`rowwise`]).
     fn layer_norm_forward(a_t: &Tensor) -> Tensor {
-        use cjc_repro::KahanAccumulatorF64;
-        let data = a_t.to_vec();
-        let n = data.len() as f64;
-        // Mean
-        let mut mean_acc = KahanAccumulatorF64::new();
-        for &v in &data {
-            mean_acc.add(v);
-        }
-        let mean = mean_acc.finalize() / n;
-        // Variance
-        let mut var_acc = KahanAccumulatorF64::new();
-        for &v in &data {
-            let d = v - mean;
-            var_acc.add(d * d);
-        }
-        let var = var_acc.finalize() / n;
-        let eps = 1e-5;
-        let std = (var + eps).sqrt();
-        let normed: Vec<f64> = data.iter().map(|&x| (x - mean) / std).collect();
-        Tensor::from_vec_unchecked(normed, a_t.shape())
+        let (_, inner) = rowwise::last_axis(a_t.shape());
+        Tensor::from_vec_unchecked(rowwise::layer_norm(&a_t.to_vec(), inner), a_t.shape())
     }
 
     /// Forward kernel of [`GradGraph::batch_norm`], shared with `reforward`.
@@ -1186,27 +1149,25 @@ impl GradGraph {
     }
 
     /// Forward kernel of [`GradGraph::gather`], shared with `reforward`.
+    /// Selects `indices` along `axis` (like `index_select`): the result
+    /// has the input's shape with `shape[axis] = indices.len()`.
+    ///
+    /// One rule for every rank and axis. Before Phase 1 step 4 only 1-D
+    /// and 2-D axis 0 were right; any other case read `indices` as flat
+    /// positions and built a shape that did not match its data.
     fn gather_forward(a_t: &Tensor, indices: &[usize], axis: usize) -> Tensor {
         let data = a_t.to_vec();
-        // For 1-D: just pick elements at indices
-        let gathered: Vec<f64> = if a_t.ndim() == 1 {
-            indices.iter().map(|&i| data[i]).collect()
-        } else if a_t.ndim() == 2 && axis == 0 {
-            let cols = a_t.shape()[1];
-            indices.iter().flat_map(|&i| {
-                let start = i * cols;
-                data[start..start + cols].to_vec()
-            }).collect()
-        } else {
-            // Fallback: gather from flat data
-            indices.iter().map(|&i| data[i]).collect()
-        };
+        let (outer, axis_len, inner) = gather_layout(a_t.shape(), axis);
+        let mut gathered = Vec::with_capacity(outer * indices.len() * inner);
+        for o in 0..outer {
+            for &i in indices {
+                assert!(i < axis_len, "gather: index {i} out of range for axis {axis} (size {axis_len})");
+                let start = (o * axis_len + i) * inner;
+                gathered.extend_from_slice(&data[start..start + inner]);
+            }
+        }
         let mut result_shape = a_t.shape().to_vec();
-        if a_t.ndim() == 1 {
-            result_shape[0] = indices.len();
-        } else if axis == 0 {
-            result_shape[0] = indices.len();
-        } else {
+        if !result_shape.is_empty() {
             result_shape[axis] = indices.len();
         }
         Tensor::from_vec_unchecked(gathered, &result_shape)
@@ -1724,89 +1685,32 @@ impl GradGraph {
                     accumulate_grad(&mut grads, a, &grad_a);
                 }
                 GradOp::Softmax(a) => {
-                    // Jacobian-vector product: grad_input = softmax * (grad - sum(grad * softmax))
-                    use cjc_repro::KahanAccumulatorF64;
-                    let sm = &node_tensor;
-                    let sm_data = sm.to_vec();
-                    let grad_data = grad.to_vec();
-                    let mut dot_acc = KahanAccumulatorF64::new();
-                    for (&g, &s) in grad_data.iter().zip(sm_data.iter()) {
-                        dot_acc.add(g * s);
-                    }
-                    let dot = dot_acc.finalize();
-                    let grad_input: Vec<f64> = sm_data.iter().zip(grad_data.iter())
-                        .map(|(&s, &g)| s * (g - dot))
-                        .collect();
-                    let grad_a = Tensor::from_vec_unchecked(grad_input, sm.shape());
-                    accumulate_grad(&mut grads, a, &grad_a);
+                    // Per row: grad_input = softmax * (grad - sum(grad * softmax))
+                    let (_, inner) = rowwise::last_axis(node_tensor.shape());
+                    let gi = rowwise::softmax_backward(&node_tensor.to_vec(), &grad.to_vec(), inner);
+                    accumulate_grad(&mut grads, a, &Tensor::from_vec_unchecked(gi, node_tensor.shape()));
                 }
                 GradOp::CrossEntropy { logits, targets } => {
-                    // Combined softmax + cross-entropy gradient: grad_logits = grad * (softmax - targets)
-                    use cjc_repro::KahanAccumulatorF64;
-                    let logits_val = self.tensors[logits].clone();
-                    let targets_val = self.tensors[targets].clone();
-                    let logits_data = logits_val.to_vec();
-                    let targets_data = targets_val.to_vec();
-                    // Compute softmax of logits (numerically stable)
-                    let max_val = logits_data.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-                    let exp_shifted: Vec<f64> = logits_data.iter().map(|&x| (x - max_val).det_exp()).collect();
-                    let mut sum_acc = KahanAccumulatorF64::new();
-                    for &v in &exp_shifted {
-                        sum_acc.add(v);
-                    }
-                    let sum_exp = sum_acc.finalize();
-                    let softmax: Vec<f64> = exp_shifted.iter().map(|&e| e / sum_exp).collect();
-                    // grad_logits = upstream_grad * (softmax - targets)
-                    let upstream = grad.to_vec()[0]; // CE produces scalar
-                    let grad_logits: Vec<f64> = softmax.iter().zip(targets_data.iter())
-                        .map(|(&s, &t)| upstream * (s - t))
-                        .collect();
-                    let gl = Tensor::from_vec_unchecked(grad_logits, logits_val.shape());
+                    // grad_logits = upstream * (softmax(logits) - targets), per row.
+                    // No gradient flows to targets (they are labels).
+                    let lv = &self.tensors[logits];
+                    let (_, inner) = rowwise::last_axis(lv.shape());
+                    let upstream = grad.to_vec()[0]; // CE produces a scalar
+                    let gl = rowwise::cross_entropy_backward(
+                        &lv.to_vec(), &self.tensors[targets].to_vec(), inner, upstream,
+                    );
+                    let gl = Tensor::from_vec_unchecked(gl, lv.shape());
                     accumulate_grad(&mut grads, logits, &gl);
-                    // No gradient flows to targets (they are labels)
                 }
                 GradOp::LayerNorm(a) => {
-                    // Layer norm backward:
-                    // dx = (1/std) * (grad - mean(grad) - x_hat * mean(grad * x_hat))
-                    // where x_hat = normalized output (node_tensor)
-                    use cjc_repro::KahanAccumulatorF64;
-                    let x_hat = &node_tensor;
-                    let x_hat_data = x_hat.to_vec();
-                    let grad_data = grad.to_vec();
-                    let n = x_hat_data.len() as f64;
-                    // Reconstruct std from input
-                    let a_val = self.tensors[a].clone();
-                    let a_data = a_val.to_vec();
-                    let mut mean_acc = KahanAccumulatorF64::new();
-                    for &v in &a_data {
-                        mean_acc.add(v);
-                    }
-                    let mean = mean_acc.finalize() / n;
-                    let mut var_acc = KahanAccumulatorF64::new();
-                    for &v in &a_data {
-                        let d = v - mean;
-                        var_acc.add(d * d);
-                    }
-                    let var = var_acc.finalize() / n;
-                    let eps = 1e-5;
-                    let std_val = (var + eps).sqrt();
-                    // mean(grad)
-                    let mut mg_acc = KahanAccumulatorF64::new();
-                    for &g in &grad_data {
-                        mg_acc.add(g);
-                    }
-                    let mean_grad = mg_acc.finalize() / n;
-                    // mean(grad * x_hat)
-                    let mut mgx_acc = KahanAccumulatorF64::new();
-                    for (&g, &xh) in grad_data.iter().zip(x_hat_data.iter()) {
-                        mgx_acc.add(g * xh);
-                    }
-                    let mean_grad_xhat = mgx_acc.finalize() / n;
-                    let dx: Vec<f64> = grad_data.iter().zip(x_hat_data.iter())
-                        .map(|(&g, &xh)| (g - mean_grad - xh * mean_grad_xhat) / std_val)
-                        .collect();
-                    let grad_a = Tensor::from_vec_unchecked(dx, a_val.shape());
-                    accumulate_grad(&mut grads, a, &grad_a);
+                    // Per row: dx = (grad - mean(grad) - x_hat * mean(grad * x_hat)) / std
+                    let av = &self.tensors[a];
+                    let (_, inner) = rowwise::last_axis(av.shape());
+                    let dx = rowwise::layer_norm_backward(
+                        &av.to_vec(), &node_tensor.to_vec(), &grad.to_vec(), inner,
+                    );
+                    let dx = Tensor::from_vec_unchecked(dx, av.shape());
+                    accumulate_grad(&mut grads, a, &dx);
                 }
                 GradOp::BatchNorm(a) => {
                     // Identical to LayerNorm backward for the per-tensor case
@@ -1937,30 +1841,10 @@ impl GradGraph {
                     }
                 }
                 GradOp::GatherOp { input, ref indices, axis } => {
-                    // Scatter-add: distribute grad back to input positions
+                    // Scatter-add the gradient back to the gathered positions.
                     let input_shape = self.tensors[input].shape().to_vec();
-                    let input_len: usize = input_shape.iter().product();
-                    let mut scatter = vec![0.0_f64; input_len];
-                    let grad_data = grad.to_vec();
-                    if self.tensors[input].ndim() == 1 {
-                        for (gi, &idx) in indices.iter().enumerate() {
-                            scatter[idx] += grad_data[gi];
-                        }
-                    } else if axis == 0 && self.tensors[input].ndim() == 2 {
-                        let cols = input_shape[1];
-                        for (gi, &idx) in indices.iter().enumerate() {
-                            for c in 0..cols {
-                                scatter[idx * cols + c] += grad_data[gi * cols + c];
-                            }
-                        }
-                    } else {
-                        // Fallback: treat as flat index
-                        for (gi, &idx) in indices.iter().enumerate() {
-                            scatter[idx] += grad_data[gi];
-                        }
-                    }
-                    let grad_a = Tensor::from_vec_unchecked(scatter, &input_shape);
-                    accumulate_grad(&mut grads, input, &grad_a);
+                    let g = gather_backward(&input_shape, indices, axis, &grad.to_vec());
+                    accumulate_grad(&mut grads, input, &Tensor::from_vec_unchecked(g, &input_shape));
                 }
                 GradOp::MlpLayer { input, weight, bias, activation } => {
                     // Fused backward for activation(input @ weight^T + bias).
@@ -3169,67 +3053,28 @@ impl GradGraph {
                     accumulate_grad(&mut grads, *a, &grad.mul_elem_unchecked(&local));
                 }
                 GradOp::Softmax(a) => {
-                    use cjc_repro::KahanAccumulatorF64;
-                    let sm = &node_tensor;
-                    let sm_data = sm.to_vec();
-                    let grad_data = grad.to_vec();
-                    let mut dot_acc = KahanAccumulatorF64::new();
-                    for (&g, &s) in grad_data.iter().zip(sm_data.iter()) {
-                        dot_acc.add(g * s);
-                    }
-                    let dot = dot_acc.finalize();
-                    let grad_input: Vec<f64> = sm_data.iter().zip(grad_data.iter())
-                        .map(|(&s, &g)| s * (g - dot))
-                        .collect();
-                    let grad_a = Tensor::from_vec_unchecked(grad_input, sm.shape());
-                    accumulate_grad(&mut grads, *a, &grad_a);
+                    let (_, inner) = rowwise::last_axis(node_tensor.shape());
+                    let gi = rowwise::softmax_backward(&node_tensor.to_vec(), &grad.to_vec(), inner);
+                    accumulate_grad(&mut grads, *a, &Tensor::from_vec_unchecked(gi, node_tensor.shape()));
                 }
                 GradOp::CrossEntropy { logits, targets } => {
-                    use cjc_repro::KahanAccumulatorF64;
-                    let logits_val = self.tensors[*logits].clone();
-                    let targets_val = self.tensors[*targets].clone();
-                    let logits_data = logits_val.to_vec();
-                    let targets_data = targets_val.to_vec();
-                    let max_val = logits_data.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-                    let exp_shifted: Vec<f64> = logits_data.iter().map(|&x| (x - max_val).det_exp()).collect();
-                    let mut sum_acc = KahanAccumulatorF64::new();
-                    for &v in &exp_shifted {
-                        sum_acc.add(v);
-                    }
-                    let sum_exp = sum_acc.finalize();
-                    let softmax: Vec<f64> = exp_shifted.iter().map(|&e| e / sum_exp).collect();
+                    let lv = &self.tensors[*logits];
+                    let (_, inner) = rowwise::last_axis(lv.shape());
                     let upstream = grad.to_vec()[0];
-                    let grad_logits: Vec<f64> = softmax.iter().zip(targets_data.iter())
-                        .map(|(&s, &t)| upstream * (s - t))
-                        .collect();
-                    let gl = Tensor::from_vec_unchecked(grad_logits, logits_val.shape());
+                    let gl = rowwise::cross_entropy_backward(
+                        &lv.to_vec(), &self.tensors[*targets].to_vec(), inner, upstream,
+                    );
+                    let gl = Tensor::from_vec_unchecked(gl, lv.shape());
                     accumulate_grad(&mut grads, *logits, &gl);
                 }
                 GradOp::LayerNorm(a) => {
-                    use cjc_repro::KahanAccumulatorF64;
-                    let x_hat = &node_tensor;
-                    let x_hat_data = x_hat.to_vec();
-                    let grad_data = grad.to_vec();
-                    let n = x_hat_data.len() as f64;
-                    let a_val = self.tensors[*a].clone();
-                    let a_data = a_val.to_vec();
-                    let mut mean_acc = KahanAccumulatorF64::new();
-                    for &v in &a_data { mean_acc.add(v); }
-                    let mean = mean_acc.finalize() / n;
-                    let mut var_acc = KahanAccumulatorF64::new();
-                    for &v in &a_data { let d = v - mean; var_acc.add(d * d); }
-                    let var = var_acc.finalize() / n;
-                    let std_val = (var + 1e-5).sqrt();
-                    let mut mg_acc = KahanAccumulatorF64::new();
-                    for &g in &grad_data { mg_acc.add(g); }
-                    let mean_grad = mg_acc.finalize() / n;
-                    let mut mgx_acc = KahanAccumulatorF64::new();
-                    for (&g, &xh) in grad_data.iter().zip(x_hat_data.iter()) { mgx_acc.add(g * xh); }
-                    let mean_grad_xhat = mgx_acc.finalize() / n;
-                    let dx: Vec<f64> = grad_data.iter().zip(x_hat_data.iter())
-                        .map(|(&g, &xh)| (g - mean_grad - xh * mean_grad_xhat) / std_val)
-                        .collect();
-                    accumulate_grad(&mut grads, *a, &Tensor::from_vec_unchecked(dx, a_val.shape()));
+                    let av = &self.tensors[*a];
+                    let (_, inner) = rowwise::last_axis(av.shape());
+                    let dx = rowwise::layer_norm_backward(
+                        &av.to_vec(), &node_tensor.to_vec(), &grad.to_vec(), inner,
+                    );
+                    let dx = Tensor::from_vec_unchecked(dx, av.shape());
+                    accumulate_grad(&mut grads, *a, &dx);
                 }
                 GradOp::BatchNorm(a) => {
                     use cjc_repro::KahanAccumulatorF64;
@@ -3332,26 +3177,8 @@ impl GradGraph {
                 }
                 GradOp::GatherOp { input, ref indices, axis } => {
                     let input_shape = self.tensors[*input].shape().to_vec();
-                    let input_len: usize = input_shape.iter().product();
-                    let mut scatter = vec![0.0_f64; input_len];
-                    let grad_data = grad.to_vec();
-                    if self.tensors[*input].ndim() == 1 {
-                        for (gi, &idx) in indices.iter().enumerate() {
-                            scatter[idx] += grad_data[gi];
-                        }
-                    } else if *axis == 0 && self.tensors[*input].ndim() == 2 {
-                        let cols = input_shape[1];
-                        for (gi, &idx) in indices.iter().enumerate() {
-                            for c in 0..cols {
-                                scatter[idx * cols + c] += grad_data[gi * cols + c];
-                            }
-                        }
-                    } else {
-                        for (gi, &idx) in indices.iter().enumerate() {
-                            scatter[idx] += grad_data[gi];
-                        }
-                    }
-                    accumulate_grad(&mut grads, *input, &Tensor::from_vec_unchecked(scatter, &input_shape));
+                    let g = gather_backward(&input_shape, indices, *axis, &grad.to_vec());
+                    accumulate_grad(&mut grads, *input, &Tensor::from_vec_unchecked(g, &input_shape));
                 }
                 GradOp::MlpLayer { input, weight, bias, activation } => {
                     let input_t = &self.tensors[*input];
@@ -3614,6 +3441,188 @@ impl GradGraph {
             }
         }
     }
+}
+
+/// Last-axis ("row-wise") kernels for softmax, cross-entropy and layer
+/// norm, shared by the forward pass, `reforward` and both backward passes
+/// (one copy of each formula, so the passes cannot drift apart: H-11).
+///
+/// A tensor is viewed as `rows × inner`, `inner` = its last dimension
+/// (a 1-D tensor is one row; a scalar is one row of one). Every row is
+/// computed on its own, so row i's bits depend only on row i: the ops are
+/// batch-invariant (Phase 1 step 4, findings B1–B3; they used to normalise
+/// over the whole flattened tensor). Within a row the arithmetic is exactly
+/// what the whole-tensor version did for a 1-D input, so 1-D results keep
+/// their bits.
+mod rowwise {
+    use cjc_repro::dmath::DetMath;
+    use cjc_repro::KahanAccumulatorF64;
+
+    /// `(rows, inner)` for a shape: rows of the last axis.
+    pub(super) fn last_axis(shape: &[usize]) -> (usize, usize) {
+        let len: usize = shape.iter().product();
+        match shape.last().copied() {
+            None => (len, 1),
+            Some(0) => (0, 0),
+            Some(inner) => (len / inner, inner),
+        }
+    }
+
+    fn rows(data: &[f64], inner: usize) -> std::slice::ChunksExact<'_, f64> {
+        // `inner == 0` only for an empty tensor; any chunk size works then.
+        data.chunks_exact(inner.max(1))
+    }
+
+    pub(super) fn softmax(x: &[f64], inner: usize) -> Vec<f64> {
+        let mut out = Vec::with_capacity(x.len());
+        for row in rows(x, inner) {
+            let max_val = row.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+            let exp_shifted: Vec<f64> = row.iter().map(|&v| (v - max_val).det_exp()).collect();
+            let mut sum_acc = KahanAccumulatorF64::new();
+            for &v in &exp_shifted {
+                sum_acc.add(v);
+            }
+            let sum_exp = sum_acc.finalize();
+            out.extend(exp_shifted.iter().map(|&e| e / sum_exp));
+        }
+        out
+    }
+
+    pub(super) fn softmax_backward(sm: &[f64], grad: &[f64], inner: usize) -> Vec<f64> {
+        let mut out = Vec::with_capacity(sm.len());
+        for (s_row, g_row) in rows(sm, inner).zip(rows(grad, inner)) {
+            let mut dot_acc = KahanAccumulatorF64::new();
+            for (&g, &s) in g_row.iter().zip(s_row) {
+                dot_acc.add(g * s);
+            }
+            let dot = dot_acc.finalize();
+            out.extend(s_row.iter().zip(g_row).map(|(&s, &g)| s * (g - dot)));
+        }
+        out
+    }
+
+    /// `-Σ_rows Σ_j t_ij · log_softmax(x_i)_j`, one accumulator in
+    /// row-major order.
+    pub(super) fn cross_entropy(logits: &[f64], targets: &[f64], inner: usize) -> f64 {
+        let mut ce_acc = KahanAccumulatorF64::new();
+        for (row, t_row) in rows(logits, inner).zip(rows(targets, inner)) {
+            let max_val = row.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+            let shifted: Vec<f64> = row.iter().map(|&v| v - max_val).collect();
+            let mut sum_acc = KahanAccumulatorF64::new();
+            for &v in &shifted {
+                sum_acc.add(v.det_exp());
+            }
+            let log_sum_exp = sum_acc.finalize().det_ln();
+            for (&t, &v) in t_row.iter().zip(&shifted) {
+                ce_acc.add(-t * (v - log_sum_exp));
+            }
+        }
+        ce_acc.finalize()
+    }
+
+    pub(super) fn cross_entropy_backward(
+        logits: &[f64],
+        targets: &[f64],
+        inner: usize,
+        upstream: f64,
+    ) -> Vec<f64> {
+        softmax(logits, inner)
+            .iter()
+            .zip(targets)
+            .map(|(&s, &t)| upstream * (s - t))
+            .collect()
+    }
+
+    const LN_EPS: f64 = 1e-5;
+
+    /// Mean and `sqrt(var + eps)` of one row (population variance).
+    fn mean_std(row: &[f64]) -> (f64, f64) {
+        let n = row.len() as f64;
+        let mut mean_acc = KahanAccumulatorF64::new();
+        for &v in row {
+            mean_acc.add(v);
+        }
+        let mean = mean_acc.finalize() / n;
+        let mut var_acc = KahanAccumulatorF64::new();
+        for &v in row {
+            let d = v - mean;
+            var_acc.add(d * d);
+        }
+        let var = var_acc.finalize() / n;
+        (mean, (var + LN_EPS).sqrt())
+    }
+
+    pub(super) fn layer_norm(x: &[f64], inner: usize) -> Vec<f64> {
+        let mut out = Vec::with_capacity(x.len());
+        for row in rows(x, inner) {
+            let (mean, std) = mean_std(row);
+            out.extend(row.iter().map(|&v| (v - mean) / std));
+        }
+        out
+    }
+
+    pub(super) fn layer_norm_backward(
+        x: &[f64],
+        x_hat: &[f64],
+        grad: &[f64],
+        inner: usize,
+    ) -> Vec<f64> {
+        let mut out = Vec::with_capacity(x.len());
+        for ((row, xh_row), g_row) in rows(x, inner).zip(rows(x_hat, inner)).zip(rows(grad, inner)) {
+            let n = row.len() as f64;
+            let (_, std_val) = mean_std(row);
+            let mut mg_acc = KahanAccumulatorF64::new();
+            for &g in g_row {
+                mg_acc.add(g);
+            }
+            let mean_grad = mg_acc.finalize() / n;
+            let mut mgx_acc = KahanAccumulatorF64::new();
+            for (&g, &xh) in g_row.iter().zip(xh_row) {
+                mgx_acc.add(g * xh);
+            }
+            let mean_grad_xhat = mgx_acc.finalize() / n;
+            out.extend(
+                g_row
+                    .iter()
+                    .zip(xh_row)
+                    .map(|(&g, &xh)| (g - mean_grad - xh * mean_grad_xhat) / std_val),
+            );
+        }
+        out
+    }
+}
+
+/// `(outer, axis_len, inner)` for selecting along `axis` of `shape`: the
+/// tensor is `outer` blocks of `axis_len` slices of `inner` elements.
+/// A scalar (empty shape) is one block of one slice of one element.
+fn gather_layout(shape: &[usize], axis: usize) -> (usize, usize, usize) {
+    if shape.is_empty() {
+        return (1, 1, 1);
+    }
+    let outer: usize = shape[..axis].iter().product();
+    let inner: usize = shape[axis + 1..].iter().product();
+    (outer, shape[axis], inner)
+}
+
+/// Backward of [`GradGraph::gather`], shared by `backward` and
+/// `backward_with_seed`: scatter-add `grad` to the gathered positions with
+/// plain `+=` in a fixed order (outer block, then index position, then
+/// inner element), so a repeated index sums its gradients in index order.
+/// For 1-D and 2-D axis 0 this is the same order as before Phase 1 step 4.
+fn gather_backward(input_shape: &[usize], indices: &[usize], axis: usize, grad: &[f64]) -> Vec<f64> {
+    let (outer, axis_len, inner) = gather_layout(input_shape, axis);
+    let mut scatter = vec![0.0_f64; outer * axis_len * inner];
+    let n_idx = indices.len();
+    for o in 0..outer {
+        for (gi, &idx) in indices.iter().enumerate() {
+            let dst = (o * axis_len + idx) * inner;
+            let src = (o * n_idx + gi) * inner;
+            for c in 0..inner {
+                scatter[dst + c] += grad[src + c];
+            }
+        }
+    }
+    scatter
 }
 
 fn accumulate_grad(grads: &mut [Option<Tensor>], idx: usize, grad: &Tensor) {

@@ -47,6 +47,11 @@ Evidence paths are relative to the repo root. Scholium ledger tips refer to
   output on 19 edge expressions (`docs/audit/repros/fold_vs_runtime.cjcl`). No test varies
   threads, thermal mode or the throttle.
 - **Next:** Phase 1 step 3 (type/API boundary) and step 6 (property tests).
+- **Update 2026-12-16 (Phase 1 step 4, journal 0004):** the step 3 guard lets thermal pressure
+  toggle only "Universal" passes, which includes `loop_unroll`. Unrolling was float-exact but
+  not scope-exact: its copies leaked top-level `let`s (H-15, M3), so toggling it could change a
+  top-level program's output. Fixed; the claim now holds for the cases tested in
+  `tests/mir_opt_miscompile.rs`.
 
 ### C-08 "Tiled matmul is bit-identical regardless of how rows are banded" (`crates/cjc-runtime/src/tensor.rs:1015-1019` comment)
 - **Verdict:** QUALIFIED
@@ -69,6 +74,8 @@ Evidence paths are relative to the repo root. Scholium ledger tips refer to
   was found where the plan actually changes. Harmless to results today (unrolling is exact).
 - **Suggested wording:** "Thermal predictions can only change whether float-exact passes such
   as `loop_unroll` run."
+- **Update 2026-12-16 (Phase 1 step 4):** "unrolling is exact" was true for float order and
+  false for scoping (H-15, M3); fixed in journal 0004.
 
 ### C-11 "cjc-cronos-gan output is byte-identical across Linux, Windows and macOS" (`.github/workflows/cjc-cronos-gan-determinism.yml:107-111`)
 - **Verdict:** UNSUPPORTED · CLAIMED
@@ -268,3 +275,30 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
   0.87-1.22 at the end; floor ±52.2%. Output bits were stable in every A/A pair. Speed claims
   below ~1.5× on this machine need allocation counts, thread CPU time, or a quieter machine
   (consistent with the existing note that wall-clock here misleads by up to ~2×).
+
+## Phase 1 step 4 (journal 0004)
+
+### C-27 "`--mir-opt` never changes what a program computes" (`crates/cjc-mir-exec/src/lib.rs:6678` doc: "byte-identical to `cjc-eval` for every program")
+- **Verdict:** QUALIFIED · ENFORCED for the tested shapes
+- **As tested on `eaf6af9`:** REFUTED. CSE across a reassignment printed `3, 3` instead of
+  `3, 6`; LICM past a field write printed 3 instead of 6; unrolling leaked a body `let`
+  (H-15). After journal 0004: `tests/mir_opt_miscompile.rs`, 14 programs × (eval, plain MIR,
+  `--mir-opt`, default passes, 6 pass orders) agree; 11 of them fail on the old optimizer.
+- **Limit:** "every program" is not tested; M4 and M5 (H-15) are open.
+
+### C-28 "Batched ops are batch-invariant" (row i of `op(batch)` = `op(row i)`, bitwise)
+- **Verdict:** VERIFIED for the listed ops · ENFORCED (`tests/batch_invariance.rs`)
+- **As tested:** batch sizes 1, 2, 7, 64; rows first, middle, last; row passed alone and as a
+  zero-copy slice. Runtime: softmax, layer_norm, sum/mean/var/std/max/min/sort along an axis,
+  matmul, linear. Autodiff: softmax and layer_norm forward and input gradient, cross-entropy
+  gradient. On `eaf6af9` 12 of the 15 tests fail (H-12, H-16, H-17, D4).
+- **Limit:** attention, conv2d and pooling were checked by reading the code only; `batch_norm`
+  is batch-dependent by definition.
+
+### C-29 PyTorch `use_deterministic_algorithms` checklist
+- **Verdict:** VERIFIED (by code reading) · CHECKED
+- **As tested:** every op on the list mapped to its CJC equivalent
+  (`docs/program/PHASE1-STEP4-DESIGN.md` §1). None runs in parallel or has a size-dependent
+  order, so none is nondeterministic in PyTorch's sense. Correctness findings: index coercion
+  (fixed, D4), NaN rules that differ between sibling ops (open, D5), view bugs (fixed, H-12).
+
