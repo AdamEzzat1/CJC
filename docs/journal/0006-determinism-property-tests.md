@@ -5,7 +5,7 @@
 - **Findings addressed:** H-8 (now property-tested); claims C-33, C-34 (`docs/CLAIMS.md`)
 - **Owner decision (2026-12-17):** "Approve recommended" (Q1–Q4 as in the design: hook always
   compiled; fixed proptest seed; standalone `cjc-detcheck`; Claude writes the executor)
-- **Commit(s):** uncommitted (on `09fbe11`, branch `claude/dapp-phase1-determinism`)
+- **Commit(s):** `d98f05a` (on `09fbe11`, branch `claude/dapp-phase1-determinism`)
 - **Status:** Workspace `cargo test --workspace --release --no-fail-fast` 2026-12-18: 12,625 passed, 0 failed, 125 ignored (340 test binaries; step 5 baseline 12,619 + 6 new: 1 schedule unit test, 5 `determinism_props`). Mutations 6/6 caught.
 
 ## The problem

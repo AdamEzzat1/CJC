@@ -346,3 +346,20 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
   inputs; extends the fixed-input `tests/thermal_contract.rs` (step 3). Planted rayon-branch
   bugs (completion-order collect, left fold when threads > 1, start-order unit numbering) each
   fail P1 and P2. The three `.cjcl` programs also agree across `cjc-eval`, MIR and `--mir-opt`.
+
+## Phase 1 step 7 (journal 0007)
+
+### C-35 "A reduction on the fixed tree does not depend on the scheduler, for any combine" (program Phase 1 step 7)
+- **Verdict:** PROVED (model) · TESTED (bridge). Main theorem pending the learning gate.
+- **As proved:** `proofs/lean/CJCProofs/FixedTree.lean`, core Lean 4.36.0, no Mathlib, no
+  `sorry`. For any `combine : α → α → α` (no laws), any `map` and any finishing order in which
+  every unit appears (repeats allowed), the scheduled reduction equals the serial fixed-tree
+  reduction (`scheduler_independent`, statement to be written by Adam; proof checked in scratch
+  as one term from `tree_congr` and `runSchedule_mem`). Supporting theorems proved:
+  `slots_disjoint` (`for_each_unit`), `incomplete_schedule_detected`, `splitPoint_pow2`, and
+  `completion_order_fold_not_independent` (folding in finishing order is schedule-dependent).
+  `#print axioms`: none, or `propext`/`Quot.sound` only.
+- **Scope:** proves the model, not the Rust code (no Aeneas). Assumptions A1–A4 in the file
+  header. Link by test: `tests/lean_model_bridge.rs` checks Rust's split point equals Lean's for
+  n ≤ 2^16 and near 2^17..2^40, and `fixed_tree_reduce`'s shapes equal Lean's for n = 1..64 (a
+  balanced-split mutant fails at n = 3).

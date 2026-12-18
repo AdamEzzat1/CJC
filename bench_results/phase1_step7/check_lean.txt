@@ -1,0 +1,15 @@
+Build completed successfully (6 jobs).
+
+'CJC.Determinism.splitPoint_bounds' depends on axioms: [propext, Quot.sound]
+'CJC.Determinism.splitPoint_pow2' depends on axioms: [propext, Quot.sound]
+'CJC.Determinism.tree_congr' depends on axioms: [propext, Quot.sound]
+'CJC.Determinism.tree_none_of_empty' depends on axioms: [propext, Quot.sound]
+'CJC.Determinism.foldl_finish_keep' does not depend on any axioms
+'CJC.Determinism.foldl_finish_untouched' does not depend on any axioms
+'CJC.Determinism.runSchedule_mem' does not depend on any axioms
+'CJC.Determinism.runSchedule_missing' does not depend on any axioms
+'CJC.Determinism.slots_disjoint' does not depend on any axioms
+'CJC.Determinism.incomplete_schedule_detected' depends on axioms: [propext, Quot.sound]
+'CJC.Determinism.completion_order_fold_not_independent' does not depend on any axioms
+
+OK: Lean proofs build, axioms allowed, shape table current
