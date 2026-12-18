@@ -98,6 +98,12 @@ Evidence paths are relative to the repo root. Scholium ledger tips refer to
   `4a46b93b541d45a12817a723a3952295a8cd6c54200876e21359438bedc01d7b`); `scholium tensor-sweep`
   360/409 (tip `9e5061a1737550c4277f4c8b193ed3164cbf9b8432e7d2df95ff962951ba8836`);
   `scholium ledger verify` intact on all four committed ledgers.
+- **Update 2026-12-18 (end of Phase 1, `ba93fd5`, `docs/program/PHASE1-REPORT.md` §2):** `sweep`
+  136/141 (tip `7cd3d259e80a1fb15202f3b8b6951a55645a6e708b9fbd8c0fba1f304520faa5`);
+  `tensor-sweep` **408/409** (tip `6b81462a1cf12fddc25225b824ccecc306666b6800f5e26d8b268d2f2c0f4fc3`):
+  +46 view and view-reduction checks, no regressions; only `argmax` of an empty tensor still fails
+  (job 0006). Scratch Scholium clone built against this branch; evidence in
+  `bench_results/phase1_report/`.
 
 ### C-15 "Matmul is deterministic" / batch invariance (Scholium job 0005)
 - **Verdict:** QUALIFIED — D1 yes, D2 no
