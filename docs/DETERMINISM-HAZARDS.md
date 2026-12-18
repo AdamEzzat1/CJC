@@ -151,6 +151,12 @@ are not fused.
   (unit order, fixed tree); CANA's thermal penalty applies only to float-exact passes. A
   source-scan test rejects parallelism outside the schedule layer, and bit tests vary thermal
   mode, thread cap, adaptive and injected throttle patterns (`tests/thermal_contract.rs`).
+- **Update 2026-12-17 (Phase 1 step 6, journal 0006): property-tested.** Random shapes and data
+  across 13 kernels under random thread caps, arbitrary throttle patterns, forced worker
+  assignment (`schedule::force_schedule`: shuffled units, up to 16 workers, seeded delays) and
+  repeated runs (`tests/prop_tests/determinism_props.rs`, `tools/cjc-detcheck`). Six planted
+  schedule bugs are each caught. Quantum kernels run their own threads and are covered by thread
+  count and throttle only.
 
 ## H-9. Hashing (D3) — Low
 

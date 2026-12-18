@@ -1,0 +1,19 @@
+M1 reduce_units collects in completion order (rayon path)
+    props:    test result: FAILED. 3 passed; 2 failed -> failing: p1_thread_count, p2_throttle
+    detcheck: exit 1: thread_count=fail(reduce_float) throttle=fail(reduce_float) worker_assignment=pass repeated_runs=pass
+M3 for_each_unit numbers units in start order (rayon path)
+    props:    no result;  -> failing: none
+    detcheck: exit 3221225477: 
+M4 matmul band offset from start order (kernel body)
+    props:    no result;  -> failing: every_kernel_runs
+    detcheck: exit 1: thread_count=fail(matmul_banded) throttle=fail(matmul_banded) worker_assignment=fail(matmul_banded) repeated_runs=fail(matmul_banded)
+M5 binned merge rounds the other side first
+    props:    test result: FAILED. 1 passed; 4 failed -> failing: p1_thread_count, p2_throttle, p3_worker_assignment, p4_repeated_runs
+    detcheck: exit 1: thread_count=fail(reduce_binned) throttle=fail(reduce_binned) worker_assignment=fail(reduce_binned) repeated_runs=fail(reduce_binned)
+M6 Philox fill ignores its start offset
+    props:    test result: FAILED. 1 passed; 4 failed -> failing: p1_thread_count, p2_throttle, p3_worker_assignment, p4_repeated_runs
+    detcheck: exit 1: thread_count=fail(philox_uniform) throttle=fail(philox_uniform) worker_assignment=fail(philox_uniform) repeated_runs=fail(philox_uniform)
+warning: in the working copy of 'crates/cjc-repro/src/philox.rs', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'crates/cjc-runtime/src/accumulator.rs', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'crates/cjc-runtime/src/fixed_tree.rs', LF will be replaced by CRLF the next time Git touches it
+restored (accumulator, fixed_tree, philox clean vs git): True

@@ -1,0 +1,23 @@
+[package]
+name = "cjc-detcheck"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Determinism property checks (DAPP Phase 1 step 6): bits under thread counts, throttling, forced worker assignment and repeated runs. Dev-only; never a dependency of a shipped crate."
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "cjc-detcheck"
+path = "src/main.rs"
+
+[dependencies]
+cjc-ast = { path = "../../crates/cjc-ast" }
+cjc-parser = { path = "../../crates/cjc-parser" }
+cjc-eval = { path = "../../crates/cjc-eval" }
+cjc-mir-exec = { path = "../../crates/cjc-mir-exec" }
+cjc-runtime = { path = "../../crates/cjc-runtime" }
+cjc-repro = { path = "../../crates/cjc-repro" }
+cjc-quantum = { path = "../../crates/cjc-quantum" }
+serde_json = "1"

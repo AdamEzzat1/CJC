@@ -5,7 +5,7 @@
 - **Findings addressed:** H-6, H-7 (now enforced), new H-18 (`docs/DETERMINISM-HAZARDS.md`);
   claims C-30, C-31, C-32 (`docs/CLAIMS.md`)
 - **Owner decision (2026-12-17):** "Approve recommended" (D1–D6 as in the design)
-- **Commit(s):** uncommitted (on `ce79259`, branch `claude/dapp-phase1-determinism`)
+- **Commit(s):** `09fbe11` (on `ce79259`, branch `claude/dapp-phase1-determinism`)
 - **Status:** done. Workspace `cargo test --workspace --release --no-fail-fast`: 12,619 passed, 0 failed, 125 ignored (step 4: 12,601; +18 = 4 philox unit + 8 `philox_keys` + 6 `determinism_source_guards`). Mutations 7/7 caught.
 
 ## The problem

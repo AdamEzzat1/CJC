@@ -1,0 +1,11 @@
+M2 reduce_units left-folds when more than one thread may run
+    props:    test result: FAILED. 3 passed; 2 failed -> failing: p1_thread_count, p2_throttle
+    detcheck: exit 1: thread_count=fail(reduce_float) throttle=fail(reduce_float) worker_assignment=pass repeated_runs=pass
+M3 for_each_unit numbers units in start order (rayon path)
+    props:    test result: FAILED. 3 passed; 2 failed -> failing: p1_thread_count, p2_throttle
+    detcheck: exit 1: thread_count=fail(matmul_banded) throttle=fail(matmul_banded) worker_assignment=pass repeated_runs=pass
+M4 matmul band offset from start order (kernel body)
+    props:    test result: FAILED. 1 passed; 4 failed -> failing: p1_thread_count, p2_throttle, p3_worker_assignment, p4_repeated_runs
+    detcheck: exit 1: thread_count=fail(matmul_banded) throttle=fail(matmul_banded) worker_assignment=fail(matmul_banded) repeated_runs=fail(matmul_banded)
+warning: in the working copy of 'crates/cjc-runtime/src/fixed_tree.rs', LF will be replaced by CRLF the next time Git touches it
+restored (accumulator, fixed_tree, philox clean vs git): True

@@ -326,3 +326,23 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
   derived keys distinct; mean, variance and a 64-bin chi-square on 10^6 draws plausible; the
   five builtins give identical bits in eval, MIR and `--mir-opt`, under two different
   `--seed`s, and leave the executor's own stream untouched. Stream pinned by hash.
+
+## Phase 1 step 6 (journal 0006)
+
+### C-33 "Bits do not depend on which worker runs a unit, or when" (thermal contract, ADR-0060)
+- **Verdict:** VERIFIED · TESTED (property)
+- **As tested:** `tests/prop_tests/determinism_props.rs` P3 and P4 and `cjc-detcheck`'s
+  `determinism.worker_assignment` / `repeated_runs`: random shapes and data over 13 kernels,
+  each under forced schedules (units shuffled, 1–16 workers, 0–50 µs seeded delays) equal the
+  one-thread reference bitwise; fixed proptest seed, 64 cases per property. Planted bugs in
+  kernel bodies (matmul band offset from start order), the binned merge and the Philox fill
+  are caught. Bugs in rayon's own branch are not visible to the forced schedule; C-34 covers
+  them. Quantum kernels are not reached by the hook.
+
+### C-34 "Bits do not depend on thread count, thermal mode or throttling" (program Phase 1 step 6)
+- **Verdict:** VERIFIED · TESTED (property)
+- **As tested:** P1 (thread cap 1–16) and P2 (thermal mode, cap 0–16, adaptive on/off,
+  arbitrary burst/sustain patterns of length 1–8) over the same 13 kernels and generated
+  inputs; extends the fixed-input `tests/thermal_contract.rs` (step 3). Planted rayon-branch
+  bugs (completion-order collect, left fold when threads > 1, start-order unit numbering) each
+  fail P1 and P2. The three `.cjcl` programs also agree across `cjc-eval`, MIR and `--mir-opt`.
