@@ -5,7 +5,7 @@
 - **Findings addressed:** H-12 (fixed), new H-15, H-16, H-17 (`docs/DETERMINISM-HAZARDS.md`);
   claims C-07, C-10 (updated), C-27, C-28, C-29 (`docs/CLAIMS.md`)
 - **Owner decision (2026-12-16):** "Approve recommended" (D1–D6 as recommended in the design)
-- **Commit(s):** uncommitted (on `eaf6af9`, branch `claude/dapp-phase1-determinism`)
+- **Commit(s):** `ce79259` (on `eaf6af9`, branch `claude/dapp-phase1-determinism`)
 - **Status:** implemented and tested. Full workspace (`cargo test --workspace --release --no-fail-fast`, 2026-12-17): 12,601 passed, 0 failed, 125 ignored. A/B done (Measurements).
 
 ## The problem

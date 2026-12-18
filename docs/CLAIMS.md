@@ -302,3 +302,27 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
   order, so none is nondeterministic in PyTorch's sense. Correctness findings: index coercion
   (fixed, D4), NaN rules that differ between sibling ops (open, D5), view bugs (fixed, H-12).
 
+## Phase 1 step 5 (journal 0005)
+
+### C-30 "No implicit FMA" (program goal; `docs/ARCHITECTURE-NOTES.md` §9)
+- **Verdict:** VERIFIED · ENFORCED
+- **As tested:** `tests/determinism_source_guards.rs` scans all library sources and Cargo
+  configs (2026-12-17: none found). Mutation: adding `a.mul_add(b, c)` to `cjc-runtime`
+  fails `no_fma_in_library_code` with the file and line. Covers Rust sources only; there is no
+  code generation from `.cjcl`.
+
+### C-31 "Bit-identical math functions in every crate" (program goal)
+- **Verdict:** VERIFIED (library code) · ENFORCED
+- **As tested:** same test, libm method list; `cjc-repro/src/dmath.rs` exempt (it implements
+  them). Mutation: adding `a.exp()` fails `no_platform_libm_in_library_code`. Cross-OS bit
+  identity of `dmath` itself rests on the earlier musl comparison (ADR-0046) and the CI matrix,
+  not on this test. Test code may still use libm.
+
+### C-32 "Keyed random draws are independent of thread count and schedule"
+- **Verdict:** VERIFIED · TESTED
+- **As tested:** `tests/philox_keys.rs`: Random123 known-answer vectors (3 of 3); 100,003
+  uniforms and normals filled by 1, 2, 3, 4 and 8 threads with uneven blocks in reverse order
+  equal the serial fill bitwise; per-worker split keys reproduce under any join order; 8,192
+  derived keys distinct; mean, variance and a 64-bin chi-square on 10^6 draws plausible; the
+  five builtins give identical bits in eval, MIR and `--mir-opt`, under two different
+  `--seed`s, and leave the executor's own stream untouched. Stream pinned by hash.

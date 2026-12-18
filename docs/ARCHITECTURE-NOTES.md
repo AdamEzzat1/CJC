@@ -162,7 +162,11 @@ Full inventory in `docs/DETERMINISM-HAZARDS.md`. Summary:
 `MirExecutor::new` (`cjc-eval/src/lib.rs:251`, `cjc-mir-exec/src/lib.rs:527`). Other
 generators: a local SplitMix64 copy in `cjc-quantum/src/lib.rs:70`, a Knuth LCG for
 `slice_sample` (`cjc-data/src/lib.rs:4585`), SplitMix-style mixers in nss, cronos-gan, abng,
-locke. **No Philox, no splittable key API** (Phase 1 step 5).
+locke. **Update 2026-12-17 (Phase 1 step 5):** Philox4x32-10 with JAX-style keys in
+`crates/cjc-repro/src/philox.rs` (`Key::from_seed`, `split`, `fold_in`, `bits`,
+`uniform_f64`, `normal_f64`), reachable from `.cjcl` as `rng_key`, `rng_split`, `rng_fold_in`,
+`rng_uniform`, `rng_normal` (`crates/cjc-runtime/src/builtins.rs`). Keyed draws are pure
+functions of the key; the executor stream above is unchanged.
 
 ## 9. Where FMA could happen
 
@@ -171,7 +175,8 @@ Nowhere today: no `mul_add`, no `_mm256_fmadd_pd`, no `target_feature(enable = "
 `codegen-units = 1`). AVX2 kernels use separate mul and add (`tensor_simd.rs:346-347`, header
 comment :12 bans fmadd); `Tensor::fused_mul_add` (`tensor.rs:538`) is two roundings in software.
 `rustc` never contracts `a*b+c` on its own, so this holds even under `target-cpu=native`.
-**Not enforced** by a lint; see the hazard list.
+**Enforced since 2026-12-17** by `tests/determinism_source_guards.rs` (and `clippy.toml`),
+together with the no-platform-libm rule; see hazards H-6 and H-7.
 
 ## 10. Code vs docs disagreements found while mapping
 

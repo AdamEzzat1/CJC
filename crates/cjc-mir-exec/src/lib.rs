@@ -2200,6 +2200,12 @@ impl MirExecutor {
                 | "cor"
                 | "cov"
                 | "normal_cdf"
+                // Phase 1 step 5: Philox keys
+                | "rng_key"
+                | "rng_split"
+                | "rng_fold_in"
+                | "rng_uniform"
+                | "rng_normal"
                 | "normal_pdf"
                 | "normal_ppf"
                 | "t_cdf"

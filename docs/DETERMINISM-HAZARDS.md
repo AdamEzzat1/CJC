@@ -105,7 +105,7 @@ parallelisation, tiling or loop reorder changes the bits. Sites that matter:
   `argmax([NaN, NaN]) = 0` (both executors), where NumPy and Julia return the NaN's index.
   Related to, but distinct from, **Scholium job 0006** (empty input returns 0).
 
-## H-6. Platform libm (D3) — Fixed, not enforced
+## H-6. Platform libm (D3) — Fixed, enforced (2026-12-17)
 
 - No shipped code calls platform `sin`/`exp`/`ln`/`powf` etc.: all go through
   `crates/cjc-repro/src/dmath.rs` (ADR-0046) via the `DetMath` trait (180 `det_*` call sites).
@@ -116,12 +116,21 @@ parallelisation, tiling or loop reorder changes the bits. Sites that matter:
   covered either (the ABNG canary cross-OS break fixed in `72e93b1` came from test code).
 - The program's assumption "some crates use platform libm, the quantum crate has its own" is
   out of date: everything uses dmath.
+- **Update 2026-12-17 (Phase 1 step 5):** enforced by `tests/determinism_source_guards.rs`,
+  which scans every crate's `src/` (outside `#[cfg(test)]` modules) for the libm methods and
+  fails with file and line; `clippy.toml` lists the same methods for editors. Test-harness
+  code is still not covered, on purpose: tests may use libm as an oracle. The 2026-12-17 scan
+  found none in library code.
 
-## H-7. FMA (D3) — Clean, not enforced
+## H-7. FMA (D3) — Clean, enforced (2026-12-17)
 
 No `mul_add`, `fmadd` or `target_feature = "fma"`; no rustflags (see
-`docs/ARCHITECTURE-NOTES.md` §9). A one-line `disallowed_methods` entry for `f64::mul_add`
-would make this a gate.
+`docs/ARCHITECTURE-NOTES.md` §9). **Update 2026-12-17 (Phase 1 step 5):** enforced by
+`tests/determinism_source_guards.rs` (`mul_add` calls, FMA intrinsics, an `fma` target
+feature, `target-cpu`/`target-feature`/`fp-contract` in a Cargo config, `rustflags` in the
+root manifest) and `clippy.toml`. Note: `avx512f` (enabled in three kernels) implies the `fma`
+CPU feature in LLVM, but `rustc` never emits the `contract` flag, so separate `fmul`/`fadd`
+are not fused.
 
 ## H-8. Thread count, throttling and thermal state (D2) — Clean by inspection, not tested
 
@@ -224,6 +233,19 @@ sits on the whole batch's buffer. Fast paths that borrowed the raw buffer withou
 `ShapeMismatch`, element-wise binops built results with oversized buffers, and the `fused_*`
 kernels computed over the whole buffer. Found by the step 4 "row as a view" batch test; fixed
 by trimming at the seven sites in `crates/cjc-runtime/src/tensor.rs`.
+
+## H-18. Stateful random streams (D2 capability) — Addressed (2026-12-17)
+
+Every random draw came from one SplitMix64 stream per executor (`cjc_repro::Rng`), plus
+private SplitMix64 copies (`cjc-quantum/src/lib.rs:70`, `pure.rs:1407`,
+`cjc-runtime/src/state_space.rs:116`, `cjc-data/src/dataset_plan.rs:425`, `detcoll/mod.rs:56`)
+and LCGs (`cjc-data/src/lib.rs:4585`, `cjc-quantum/src/mps.rs:1377`,
+`cjc-runtime/src/distributions.rs:1062`). Deterministic today, since nothing draws in
+parallel, but a stateful stream cannot be shared by workers without fixing the order of draws.
+Phase 1 step 5 added Philox4x32-10 with JAX-style keys (`crates/cjc-repro/src/philox.rs`) and
+five `rng_*` builtins: a keyed draw is a function of `(key, index)` only, so any partition and
+any schedule give the same bits (`tests/philox_keys.rs`). The SplitMix64 stream and the
+private copies stay, so no golden moved; the mixture of generators is a known inconsistency.
 
 ## H-13. User-visible nondeterminism by design — Documented
 
