@@ -53,8 +53,20 @@ pub const PARALLEL: Profile = Profile { name: "parallel", weights: [1; FEATURES]
 pub const TEACHER: Profile =
     Profile { name: "teacher", weights: [8, 8, 2, 3, 1, 8, 8, 8, 8, 9, 5, 7, 0, 2, 0] };
 
+/// Placeholder for "every profile in turn"; [`generate`] resolves it by seed.
+/// One program in 50 is a slow parallel one.
+pub const ALL: Profile = Profile { name: "all", weights: [0; FEATURES] };
+
+fn of_seed(seed: u64) -> &'static Profile {
+    if seed % 50 == 49 {
+        &PARALLEL
+    } else {
+        &PROFILES[(seed % PROFILES.len() as u64) as usize]
+    }
+}
+
 pub fn profile(name: &str) -> Option<Profile> {
-    PROFILES.iter().chain([&PARALLEL, &TEACHER]).find(|p| p.name == name).cloned()
+    PROFILES.iter().chain([&PARALLEL, &TEACHER, &ALL]).find(|p| p.name == name).cloned()
 }
 
 /// A known difference between the executors. The generator avoids it unless
@@ -124,6 +136,7 @@ struct Gen {
 /// Build the program for `seed`. With `avoid_gaps`, no expression matches a
 /// [`KNOWN_GAPS`] entry.
 pub fn generate(seed: u64, profile: &Profile, avoid_gaps: bool) -> Program {
+    let profile = if profile.name == ALL.name { of_seed(seed) } else { profile };
     let mut rng = Rng::new(seed);
     // Swarm: scale every weight by 0, 1/2, 1, 2 or 4 for this program only.
     let mut weights = profile.weights;

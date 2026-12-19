@@ -34,6 +34,7 @@ the profile and `--with-gaps`, so `show` with the same three reproduces it.
 | `src/archive.rs` | The kinds of programs reached, with the smallest program of each kind |
 | `corpus/cells.cjcl` | Those programs, from `archive --profile all --count 12000`. A test runs them |
 | `coverage.py` | Lines of each crate that the fuzzer reaches |
+| `baseline.py` | Programs until a planted fault is found, and CPU time; what another search must beat |
 | `src/shrink.rs` | Makes a failing program small while it still fails the same way |
 
 When a process dies without a report (stack overflow, out of memory), `--trace FILE` keeps the last
@@ -44,6 +45,8 @@ program that was started.
 ```
 cargo run --release -p cjc-difffuzz -- archive --profile all --count 12000 --out cells.cjcl
 python fuzz/difffuzz/coverage.py --target DIR --out coverage.md
+python fuzz/difffuzz/baseline.py EXE --faults stride,cse --out faults.md   # EXE: a build with planted faults
+python fuzz/difffuzz/baseline.py EXE --cost 20000 --out cost.md            # run it alone
 ```
 
 `archive` sorts programs into cells: main kind of operation, highest rank, broadcasting, depth and largest

@@ -10,8 +10,8 @@ use cjc_difffuzz::{archive, ast::Program, gen, grad, run, shrink, teach, tidy};
 
 const USAGE: &str = "\
 usage:
-  cjc-difffuzz run [--seed N] [--count N] [--profile mixed|scalar|tensor|parallel]
-                   [--with-gaps] [--out DIR] [--trace FILE]
+  cjc-difffuzz run [--seed N] [--count N] [--profile all|mixed|scalar|tensor|parallel]
+                   [--with-gaps] [--first] [--no-shrink] [--out DIR] [--trace FILE]
   cjc-difffuzz show --seed N [--profile P] [--with-gaps]
   cjc-difffuzz probe FILE
   cjc-difffuzz cases --profile teacher|tidy --out FILE [--seed N] [--count N]
@@ -27,6 +27,8 @@ grad   check random gradient graphs against themselves, and write them for
 archive  count the kinds of programs a profile reaches, and write the
        smallest program of each kind
 --with-gaps  also generate programs that hit known gaps
+--first      stop at the first disagreement; implies --no-shrink
+--no-shrink  print each disagreement without its program
 --trace      write each program to FILE before running it (finds hard crashes)
 
 exit code: 0 no disagreement, 1 disagreement found, 2 usage or input error";
@@ -38,6 +40,8 @@ struct Args {
     avoid_gaps: bool,
     out: Option<PathBuf>,
     trace: Option<PathBuf>,
+    first: bool,
+    no_shrink: bool,
 }
 
 fn parse(args: &[String]) -> Result<Args, String> {
@@ -48,11 +52,18 @@ fn parse(args: &[String]) -> Result<Args, String> {
         avoid_gaps: true,
         out: None,
         trace: None,
+        first: false,
+        no_shrink: false,
     };
     let mut it = args.iter();
     while let Some(flag) = it.next() {
-        if flag == "--with-gaps" {
-            a.avoid_gaps = false;
+        match flag.as_str() {
+            "--with-gaps" => a.avoid_gaps = false,
+            "--no-shrink" => a.no_shrink = true,
+            "--first" => (a.first, a.no_shrink) = (true, true),
+            _ => {}
+        }
+        if ["--with-gaps", "--no-shrink", "--first"].contains(&flag.as_str()) {
             continue;
         }
         let v = it.next().ok_or(format!("{flag} needs a value"))?;
@@ -158,14 +169,8 @@ fn gradients(args: &[String]) -> Result<bool, String> {
 }
 
 /// Runs the same checks as `run`, so that its time and its cells belong together.
-/// `all` takes the profiles in turn, with few of the slow parallel programs.
 fn archive(args: &[String]) -> Result<bool, String> {
-    let mut args = args.to_vec();
-    let all = args.iter().position(|a| a == "all");
-    if let Some(i) = all {
-        args[i] = gen::PROFILES[0].name.into();
-    }
-    let a = parse(&args)?;
+    let a = parse(args)?;
     let out = a.out.as_ref().ok_or("archive needs --out FILE")?;
     std::panic::set_hook(Box::new(|_| {}));
     let (start, mut ran, mut bad) = (Instant::now(), 0, 0);
@@ -173,12 +178,7 @@ fn archive(args: &[String]) -> Result<bool, String> {
     println!("| Programs | Seconds | Cells |\n|---|---|---|");
     let mut next = 100.min(a.count);
     for i in 0..a.count {
-        let profile = match all {
-            None => &a.profile,
-            Some(_) if i % 50 == 49 => &gen::PARALLEL,
-            Some(_) => &gen::PROFILES[i as usize % gen::PROFILES.len()],
-        };
-        let program = gen::generate(a.seed + i, profile, a.avoid_gaps);
+        let program = gen::generate(a.seed + i, &a.profile, a.avoid_gaps);
         let report = run::check(&program, a.avoid_gaps)?;
         bad += usize::from(report.found.is_some());
         if report.ran && report.found.is_none() {
@@ -193,7 +193,7 @@ fn archive(args: &[String]) -> Result<bool, String> {
     let once = kept.cells.values().filter(|e| e.count == 1).count();
     println!(
         "\nprofile {}, {ran} programs ran, {bad} disagreements, {} cells of at most {}, {once} seen only once",
-        if all.is_some() { "all" } else { a.profile.name },
+        a.profile.name,
         kept.cells.len(),
         archive::CELLS
     );
@@ -271,6 +271,9 @@ fn run_many(a: &Args) -> Result<bool, String> {
         rewrites += report.rewrites;
         if let Some(signature) = report.found {
             bugs.entry(signature).or_insert(Found { count: 0, seed, program }).count += 1;
+            if a.first {
+                break;
+            }
         }
     }
     println!(
@@ -282,6 +285,10 @@ fn run_many(a: &Args) -> Result<bool, String> {
         start.elapsed().as_secs_f64()
     );
     for (i, (signature, found)) in bugs.iter().enumerate() {
+        if a.no_shrink {
+            println!("#{i} x{} first seed {} | {}", found.count, found.seed, signature.replace('\n', " "));
+            continue;
+        }
         let min = shrink::shrink(found.program.clone(), |p| {
             matches!(run::check(p, a.avoid_gaps), Ok(r) if r.found.as_ref() == Some(signature))
         });

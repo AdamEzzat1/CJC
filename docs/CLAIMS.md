@@ -438,3 +438,8 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **Verdict:** REFUTED
 - **As tested:** it reaches 9% of the lines of `cjc-runtime`, 26% of `cjc-mir-exec`, and none of
   `cjc-quantum` or the type checker (journal 0014). A clean campaign says nothing about the rest.
+
+### C-45 "Random search finds the planted faults within 4,000 programs"
+- **Verdict:** QUALIFIED · TESTED (20 starts per fault)
+- **As tested:** 12 of 15 faults in every start. `zero` in 13 of 20, `cse` in 1, `licm` in none (journal 0015).
+- **Scope:** this is the baseline for an evolved search. It depends only on the seeds.
