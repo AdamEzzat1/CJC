@@ -213,3 +213,35 @@ fn optimized_output_is_identical_across_repeated_runs() {
     assert_eq!(first, run_plain(src));
 }
 
+// ── Phase 2 step 1: dead-code elimination, found by `cjc-difffuzz` ─────
+
+#[test]
+fn dce_keeps_a_top_level_let_that_a_function_reads() {
+    // Failed with "undefined variable `k`" under --mir-opt before the fix.
+    assert_all("let k = 3;\nfn f() -> i64 { k }\nprint(f());\n", &["3"]);
+}
+
+#[test]
+fn dce_does_not_leak_a_let_from_a_constant_if() {
+    // Printed `2` under --mir-opt before the fix.
+    assert_all("let x = 1;\nif true { let x = 2; print(x); }\nprint(x);\n", &["2", "1"]);
+    assert_all("let x = 1;\nif false { } else { let x = 2; }\nprint(x);\n", &["1"]);
+}
+
+#[test]
+fn dce_keeps_the_value_of_a_constant_if() {
+    // Returned nothing under --mir-opt before the fix.
+    assert_all("fn f() -> i64 { if true { 3 } else { 4 } }\nprint(f());\n", &["3"]);
+    assert_all("fn f() -> i64 { if false { 3 } else { let y = 4; y + 1 } }\nprint(f());\n", &["5"]);
+    assert_all("fn f() -> i64 { if true { if true { 3 } else { 4 } } else { 5 } }\nprint(f());\n", &["3"]);
+}
+
+#[test]
+fn dce_does_not_make_an_earlier_if_the_value() {
+    for tail in ["let u = 4;", "if false { 5; }", "while false { print(1); }", "if true { }"] {
+        assert_all(
+            &format!("fn f(c: bool) -> Any {{ if c {{ 3 }} else {{ 4 }}\n {tail}\n}}\nprint(f(true));\n"),
+            &["void"],
+        );
+    }
+}
