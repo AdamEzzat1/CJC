@@ -374,11 +374,11 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 
 ### C-36 "`cjc-eval`, MIR, `--mir-opt` and `--mir-mono` give the same result, to the bit"
 - **Verdict:** QUALIFIED · ENFORCED (fixed corpus) · TESTED (campaign)
-- **As tested:** `cjc-difffuzz`, 60,000 generated programs (3 profiles, seeds 1,000,000 to
-  1,019,999), no disagreement; 1,500 programs rerun by `fuzz/difffuzz/tests/tier_a.rs`.
+- **As tested:** `cjc-difffuzz`, 180,000 generated programs (3 profiles, seeds from 6,000,000 and
+  7,000,000), no disagreement; 1,500 programs rerun by `fuzz/difffuzz/tests/tier_a.rs`.
 - **Scope:** scalars, strings, arrays, tensors, helpers, `if`, counted loops. No structs, closures,
-  `match` or gradients. Known exception, left out of the runs: the optimizer can delete an error or
-  move one out of a loop that never runs (journal 0008, B6). Agreement does not show that a kernel
+  `match` or gradients. Accepted exception (owner decision 2026-12-19): the optimizer may delete or
+  move a type or shape error, but not a division by zero (journal 0008, B6). Agreement does not show that a kernel
   shared by the executors is right.
 
 ### C-37 "The fuzzer finds planted optimizer bugs"

@@ -245,3 +245,86 @@ fn dce_does_not_make_an_earlier_if_the_value() {
         );
     }
 }
+
+// ── B6: an integer division by zero is neither deleted nor hoisted ─────
+
+#[test]
+fn licm_does_not_hoist_a_division_out_of_a_loop_that_may_not_run() {
+    // Failed with "division by zero" under --mir-opt before the fix.
+    for op in ["/", "%"] {
+        assert_all(
+            &format!("fn f(n: i64, z: i64) -> i64 {{ let mut k = 0; let mut s = 0; while k < n {{ let q = 1 {op} z; s = s + q; k = k + 1; }} s }}\nprint(f(0, 0));\nprint(f(2, 1));\n"),
+            &["0", if op == "/" { "2" } else { "0" }],
+        );
+    }
+}
+
+#[test]
+fn dce_keeps_an_unused_division_by_zero() {
+    for e in ["1 / z", "1 % z", "[0, -(1 / z)]", "(1 / z) > 0", "1 / 0"] {
+        let src = format!("fn f(z: i64) -> i64 {{ let unused = {e}; 7 }}\nprint(f(0));\n");
+        let mut results = vec![run_eval(&src), run_plain(&src), run_cana(&src), run_default(&src)];
+        results.extend(ORDERS.iter().map(|o| run_passes(&src, o)));
+        for r in results {
+            assert!(r.as_ref().is_err_and(|e| e.contains("by zero")), "{r:?} for:\n{src}");
+        }
+    }
+}
+
+#[test]
+fn divisions_that_cannot_fail_are_still_removed_and_hoisted() {
+    let optimized = |src: &str, pass: &str| {
+        let hir = cjc_hir::AstLowering::new().lower_program(&parse(src));
+        let mir = cjc_mir::HirToMir::new().lower_program(&hir);
+        let f = mir.functions.iter().find(|f| f.name == "f").unwrap();
+        cjc_mir::optimize::optimize_function_with_passes(f, &[pass.to_string()])
+    };
+    for (e, safe) in [("x / 2", true), ("x / 2.0", true), ("1.0 / x", true), ("x % 3", true), ("1 / x", false), ("x / 0", false)] {
+        let dce = optimized(&format!("fn f(x: Any) -> i64 {{ let unused = {e}; 7 }}\n"), "dce");
+        assert_eq!(dce.body.stmts.is_empty(), safe, "dce of {e}");
+        let src = format!("fn f(x: Any) -> Any {{ let mut k = 0; let mut s = 0; while k < 99 {{ let q = {e}; s = q; k = k + 1; }} s }}\n");
+        let licm = optimized(&src, "licm");
+        assert_eq!(licm.body.stmts.len() == 4, safe, "licm of {e}");
+        // The rest is hoisted too, behind the loop condition.
+        let guard = matches!(licm.body.stmts.last(), Some(cjc_mir::MirStmt::If { .. }));
+        assert_eq!(guard, !safe, "licm of {e}");
+    }
+}
+
+#[test]
+fn a_guarded_division_keeps_exits_effects_and_scopes() {
+    // A `break`, `continue` or `return` in front of the division still protects it.
+    assert_all(
+        "fn f(z: i64) -> i64 { let mut k = 0; while k < 3 { k = k + 1; if z == 0 { break; } let q = 6 / z; k = k + q; } k }\nprint(f(0));\nprint(f(2));\n",
+        &["1", "4"],
+    );
+    assert_all(
+        "fn f(z: i64) -> i64 { let mut k = 0; while k < 3 { k = k + 1; if z == 0 { return 9; } let q = 6 / z; k = k + q; } k }\nprint(f(0));\n",
+        &["9"],
+    );
+    // A condition with an effect is evaluated exactly as often as written.
+    assert_all(
+        "fn c(k: i64) -> bool { print(k); k < 2 }\nfn f(z: i64) -> i64 { let mut k = 0; let mut s = 0; while c(k) { let q = 6 / z; s = s + q; k = k + 1; } s }\nprint(f(2));\n",
+        &["0", "1", "2", "6"],
+    );
+    // Nested loops, an inner loop that never runs, and top-level `let`s bound by name.
+    assert_all(
+        "fn f(n: i64, m: i64, z: i64) -> i64 { let mut i = 0; let mut s = 0; while i < n { let mut j = 0; while j < m { let q = 6 / z; s = s + q; j = j + 1; } i = i + 1; } s }\nprint(f(2, 3, 2));\nprint(f(2, 0, 0));\n",
+        &["18", "0"],
+    );
+    assert_all(
+        "let z = 2;\nlet mut k = 0;\nlet mut s = 0;\nwhile k < 3 { let q = 6 / z; s = s + q; k = k + 1; }\nprint(s);\n",
+        &["9"],
+    );
+}
+
+#[test]
+fn output_before_a_division_by_zero_is_not_lost() {
+    // The print comes first, so the division must stay behind it.
+    let src = "fn f(z: i64) -> i64 { let mut k = 0; while k < 2 { print(k); let q = 1 / z; k = k + 1 + q; } k }\n";
+    let hir = cjc_hir::AstLowering::new().lower_program(&parse(src));
+    let mir = cjc_mir::HirToMir::new().lower_program(&hir);
+    let f = mir.functions.iter().find(|f| f.name == "f").unwrap();
+    let licm = cjc_mir::optimize::optimize_function_with_passes(f, &["licm".to_string()]);
+    assert!(licm.body.stmts.iter().all(|s| !matches!(s, cjc_mir::MirStmt::If { .. })));
+}

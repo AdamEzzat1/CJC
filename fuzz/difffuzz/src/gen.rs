@@ -58,15 +58,14 @@ pub struct KnownGap {
 }
 
 pub const KNOWN_GAPS: &[KnownGap] = &[KnownGap {
-    id: "optimizer-moves-errors",
-    reference: "docs/journal/0008-differential-fuzzer.md: `--mir-opt` deletes an unused operation that \
-                would fail, and hoists one out of a loop that runs zero times",
+    id: "optimizer-moves-shape-errors",
+    reference: "docs/journal/0008-differential-fuzzer.md, B6: `--mir-opt` may delete an unused tensor \
+                operation whose shapes do not match, or hoist it out of a loop that runs zero times",
     matches: |e| {
-        let Op::Bin(op) = e.op else { return false };
+        if !matches!(e.op, Op::Bin(_)) {
+            return false;
+        }
         match (&e.args[0].ty, &e.args[1].ty) {
-            (Ty::Int, Ty::Int) => {
-                matches!(op, "/" | "%") && !matches!(e.args[1].op, Op::Int(n) if n != 0)
-            }
             (Ty::Tensor(a), Ty::Tensor(b)) => {
                 a.iter().rev().zip(b.iter().rev()).any(|(x, y)| x != y && *x != 1 && *y != 1)
             }

@@ -7,7 +7,7 @@
 - **Owner decision (2026-12-18):** "Approve recommended" (Q1–Q6 of the design)
 - **Commit(s):** `cc85285` (B1, B2), `0ac30d0` (B3 to B5), and the commit that adds this file
   (branch `claude/dapp-phase2-fuzzer`)
-- **Status:** workspace suite 12,646 passed, 0 failed; five bugs fixed, B6 open. `same_outcome`
+- **Status:** workspace suite 12,651 passed, 0 failed; B1 to B5 fixed, B6 fixed for division by zero. `same_outcome`
   awaits Adam.
 
 ## The problem
@@ -33,7 +33,7 @@ five methods worked in only one of them.
 | B3 | DCE deleted a top-level `let` read only by functions: `let k = 3; fn f() -> i64 { k }` | "undefined variable" under `--mir-opt` | fixed |
 | B4 | DCE inlined a constant `if` without its scope, so a `let` inside overwrote an outer variable | **silent wrong result** under `--mir-opt` | fixed |
 | B5 | A constant `if` in last position lost its value: `fn f() -> i64 { if true { 3 } else { 4 } }` | **silent wrong result** (`void`) under `--mir-opt` | fixed |
-| B6 | DCE deletes an unused operation that would fail; LICM hoists one out of a loop that runs zero times | an error disappears, or a **correct program fails**, under `--mir-opt` | **open, owner decision** |
+| B6 | DCE deletes an unused operation that would fail; LICM hoists one out of a loop that runs zero times | an error disappears, or a **correct program fails**, under `--mir-opt` | fixed for division by zero; the rest accepted (below) |
 
 B4 is Phase 1's M3, which step 4 recorded as "not reproduced". It does reproduce: the condition
 has to be the literal `true` or `false` when DCE runs.
@@ -45,7 +45,7 @@ the LICM half of B6 was found by hand while measuring the DCE half. B3 to B5 hav
 **B6 in detail.** `is_pure_expr` counts arithmetic as removable and movable, but `1 / z`, a shape
 mismatch and `"a" - 1` can all fail. Parameter annotations are not enforced at run time
 (`fn f(n: i64)` accepts a string), so the optimizer cannot use them to prove an operation safe. Until
-it is decided, B6 is the one entry in the fuzzer's known-gap list (`--with-gaps` includes it).
+it was decided (see "B6: the narrow rule"), B6 was the one entry in the fuzzer's known-gap list (`--with-gaps` included it).
 
 ## Does the fuzzer work? (D6)
 
@@ -101,6 +101,63 @@ form, a field write, cannot be generated at all, because there are no structs ye
   `tests/milestone_2_4/optimizer` rightly failed. The fix now keeps only globals that a function reads.
   No existing test was changed.
 - The mutant rounds ran before that correction; the mutated lines are not in the corrected code.
+
+## B6: the narrow rule (2026-12-19)
+
+**Owner decision:** "Narrow rule". The optimizer may not delete or hoist a `/` or `%` that could be an
+integer division by zero. It may still lose or move a type or shape error.
+
+- *Rejected, strict rule (protect everything that can fail):* exact, but MIR has no types, so almost
+  any arithmetic on a variable can fail and hoisting would nearly stop.
+- `is_removable_expr` in `crates/cjc-mir/src/optimize.rs` now guards DCE and LICM. A division is safe if
+  its divisor is a nonzero integer literal, or if either operand contains a float literal. CSE is
+  unchanged: it only reuses a value that was already computed.
+- **Cost:** `x / y` on float variables is no longer hoisted or removed either, since MIR cannot tell it
+  from an integer division. Measured below.
+- **Measured cost before guarded hoisting, below** (2026-12-19; `a586df4` against this change; 9 interleaved rounds of 7 runs; release
+  build with LTO; i7-11390H, not idle; `--mir-mono` / `--mir-opt`; outputs identical):
+
+  | `while` loop whose body has | new / old time |
+  |---|---|
+  | `let q = x / y` and one addition | 1.27 / 1.29 |
+  | the same division and about ten other operations | 1.08 / 1.09 |
+  | an unused `x / y` | 1.25 / 1.27 |
+  | a 4,096-element tensor divided by a variable | 5.0 / 4.9 |
+  | controls: `x / 7.0`, `x * y` | 0.98 to 1.02 |
+
+  That is about 47 ns per pass for a float division. Only 3 of the 500 functions in the repository's 177
+  `.cjcl` files (176 parse) optimize differently, and in each the division runs once, outside any loop.
+  Two were timed: no clear change, but at 0.5 to 2 ms they are too short to resolve a small one. The
+  third was not timed.
+  Evidence: `bench_results/phase2_step1/narrow_rule/speed/`.
+- Tests: three in `tests/mir_opt_miscompile.rs` (two more with guarded hoisting). The fuzzer's known gap now covers only shape errors, so
+  division by zero is part of every run.
+
+- 180,000 programs (seeds from 4,000,000, and from 5,000,000 with `--with-gaps`), no disagreement:
+  `bench_results/phase2_step1/narrow_rule/`. The remaining gap is real but was not hit there; a probe
+  shows it (`let u = a + b` with shapes `[2]` and `[3]`).
+- Workspace suite: 12,649 passed, 0 failed, 125 ignored (346 binaries).
+
+### Guarded hoisting (owner: "Reduce the cost first", 2026-12-19)
+
+LICM now turns `while c { let q = x / y; .. }` into `if c { let q = x / y; while c { .. } }`. A loop that
+runs zero times still never divides, and no types are needed.
+
+- **Only when exact:** `c` is pure, because it is evaluated once more, and every statement before the
+  `let` is a `let` or variable assignment with a pure right-hand side. A `break`, `return`, `print`
+  or any call first (even `sqrt`) keeps the division in the loop, at the cost measured above.
+- *Rejected:* trusting declared types such as `x: f64`. They are not enforced at run time.
+- **Cost now,** against `a586df4`: float cases 0.96 to 1.03, controls 0.91 to 1.03 (9 rounds, noisier
+  than before), tensor case 0.98 to 1.02 (31 rounds; one 9-round run gave 1.17). No slowdown left that
+  this benchmark can see.
+- DCE is unchanged: an unused division that may fail stays, once per loop if it was hoisted.
+- In a nested loop the division moves out of the inner loop only.
+- Suite: 12,651 passed, 0 failed, 125 ignored. Fuzzer: 180,000 new programs (seeds from 6,000,000 and
+  7,000,000), no disagreement.
+- **The fuzzer does not test this change well.** Two planted faults (no guard; ignoring the statements
+  before the division) are caught by the unit tests, but by neither 60,000-program fuzz run. The
+  generator rarely puts a loop-invariant division by a possible zero in a loop. To fix in step 2.
+- Evidence: `bench_results/phase2_step1/narrow_rule/guarded/`.
 
 ## Deviations from the design
 

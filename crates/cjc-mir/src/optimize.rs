@@ -853,7 +853,7 @@ fn dce_body_in(body: &mut MirBody, lets: Lets) {
                     Lets::KeepAll => true,
                     Lets::KeepNamed(names) => names.contains(name),
                 };
-                !keep && !used_vars.contains(name.as_str()) && is_pure_expr(init)
+                !keep && !used_vars.contains(name.as_str()) && is_removable_expr(init)
             }
             _ => false,
         };
@@ -1000,6 +1000,53 @@ fn is_pure_expr(expr: &MirExpr) -> bool {
         | MirExprKind::LinalgCholesky { .. }
         | MirExprKind::LinalgInv { .. }
         | MirExprKind::Broadcast { .. } => false,
+    }
+}
+
+/// Whether `expr` may be deleted, or evaluated when the program would not have
+/// evaluated it: it is pure and holds no division or modulo that could be an
+/// integer one by zero.
+///
+/// Owner decision (Phase 2 step 1, journal 0008, B6): only division by zero is
+/// protected. Type and shape errors (`"a" - 1`, adding tensors whose shapes do
+/// not match) may still disappear, because ruling them out needs types that
+/// MIR does not have.
+fn is_removable_expr(expr: &MirExpr) -> bool {
+    is_pure_expr(expr) && !may_divide_by_zero(expr)
+}
+
+/// For pure expressions; every other kind counts as `true`.
+fn may_divide_by_zero(expr: &MirExpr) -> bool {
+    match &expr.kind {
+        MirExprKind::Binary { op, left, right } => {
+            let divides = matches!(op, BinOp::Div | BinOp::Mod)
+                && !matches!(right.kind, MirExprKind::IntLit(n) if n != 0)
+                && !is_surely_float(left)
+                && !is_surely_float(right);
+            divides || may_divide_by_zero(left) || may_divide_by_zero(right)
+        }
+        MirExprKind::Unary { operand, .. } => may_divide_by_zero(operand),
+        MirExprKind::Field { object, .. } => may_divide_by_zero(object),
+        MirExprKind::TupleLit(es)
+        | MirExprKind::ArrayLit(es)
+        | MirExprKind::VariantLit { fields: es, .. } => es.iter().any(may_divide_by_zero),
+        MirExprKind::TensorLit { rows } => rows.iter().flatten().any(may_divide_by_zero),
+        MirExprKind::StructLit { fields, .. } => fields.iter().any(|(_, e)| may_divide_by_zero(e)),
+        _ => !is_pure_expr(expr),
+    }
+}
+
+/// Arithmetic with a float literal in it never yields an Int.
+fn is_surely_float(expr: &MirExpr) -> bool {
+    match &expr.kind {
+        MirExprKind::FloatLit(_) => true,
+        MirExprKind::Unary { op: UnaryOp::Neg, operand } => is_surely_float(operand),
+        MirExprKind::Binary {
+            op: BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Mod | BinOp::Pow,
+            left,
+            right,
+        } => is_surely_float(left) || is_surely_float(right),
+        _ => false,
     }
 }
 
@@ -1653,12 +1700,24 @@ fn licm_body(body: &mut MirBody) -> usize {
             for (j, n) in names.iter().enumerate() {
                 if j != i { outside.extend(n.iter().cloned()); }
             }
-            let (hoisted, remaining_body) = hoist_invariants(&cond, loop_body, &outside);
+            let Hoisted { free, guarded, body: remaining_body } =
+                hoist_invariants(&cond, loop_body, &outside);
             // Each hoisted statement is one rewrite opportunity — the
             // deterministic LICM training signal.
-            count += hoisted.len();
-            new_stmts.extend(hoisted);
-            new_stmts.push(MirStmt::While { cond, body: remaining_body });
+            count += free.len() + guarded.len();
+            new_stmts.extend(free);
+            if guarded.is_empty() {
+                new_stmts.push(MirStmt::While { cond, body: remaining_body });
+            } else {
+                // `if cond { <guarded>; while cond { .. } }`
+                let mut stmts = guarded;
+                stmts.push(MirStmt::While { cond: cond.clone(), body: remaining_body });
+                new_stmts.push(MirStmt::If {
+                    cond,
+                    then_body: MirBody { stmts, result: None },
+                    else_body: None,
+                });
+            }
         } else {
             new_stmts.push(stmt);
         }
@@ -1667,10 +1726,25 @@ fn licm_body(body: &mut MirBody) -> usize {
     count
 }
 
+/// What [`hoist_invariants`] took out of a loop.
+struct Hoisted {
+    /// Cannot divide by zero: placed before the loop.
+    free: Vec<MirStmt>,
+    /// May divide by zero: placed before the loop, but only evaluated if the
+    /// loop runs at least once.
+    guarded: Vec<MirStmt>,
+    body: MirBody,
+}
+
 /// Try to hoist loop-invariant let-bindings out of a while body.
 ///
 /// A `let` binding is hoisted only if ALL of the following hold:
-/// 1. Its initializer is pure (no side effects).
+/// 1. Its initializer is pure. If it may divide by zero
+///    ([`may_divide_by_zero`]) it is only evaluated when the loop runs
+///    (`guarded`), and then only if the first iteration was bound to reach
+///    it: the condition is pure, since the guard evaluates it once more, and
+///    every statement before the `let` is [`is_plain_stmt`], so none can
+///    leave the loop, print or fail with another error first.
 /// 2. The initializer reads no variable that the loop (condition, body or
 ///    tail expression) binds or writes, where a write to `p.f` or `p[i]`
 ///    writes `p`. Finding M2 (Phase 1 step 4): field writes were not
@@ -1692,12 +1766,14 @@ fn hoist_invariants(
     cond: &MirExpr,
     loop_body: MirBody,
     outside: &BTreeSet<String>,
-) -> (Vec<MirStmt>, MirBody) {
+) -> Hoisted {
     let mut changed = VarEffects::default();
     effects_expr(cond, &mut changed);
     effects_body(&loop_body, &mut changed);
 
-    let mut hoisted = Vec::new();
+    let mut free = Vec::new();
+    let mut guarded = Vec::new();
+    let mut always_reached = is_pure_expr(cond);
     let mut remaining: Vec<MirStmt> = Vec::new();
     let mut read_so_far = BTreeSet::new();
 
@@ -1705,14 +1781,17 @@ fn hoist_invariants(
         if let MirStmt::Let { ref name, ref init, mutable, alloc_hint, slot } = stmt {
             let mut reads = BTreeSet::new();
             collect_used_vars_expr(init, &mut reads);
+            let can_fail = may_divide_by_zero(init);
             if is_pure_expr(init)
+                && (!can_fail || always_reached)
                 && !reads.iter().any(|r| changed.touches(r))
                 && changed.bound_count(name) == 1
                 && !changed.assigned.contains(name)
                 && !read_so_far.contains(name)
                 && !outside.contains(name)
             {
-                hoisted.push(MirStmt::Let {
+                let to = if can_fail { &mut guarded } else { &mut free };
+                to.push(MirStmt::Let {
                     name: name.clone(),
                     mutable,
                     init: init.clone(),
@@ -1723,10 +1802,24 @@ fn hoist_invariants(
             }
         }
         collect_used_vars_stmt(&stmt, &mut read_so_far);
+        always_reached &= is_plain_stmt(&stmt);
         remaining.push(stmt);
     }
 
-    (hoisted, MirBody { stmts: remaining, result: loop_body.result })
+    Hoisted { free, guarded, body: MirBody { stmts: remaining, result: loop_body.result } }
+}
+
+/// `let x = e` or `x = e` with a pure `e`: control always continues after it
+/// and it has no effect outside the program's variables.
+fn is_plain_stmt(stmt: &MirStmt) -> bool {
+    match stmt {
+        MirStmt::Let { init, .. } => is_pure_expr(init),
+        MirStmt::Expr(MirExpr { kind: MirExprKind::Assign { target, value } }) => {
+            matches!(target.kind, MirExprKind::Var(_) | MirExprKind::VarLocal { .. })
+                && is_pure_expr(value)
+        }
+        _ => false,
+    }
 }
 
 /// Every name a statement reads, binds or writes.
