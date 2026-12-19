@@ -48,7 +48,7 @@ fn every_rewrite_still_applies() {
     for name in [
         "+ tensor", "- tensor", "* tensor", "/ tensor", "tensor / scalar", "scalar - tensor", "neg tensor",
         ".add", ".sub", ".mul", ".scalar_mul", ".neg", ".abs", ".transpose", ".transpose_last_two",
-        ".reshape", ".view_reshape", ".set", "tensor_slice()", ".matmul", "matmul()", ".bmm",
+        ".reshape", ".view_reshape", ".set", "tensor_slice()", ".mean_axis", ".matmul", "matmul()", ".bmm",
     ] {
         assert!(applies(Relation::Scalar, name) >= 3, "Scalar no longer applies to {name}");
     }

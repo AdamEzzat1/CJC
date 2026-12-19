@@ -4,7 +4,8 @@
   "This phase shows whether evolution is worth doing."
 - **Base:** `ce35d09`. Phase 1 is not merged; its learning gates are still open.
 - **Status:** approved 2026-12-18 ("Approve recommended": Q1–Q6 as recommended). Steps 1
-  and 2 done except `same_outcome` (journals 0008, 0009).
+  and 2 done except `same_outcome` (journals 0008, 0009). Q6 done (journal 0010), before step 3 on Adam's
+  decision of 2026-12-19.
 
 ## 1. Audit: what exists
 

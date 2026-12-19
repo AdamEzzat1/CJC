@@ -3,8 +3,8 @@
 - **Date:** 2026-12-19
 - **Phase / step:** Phase 2 step 2 (design: `docs/program/PHASE2-DESIGN.md`, tiers B and C)
 - **Claims:** C-38, C-39
-- **Commit(s):** the commit that adds this file (on `fc6c6c0`, branch `claude/dapp-phase2-fuzzer`)
-- **Status:** workspace suite 12,655 passed, 0 failed. One bug found, not fixed: tensor / scalar rounding (owner decision).
+- **Commit(s):** `8404847` (on `fc6c6c0`, branch `claude/dapp-phase2-fuzzer`)
+- **Status:** workspace suite 12,655 passed, 0 failed. One bug found: tensor / scalar rounding, fixed in journal 0010.
 
 ## The problem
 
@@ -38,7 +38,7 @@ also had two planted faults that 60,000 programs each did not show.
 
 **Tensor / scalar is computed as `t * (1/s)`**, in every executor. Tier C (`Scalar`) finds it with
 `--with-gaps` and no hint, within 120 programs. The design expected it only from the teachers in step 3.
-It stays a known gap: fixing it changes output bits (Q6).
+It was a known gap until fixed on the owner's decision (journal 0010).
 
 ## Does the fuzzer work?
 

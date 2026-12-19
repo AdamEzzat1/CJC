@@ -41,6 +41,29 @@ fn int_and_tensor_arithmetic() {
     assert_tensor("3 / a", &[3], &[3.0 / 1.5, 3.0 / -2.0, 3.0 / 0.1]);
 }
 
+/// Was computed as `t * (1 / s)`, two roundings instead of one (found by
+/// `cjc-difffuzz`, journal 0010).
+#[test]
+fn dividing_a_tensor_by_a_scalar_rounds_once() {
+    let t = |x: f64| format!("Tensor.from_vec([{x:?}], [1])");
+    assert_tensor(&format!("{} / 49", t(49.0)), &[1], &[1.0]);
+    assert_tensor(&format!("{} / 3.0", t(5.0)), &[1], &[5.0 / 3.0]);
+    assert_tensor("a / 3", &[3], &[1.5 / 3.0, -2.0 / 3.0, 0.1 / 3.0]);
+    // Here `1 / s` overflows to infinity, so `t * (1 / s)` gave NaN and infinity.
+    assert_tensor("Tensor.from_vec([0.0, 1.0], [2]) / 1e-310", &[2], &[0.0, 1.0 / 1e-310]);
+    assert_tensor("Tensor.from_vec([1e-310], [1]) / 1e-310", &[1], &[1.0]);
+    // Dividing by zero is unchanged.
+    assert_tensor("Tensor.from_vec([1.0, -1.0], [2]) / 0", &[2], &[f64::INFINITY, f64::NEG_INFINITY]);
+}
+
+/// Had the same two roundings, as `sum * (1 / n)`.
+#[test]
+fn mean_axis_rounds_once() {
+    // 49 ones: 49 * (1 / 49) is 0.9999999999999999.
+    assert_tensor("Tensor.ones([49, 1]).mean_axis(0)", &[1, 1], &[1.0]);
+    assert_tensor("Tensor.from_vec([1.0, 1.0, 3.0], [1, 3]).mean_axis(1)", &[1, 1], &[5.0 / 3.0]);
+}
+
 #[test]
 fn tensor_methods() {
     assert_tensor("a.neg()", &[3], &[-1.5, 2.0, -0.1]);

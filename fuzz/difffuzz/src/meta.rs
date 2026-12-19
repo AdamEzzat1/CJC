@@ -27,11 +27,7 @@ pub const RELATIONS: [Relation; 3] = [Relation::Copy, Relation::Scalar, Relation
 
 /// Accepted or undecided differences, skipped unless gaps are asked for:
 /// relation, operation, where it is recorded.
-pub const KNOWN_GAPS: &[(Relation, &str, &str)] = &[(
-    Relation::Scalar,
-    "tensor / scalar",
-    "docs/program/PHASE2-DESIGN.md, Q6: computed as `t * (1/s)`, two roundings instead of one",
-)];
+pub const KNOWN_GAPS: &[(Relation, &str, &str)] = &[];
 
 /// Signature of the first relation that `p` breaks. `base` is its outcome in
 /// plain MIR; `tried` counts the rewritten programs that ran.
@@ -198,6 +194,14 @@ fn scalar(e: &Expr, q: &[Expr]) -> Option<Expr> {
             let from = shape(&q[0])?;
             let items = (0..from.iter().product()).map(|k| get(&q[0], unflatten(k, from)));
             Some(from_items(items.collect(), out))
+        }
+        // The sum is compensated, so only the division is rewritten.
+        Op::Method("mean_axis") => {
+            let Op::Int(axis) = e.args[1].op else { return None };
+            let n = *shape(&q[0])?.get(usize::try_from(axis).ok()?)?;
+            let sum = Expr::new(Op::Method("sum_axis"), q.to_vec(), e.ty.clone());
+            let n = leaf(Op::Float(n as f64), Ty::Float);
+            Some(Expr::new(Op::Bin("/"), vec![sum, n], e.ty.clone()))
         }
         Op::Slice(starts) => {
             each(&|at| get(&q[0], at.iter().zip(starts).map(|(i, s)| i + s).collect()))

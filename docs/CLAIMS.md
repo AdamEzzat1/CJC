@@ -398,7 +398,7 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 
 ### C-39 "A tensor operation equals the same scalar operation on each element, to the bit"
 - **Verdict:** QUALIFIED · ENFORCED (1,200 programs) · TESTED (campaign)
-- **As tested:** 90,000 generated programs with 113,181 rewrites, no difference, except the known one:
-  **tensor / scalar is computed as `t * (1/s)`** and can differ in the last bit (journal 0009, Q6).
+- **As tested:** 90,000 generated programs with 113,181 rewrites found one difference, tensor / scalar,
+  now fixed (journal 0010); then 40,000 programs with 76,327 rewrites and no known gap, no difference.
 - **Scope:** axes of at most 17; `+ - * /`, negation, `abs`, `matmul`, `bmm`, transpose, reshape,
-  slice, `set`. The same runs check a view against its copy and a row against that row alone.
+  slice, `set`; `mean_axis` against `sum_axis / n`. The same runs check a view against its copy and a row against that row alone.

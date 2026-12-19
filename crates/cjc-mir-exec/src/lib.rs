@@ -1837,7 +1837,7 @@ impl MirExecutor {
             // Tensor x Float (scalar broadcast)
             (Value::Tensor(t), Value::Float(s)) => match op {
                 BinOp::Mul => Ok(Value::Tensor(t.scalar_mul(*s))),
-                BinOp::Div => Ok(Value::Tensor(t.scalar_mul(1.0 / *s))),
+                BinOp::Div => Ok(Value::Tensor(t.map(|x| x / *s))),
                 BinOp::Add => Ok(Value::Tensor(t.map(|x| x + *s))),
                 BinOp::Sub => Ok(Value::Tensor(t.map(|x| x - *s))),
                 _ => Err(MirExecError::Runtime(format!(
@@ -1857,7 +1857,7 @@ impl MirExecutor {
             // Tensor x Int (scalar broadcast, promote to float)
             (Value::Tensor(t), Value::Int(s)) => match op {
                 BinOp::Mul => Ok(Value::Tensor(t.scalar_mul(*s as f64))),
-                BinOp::Div => Ok(Value::Tensor(t.scalar_mul(1.0 / *s as f64))),
+                BinOp::Div => Ok(Value::Tensor(t.map(|x| x / *s as f64))),
                 BinOp::Add => Ok(Value::Tensor(t.map(|x| x + *s as f64))),
                 BinOp::Sub => Ok(Value::Tensor(t.map(|x| x - *s as f64))),
                 _ => Err(MirExecError::Runtime(format!(
@@ -4101,7 +4101,7 @@ impl MirExecutor {
                     .sum_axis(axis)
                     .map_err(|e| MirExecError::Runtime(format!("{e}")))?;
                 let divisor = t.shape()[axis] as f64;
-                Ok(Value::Tensor(sum_t.scalar_mul(1.0 / divisor)))
+                Ok(Value::Tensor(sum_t.map(|x| x / divisor)))
             }
             (Value::Tensor(t), "max_axis") => {
                 if args.is_empty() {
