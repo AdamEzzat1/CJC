@@ -773,6 +773,8 @@ impl GradGraph {
     /// For a tensor of shape [batch, features], normalizes each feature across the batch.
     /// y = (x - mean(x)) / sqrt(var(x) + eps), where eps = 1e-5.
     /// For 1-D inputs, behaves identically to layer_norm.
+    /// With more axes, every position after the first axis is its own feature.
+    /// A batch of one row gives zeros, and no gradient.
     pub fn batch_norm(&mut self, a: usize) -> usize {
         let result = Self::batch_norm_forward(&self.tensors[a]);
         let idx = self.ops.len();
@@ -790,25 +792,9 @@ impl GradGraph {
     }
 
     /// Forward kernel of [`GradGraph::batch_norm`], shared with `reforward`.
+    /// Normalises each feature on its own, over the first axis.
     fn batch_norm_forward(a_t: &Tensor) -> Tensor {
-        use cjc_repro::KahanAccumulatorF64;
-        let data = a_t.to_vec();
-        let n = data.len() as f64;
-        let mut mean_acc = KahanAccumulatorF64::new();
-        for &v in &data {
-            mean_acc.add(v);
-        }
-        let mean = mean_acc.finalize() / n;
-        let mut var_acc = KahanAccumulatorF64::new();
-        for &v in &data {
-            let d = v - mean;
-            var_acc.add(d * d);
-        }
-        let var = var_acc.finalize() / n;
-        let eps = 1e-5;
-        let std = (var + eps).sqrt();
-        let normed: Vec<f64> = data.iter().map(|&x| (x - mean) / std).collect();
-        Tensor::from_vec_unchecked(normed, a_t.shape())
+        Tensor::from_vec_unchecked(rowwise::batch_norm(&a_t.to_vec(), a_t.shape()), a_t.shape())
     }
 
     /// Element-wise clamp to [min, max].
@@ -1671,42 +1657,12 @@ impl GradGraph {
                     accumulate_grad(&mut grads, a, &dx);
                 }
                 GradOp::BatchNorm(a) => {
-                    // Identical to LayerNorm backward for the per-tensor case
-                    use cjc_repro::KahanAccumulatorF64;
-                    let x_hat = &node_tensor;
-                    let x_hat_data = x_hat.to_vec();
-                    let grad_data = grad.to_vec();
-                    let n = x_hat_data.len() as f64;
-                    let a_val = self.tensors[a].clone();
-                    let a_data = a_val.to_vec();
-                    let mut mean_acc = KahanAccumulatorF64::new();
-                    for &v in &a_data {
-                        mean_acc.add(v);
-                    }
-                    let mean = mean_acc.finalize() / n;
-                    let mut var_acc = KahanAccumulatorF64::new();
-                    for &v in &a_data {
-                        let d = v - mean;
-                        var_acc.add(d * d);
-                    }
-                    let var = var_acc.finalize() / n;
-                    let eps = 1e-5;
-                    let std_val = (var + eps).sqrt();
-                    let mut mg_acc = KahanAccumulatorF64::new();
-                    for &g in &grad_data {
-                        mg_acc.add(g);
-                    }
-                    let mean_grad = mg_acc.finalize() / n;
-                    let mut mgx_acc = KahanAccumulatorF64::new();
-                    for (&g, &xh) in grad_data.iter().zip(x_hat_data.iter()) {
-                        mgx_acc.add(g * xh);
-                    }
-                    let mean_grad_xhat = mgx_acc.finalize() / n;
-                    let dx: Vec<f64> = grad_data.iter().zip(x_hat_data.iter())
-                        .map(|(&g, &xh)| (g - mean_grad - xh * mean_grad_xhat) / std_val)
-                        .collect();
-                    let grad_a = Tensor::from_vec_unchecked(dx, a_val.shape());
-                    accumulate_grad(&mut grads, a, &grad_a);
+                    let av = &self.tensors[a];
+                    let dx = rowwise::batch_norm_backward(
+                        &av.to_vec(), &node_tensor.to_vec(), &grad.to_vec(), av.shape(),
+                    );
+                    let dx = Tensor::from_vec_unchecked(dx, av.shape());
+                    accumulate_grad(&mut grads, a, &dx);
                 }
                 GradOp::Clamp { input, min, max } => {
                     // Gradient passes through where input is in [min, max], else 0
@@ -2966,30 +2922,12 @@ impl GradGraph {
                     accumulate_grad(&mut grads, *a, &dx);
                 }
                 GradOp::BatchNorm(a) => {
-                    use cjc_repro::KahanAccumulatorF64;
-                    let x_hat = &node_tensor;
-                    let x_hat_data = x_hat.to_vec();
-                    let grad_data = grad.to_vec();
-                    let n = x_hat_data.len() as f64;
-                    let a_val = self.tensors[*a].clone();
-                    let a_data = a_val.to_vec();
-                    let mut mean_acc = KahanAccumulatorF64::new();
-                    for &v in &a_data { mean_acc.add(v); }
-                    let mean = mean_acc.finalize() / n;
-                    let mut var_acc = KahanAccumulatorF64::new();
-                    for &v in &a_data { let d = v - mean; var_acc.add(d * d); }
-                    let var = var_acc.finalize() / n;
-                    let std_val = (var + 1e-5).sqrt();
-                    let mut mg_acc = KahanAccumulatorF64::new();
-                    for &g in &grad_data { mg_acc.add(g); }
-                    let mean_grad = mg_acc.finalize() / n;
-                    let mut mgx_acc = KahanAccumulatorF64::new();
-                    for (&g, &xh) in grad_data.iter().zip(x_hat_data.iter()) { mgx_acc.add(g * xh); }
-                    let mean_grad_xhat = mgx_acc.finalize() / n;
-                    let dx: Vec<f64> = grad_data.iter().zip(x_hat_data.iter())
-                        .map(|(&g, &xh)| (g - mean_grad - xh * mean_grad_xhat) / std_val)
-                        .collect();
-                    accumulate_grad(&mut grads, *a, &Tensor::from_vec_unchecked(dx, a_val.shape()));
+                    let av = &self.tensors[*a];
+                    let dx = rowwise::batch_norm_backward(
+                        &av.to_vec(), &node_tensor.to_vec(), &grad.to_vec(), av.shape(),
+                    );
+                    let dx = Tensor::from_vec_unchecked(dx, av.shape());
+                    accumulate_grad(&mut grads, *a, &dx);
                 }
                 GradOp::Clamp { input, min, max } => {
                     let a_val = self.tensors[*input].clone();
@@ -3445,6 +3383,29 @@ mod rowwise {
             );
         }
         out
+    }
+
+    /// `(batch, features)`: the first axis, and everything after it.
+    fn first_axis(shape: &[usize]) -> (usize, usize) {
+        let batch = shape.first().copied().unwrap_or(1);
+        (batch, shape.iter().skip(1).product())
+    }
+
+    /// Row-major `rows x cols` to `cols x rows`.
+    fn transposed(x: &[f64], rows: usize, cols: usize) -> Vec<f64> {
+        (0..cols).flat_map(|c| (0..rows).map(move |r| x[r * cols + c])).collect()
+    }
+
+    /// Each feature over the batch: [`layer_norm`] of the transposed data.
+    pub(super) fn batch_norm(x: &[f64], shape: &[usize]) -> Vec<f64> {
+        let (batch, features) = first_axis(shape);
+        transposed(&layer_norm(&transposed(x, batch, features), batch), features, batch)
+    }
+
+    pub(super) fn batch_norm_backward(x: &[f64], x_hat: &[f64], grad: &[f64], shape: &[usize]) -> Vec<f64> {
+        let (batch, features) = first_axis(shape);
+        let t = |v: &[f64]| transposed(v, batch, features);
+        transposed(&layer_norm_backward(&t(x), &t(x_hat), &t(grad), batch), features, batch)
     }
 }
 

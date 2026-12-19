@@ -25,3 +25,4 @@ not copied, and an interview version that serves as the answer key for the learn
 | [0016](0016-cross-entropy-gradient.md) | The `cross_entropy` gradient is right for targets with any sum | 2026-12-19 | C-42, G1 of journal 0013 |
 | [0017](0017-ln-silu-one-rounding.md) | `ln` and `silu` round the same way on every path | 2026-12-19 | C-42, G2 and G3 of journal 0013 |
 | [0018](0018-power-of-zero-slope.md) | The slope of `x^0` is 0, also at 0 | 2026-12-19 | C-42, G4 of journal 0013 |
+| [0019](0019-batch-norm-per-feature.md) | `batch_norm` normalises each feature | 2026-12-19 | C-42, H-16, G5 of journal 0013 |

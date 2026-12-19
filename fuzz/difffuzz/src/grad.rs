@@ -176,9 +176,7 @@ impl Maker {
                 n.args = vec![a, self.node(&want, false, |t| t.ndim() == 2 && t.shape()[0] == k)];
             }
             "transpose" => n.args = vec![self.node(&[2, 3], false, |t| t.ndim() == 2)],
-            // Known gap: it normalises the whole tensor, not each feature, so it
-            // stays out of larger graphs (DETERMINISM-HAZARDS.md).
-            "batch_norm" => n.args = vec![self.node(&if alone { s } else { vec![4] }, false, |t| alone || t.ndim() == 1)],
+            "batch_norm" => n.args = vec![self.node(&s, false, |_| true)],
             "cross_entropy" => {
                 let a = self.any();
                 let sa = self.g.tensor(a).shape().to_vec();

@@ -228,8 +228,10 @@ shared by forward, `reforward` and both backward passes (also closes the H-11 du
 these three). 1-D inputs keep their exact bits. AD `gather` on any axis other than 0 of a 2-D
 input read indices as flat positions; now one select-along-axis rule for every rank.
 
-**Still open:** `GradGraph::batch_norm` normalises the whole tensor, not per feature as its doc
-says (batch-dependent by definition either way). `cumsum` has no axis form.
+`GradGraph::batch_norm` normalised the whole tensor, not each feature as its doc says. Fixed in
+journal 0019 (batch-dependent by definition either way).
+
+**Still open:** `cumsum` has no axis form.
 
 ## H-17. Contiguous views on longer buffers (D1-correctness) — Fixed
 

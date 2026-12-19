@@ -193,3 +193,45 @@ fn other_powers_keep_their_slope_at_zero() {
         assert_eq!(both(&mut g, y, &t(&[1.0], &[1]), x), [vec![want], vec![want]], "{n}");
     }
 }
+
+/// It normalised the whole tensor. Each feature must equal the same feature alone,
+/// in the value, after `reforward` and in both gradients.
+#[test]
+fn batch_norm_normalises_each_feature_on_its_own() {
+    let (rows, cols) = (4, 6);
+    let x: Vec<f64> = (0..rows * cols).map(|i| ((i * 7 % 24) as f64 - 9.0) * 10f64.powi((i % cols) as i32 - 2)).collect();
+    let s: Vec<f64> = (0..rows * cols).map(|i| (i * 5 % 11) as f64 - 4.5).collect();
+    let column = |v: &[f64], c: usize| v.iter().skip(c).step_by(cols).copied().collect::<Vec<_>>();
+    let run = |x: &[f64], s: &[f64], shape: &[usize]| {
+        let mut g = GradGraph::new();
+        let p = g.parameter(t(x, shape));
+        let y = g.batch_norm(p);
+        let value = g.tensor(y).to_vec();
+        g.reforward(p, y).unwrap();
+        assert_eq!(bits(&g.tensor(y).to_vec()), bits(&value));
+        let [plain, seeded] = both(&mut g, y, &t(s, shape), p);
+        [value, plain, seeded]
+    };
+    for shape in [&[4, 6][..], &[4, 2, 3]] {
+        let whole = run(&x, &s, shape);
+        for c in 0..cols {
+            let alone = run(&column(&x, c), &column(&s, c), &[rows]);
+            for (w, a) in whole.iter().zip(&alone) {
+                assert_eq!(bits(&column(w, c)), bits(a), "{shape:?}, feature {c}");
+            }
+        }
+    }
+}
+
+/// One feature is the case that was right. It keeps the bits of `layer_norm`.
+#[test]
+fn batch_norm_of_one_feature_is_layer_norm() {
+    let x = t(&[0.3, -1.7, 2.9, 1e-3, 40.0], &[5]);
+    let mut g = GradGraph::new();
+    let p = g.input(x);
+    let (b, l) = (g.batch_norm(p), g.layer_norm(p));
+    assert_eq!(bits(&g.tensor(b).to_vec()), bits(&g.tensor(l).to_vec()));
+    let one_row = g.input(t(&[1.0, 2.0, 3.0], &[1, 3]));
+    let b = g.batch_norm(one_row);
+    assert_eq!(g.tensor(b).to_vec(), [0.0; 3]);
+}

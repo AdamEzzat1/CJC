@@ -424,8 +424,8 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **Verdict:** QUALIFIED · ENFORCED (CJC against itself, 1,500 graphs) · TESTED (campaign)
 - **As tested:** 11,941 random graphs over all 38 operations, after three fixes (journal 0013),
   and 6,000 more after the `cross_entropy` fix (journal 0016). Against itself 99,529 graphs, equal to
-  the bit except the sign of zeros (journal 0017). `pow(x, 0)` at 0 is fixed (journal 0018). Exceptions:
-  `batch_norm`, and lost digits in tails such as `1 - tanh^2` (Scholium job 0001).
+  the bit except the sign of zeros (journal 0017). `pow(x, 0)` at 0 is fixed (journal 0018), and so is
+  `batch_norm` (journal 0019). Exception: lost digits in tails such as `1 - tanh^2` (Scholium job 0001).
 - **Scope:** small tensors. Not at kinks such as `relu(0)`. No second derivatives.
 
 ### C-43 "CJC's unsafe code makes no bad memory access"
