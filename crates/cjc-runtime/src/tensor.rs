@@ -1264,12 +1264,13 @@ impl Tensor {
     }
 
     /// Argmax: index of the maximum element (first occurrence, deterministic).
+    /// The index of the first NaN, if there is one.
     pub fn argmax(&self) -> usize {
         let data = self.to_vec();
         let mut best_idx = 0;
         let mut best_val = f64::NEG_INFINITY;
         for (i, &v) in data.iter().enumerate() {
-            if v > best_val || (v == best_val && i < best_idx) {
+            if crate::extremum::above(v, best_val) {
                 best_val = v;
                 best_idx = i;
             }
@@ -1278,12 +1279,13 @@ impl Tensor {
     }
 
     /// Argmin: index of the minimum element (first occurrence, deterministic).
+    /// The index of the first NaN, if there is one.
     pub fn argmin(&self) -> usize {
         let data = self.to_vec();
         let mut best_idx = 0;
         let mut best_val = f64::INFINITY;
         for (i, &v) in data.iter().enumerate() {
-            if v < best_val || (v == best_val && i < best_idx) {
+            if crate::extremum::below(v, best_val) {
                 best_val = v;
                 best_idx = i;
             }
@@ -1291,10 +1293,10 @@ impl Tensor {
         best_idx
     }
 
-    /// Clamp all elements to [min, max].
+    /// Clamp all elements to [min, max]. NaN stays NaN.
     pub fn clamp(&self, min: f64, max: f64) -> Tensor {
         let data = self.to_vec();
-        let result: Vec<f64> = data.iter().map(|&x| x.max(min).min(max)).collect();
+        let result: Vec<f64> = data.iter().map(|&x| crate::extremum::clamp(x, min, max)).collect();
         Tensor::from_vec(result, &self.shape).unwrap()
     }
 
@@ -2293,7 +2295,7 @@ impl Tensor {
                     flat += idx * logical_strides[d];
                 }
                 let v = data[flat];
-                if v > best_val || (v.is_nan() && !best_val.is_nan()) {
+                if crate::extremum::above(v, best_val) {
                     best_val = v;
                     best_idx = k;
                 }
@@ -2353,7 +2355,7 @@ impl Tensor {
                     flat += idx * logical_strides[d];
                 }
                 let v = data[flat];
-                if v < best_val || (v.is_nan() && !best_val.is_nan()) {
+                if crate::extremum::below(v, best_val) {
                     best_val = v;
                     best_idx = k;
                 }

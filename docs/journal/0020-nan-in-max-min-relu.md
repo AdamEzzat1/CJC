@@ -46,6 +46,6 @@ Evidence: `bench_results/phase2_t3/`.
 
 - The teachers do not cover `max(a, b)`, `min(a, b)`, `broadcast2` and `relu` in the gradient graph. Only the tests do.
 - The speed was not measured.
-- **Related functions still hide NaN, and are not part of this decision:** `clamp` (NaN becomes the lower bound),
+- **Related functions still hid NaN, and were not part of this decision (fixed in journal 0022):** `clamp` (NaN becomes the lower bound),
   `argmax` and `argmin`, `cummax` and `cummin`, `window_max` and `window_min` (the result depends on where the NaN stands),
   and `Min` and `Max` in the older `DataFrame` aggregation (`eval_agg_expr`); the tidy verbs return NaN.

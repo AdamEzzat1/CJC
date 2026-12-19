@@ -1180,11 +1180,11 @@ fn eval_agg_expr(
                 AggFunc::Min => Ok(values
                     .iter()
                     .cloned()
-                    .fold(f64::INFINITY, f64::min)),
+                    .fold(f64::INFINITY, cjc_runtime::extremum::min)),
                 AggFunc::Max => Ok(values
                     .iter()
                     .cloned()
-                    .fold(f64::NEG_INFINITY, f64::max)),
+                    .fold(f64::NEG_INFINITY, cjc_runtime::extremum::max)),
                 AggFunc::Count => Ok(values.len() as f64),
             }
         }
@@ -2914,7 +2914,7 @@ fn eval_window_column(
             let mut result = Vec::with_capacity(nrows);
             let mut max = f64::NEG_INFINITY;
             for &v in &src {
-                if v > max { max = v; }
+                if cjc_runtime::extremum::above(v, max) { max = v; }
                 result.push(max);
             }
             Ok(Some(Column::Float(result)))
@@ -2924,7 +2924,7 @@ fn eval_window_column(
             let mut result = Vec::with_capacity(nrows);
             let mut min = f64::INFINITY;
             for &v in &src {
-                if v < min { min = v; }
+                if cjc_runtime::extremum::below(v, min) { min = v; }
                 result.push(min);
             }
             Ok(Some(Column::Float(result)))
@@ -3047,8 +3047,8 @@ fn eval_window_column(
                 while !deque.is_empty() && *deque.front().unwrap() + w <= i {
                     deque.pop_front();
                 }
-                // Remove elements >= current (maintain increasing monotonic deque)
-                while !deque.is_empty() && vals[*deque.back().unwrap()] >= vals[i] {
+                // Remove elements >= current (maintain increasing monotonic deque); NaN beats all
+                while !deque.is_empty() && !cjc_runtime::extremum::below(vals[*deque.back().unwrap()], vals[i]) {
                     deque.pop_back();
                 }
                 deque.push_back(i);
@@ -3066,8 +3066,8 @@ fn eval_window_column(
                 while !deque.is_empty() && *deque.front().unwrap() + w <= i {
                     deque.pop_front();
                 }
-                // Remove elements <= current (maintain decreasing monotonic deque)
-                while !deque.is_empty() && vals[*deque.back().unwrap()] <= vals[i] {
+                // Remove elements <= current (maintain decreasing monotonic deque); NaN beats all
+                while !deque.is_empty() && !cjc_runtime::extremum::above(vals[*deque.back().unwrap()], vals[i]) {
                     deque.pop_back();
                 }
                 deque.push_back(i);

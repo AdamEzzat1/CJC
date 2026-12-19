@@ -87,3 +87,70 @@ fn a_dense_layer_with_relu_shows_nan() {
     g.reforward(x, y).unwrap();
     assert!(g.tensor(y).to_vec()[0].is_nan());
 }
+
+#[test]
+fn searches_clamps_and_windows_show_nan() {
+    let out = run(r#"
+let nan = 0.0 / 0.0;
+let t = Tensor.from_vec([3.0, nan, 1.0, nan], [4]);
+print(argmax(t), argmin(t), argmax(Tensor.from_vec([1.0, 5.0, 5.0], [3])));
+print(clamp(t, 0.0, 2.0));
+print(clip_grad(nan, -1.0, 1.0), clip_grad(5.0, -1.0, 1.0));
+let a = [3.0, nan, 1.0, 4.0, 2.0];
+print(cummax(a)); print(cummin(a));
+print(window_max(a, 2)); print(window_min(a, 2));
+"#);
+    assert_eq!(out, [
+        "1 1 1", "Tensor(shape=[4], data=[2.0, NaN, 1.0, NaN])", "NaN 1",
+        "[3, NaN, NaN, NaN, NaN]", "[3, NaN, NaN, NaN, NaN]", "[NaN, NaN, 4, 4]", "[NaN, NaN, 1, 2]",
+    ]);
+}
+
+#[test]
+fn clamp_in_the_gradient_graph_shows_nan() {
+    let mut g = GradGraph::new();
+    let x = g.parameter(Tensor::from_vec(vec![f64::NAN, 5.0, 0.5], &[3]).unwrap());
+    let y = g.clamp(x, 0.0, 1.0);
+    for _ in 0..2 {
+        let v = g.tensor(y).to_vec();
+        assert!(v[0].is_nan() && v[1..] == [1.0, 0.5]);
+        g.reforward(x, y).unwrap();
+    }
+}
+
+/// The data-frame verbs, against the definition: the extremum of each window.
+#[test]
+fn data_frame_extrema_show_nan() {
+    use cjc_data::{AggFunc, Column, DExpr, DataFrame, Pipeline, TidyView};
+    let n = f64::NAN;
+    let x = vec![3.0, n, 1.0, 4.0, 2.0, 2.0, n, 0.0, 7.0];
+    let df = || DataFrame::from_columns(vec![
+        ("g".into(), Column::Str(vec!["a".into(); x.len()])),
+        ("x".into(), Column::Float(x.clone())),
+    ]).unwrap();
+    let col = || Box::new(DExpr::Col("x".into()));
+    let floats = |d: &DataFrame, name: &str| match d.get_column(name) {
+        Some(Column::Float(v)) => v.clone(),
+        other => panic!("{name}: {other:?}"),
+    };
+    let out = TidyView::from_df(df()).mutate(&[
+        ("up", DExpr::CumMax(col())),
+        ("down", DExpr::CumMin(col())),
+        ("high", DExpr::RollingMax("x".into(), 3)),
+        ("low", DExpr::RollingMin("x".into(), 3)),
+    ]).unwrap();
+    let out = out.borrow();
+    for i in 0..x.len() {
+        let fold = |from: usize, f: fn(f64, f64) -> f64| x[from..=i].iter().copied().reduce(|a, b| if a.is_nan() || b.is_nan() { n } else { f(a, b) }).unwrap();
+        let last = i.saturating_sub(2);
+        for (name, want) in [("up", fold(0, f64::max)), ("down", fold(0, f64::min)), ("high", fold(last, f64::max)), ("low", fold(last, f64::min))] {
+            let got = floats(&out, name)[i];
+            assert!(got == want || got.is_nan() && want.is_nan(), "{name}[{i}]: {got}, want {want}");
+        }
+    }
+    let sum = Pipeline::scan(df()).summarize(
+        vec!["g".into()],
+        vec![("lo".into(), DExpr::Agg(AggFunc::Min, col())), ("hi".into(), DExpr::Agg(AggFunc::Max, col()))],
+    ).collect().unwrap();
+    assert!(floats(&sum, "lo")[0].is_nan() && floats(&sum, "hi")[0].is_nan());
+}

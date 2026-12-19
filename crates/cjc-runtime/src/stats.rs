@@ -391,7 +391,7 @@ pub fn cummax(data: &[f64]) -> Vec<f64> {
     let mut mx = f64::NEG_INFINITY;
     let mut result = Vec::with_capacity(data.len());
     for &x in data {
-        if x > mx { mx = x; }
+        if crate::extremum::above(x, mx) { mx = x; }
         result.push(mx);
     }
     result
@@ -402,7 +402,7 @@ pub fn cummin(data: &[f64]) -> Vec<f64> {
     let mut mn = f64::INFINITY;
     let mut result = Vec::with_capacity(data.len());
     for &x in data {
-        if x < mn { mn = x; }
+        if crate::extremum::below(x, mn) { mn = x; }
         result.push(mn);
     }
     result

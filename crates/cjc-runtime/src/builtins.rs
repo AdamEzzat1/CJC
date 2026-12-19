@@ -4018,7 +4018,7 @@ pub fn dispatch_builtin(name: &str, args: &[Value]) -> Result<Option<Value>, Str
             };
             let min_val = match &args[1] { Value::Float(f) => *f, Value::Int(i) => *i as f64, _ => return Err("clip_grad min must be numeric".into()) };
             let max_val = match &args[2] { Value::Float(f) => *f, Value::Int(i) => *i as f64, _ => return Err("clip_grad max must be numeric".into()) };
-            Ok(Some(Value::Float(val.max(min_val).min(max_val))))
+            Ok(Some(Value::Float(crate::extremum::clamp(val, min_val, max_val))))
         }
         // grad_scale: scales a gradient value by a scalar factor
         "grad_scale" => {

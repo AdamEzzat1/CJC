@@ -802,7 +802,7 @@ impl GradGraph {
         let a_t = self.tensors[a].clone();
         let data = a_t.to_vec();
         let result = Tensor::from_vec_unchecked(
-            data.iter().map(|&x| x.max(min).min(max)).collect(),
+            data.iter().map(|&x| cjc_runtime::extremum::clamp(x, min, max)).collect(),
             a_t.shape(),
         );
         let idx = self.ops.len();
@@ -2448,7 +2448,7 @@ impl GradGraph {
                     let data = self.tensors[*input].to_vec();
                     let shape = self.tensors[*input].shape().to_vec();
                     Tensor::from_vec_unchecked(
-                        data.iter().map(|&x| x.max(min).min(max)).collect(),
+                        data.iter().map(|&x| cjc_runtime::extremum::clamp(x, min, max)).collect(),
                         &shape,
                     )
                 }

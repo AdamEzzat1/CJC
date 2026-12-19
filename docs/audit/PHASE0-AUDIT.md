@@ -111,6 +111,8 @@ builtins.** `oracles/` (Phase 0 step 6b) is the start of that oracle.
 
 ### A-03 [S1] `argmax`/`argmin` silently skip NaN
 
+- **Fixed 2026-12-19** (journals 0020 and 0022). The empty tensor is still open.
+
 - **Where:** `crates/cjc-runtime/src/tensor.rs:1370-1395`. **Confidence:** Confirmed
   (`a03_argmax_nan.cjcl`).
 - `argmax([3, NaN, 1, 2]) = 0`, `argmax([NaN, NaN]) = 0`, `argmax([1, 5, NaN]) = 1`. NumPy
