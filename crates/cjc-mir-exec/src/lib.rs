@@ -8021,6 +8021,14 @@ fn value_array_to_column(v: &Value, col_name: &str) -> Result<Column, MirExecErr
             }
             match &arr[0] {
                 Value::Float(_) | Value::Int(_) => {
+                    // An all-integer column stays one, as in `cjc-eval`.
+                    let ints: Option<Vec<i64>> = arr
+                        .iter()
+                        .map(|v| if let Value::Int(i) = v { Some(*i) } else { None })
+                        .collect();
+                    if let Some(ints) = ints {
+                        return Ok(Column::Int(ints));
+                    }
                     let mut floats = Vec::with_capacity(arr.len());
                     for v in arr.iter() {
                         match v {
