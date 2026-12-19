@@ -29,3 +29,4 @@ not copied, and an interview version that serves as the answer key for the learn
 | [0020](0020-nan-in-max-min-relu.md) | `max`, `min` and `relu` let NaN through | 2026-12-19 | C-40, T3 of journal 0011 |
 | [0021](0021-var-std-overflow.md) | `var` and `std` do not overflow needlessly | 2026-12-19 | C-40, T4 of journal 0011 |
 | [0022](0022-nan-in-clamp-argmax-windows.md) | `clamp`, `argmax`, running and sliding extrema let NaN through | 2026-12-19 | C-40, A-03 |
+| [0023](0023-missing-cells-in-joins.md) | A join marks missing cells with NaN | 2026-12-19 | C-41 |

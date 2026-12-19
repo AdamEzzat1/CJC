@@ -1525,7 +1525,9 @@ fn build_left_join_result(
         } else {
             name.clone()
         };
-        columns.push((out_name, gather_column_nullable(col, right_indices)));
+        let new_col = gather_column_nullable(col, right_indices)
+            .map_err(|value| DataError::InvalidOperation(TidyError::inexact(name, value).to_string()))?;
+        columns.push((out_name, new_col));
     }
 
     Ok(DataFrame { columns })
@@ -1549,15 +1551,31 @@ fn gather_column(col: &Column, indices: &[usize]) -> Column {
     }
 }
 
-fn gather_column_nullable(col: &Column, indices: &[Option<usize>]) -> Column {
+/// `x` as a float, or `Err(x)` if that would round it.
+pub(crate) fn exact_f64(x: i64) -> Result<f64, i64> {
+    let f = x as f64;
+    if f as i128 == x as i128 { Ok(f) } else { Err(x) }
+}
+
+/// Gather rows, where `None` is a missing cell. Integers, booleans and dates have no
+/// value for "missing", so a column with a missing cell becomes Float, with NaN there
+/// (booleans give 1 and 0). `Err` is an integer that Float cannot hold exactly.
+fn gather_column_nullable(col: &Column, indices: &[Option<usize>]) -> Result<Column, i64> {
     if matches!(col, Column::CategoricalAdaptive(_)) {
         return gather_column_nullable(&col.to_legacy_categorical(), indices);
     }
-    match col {
-        Column::Int(v) => Column::Int(indices.iter().map(|opt| opt.map_or(0, |i| v[i])).collect()),
+    if let Some(all) = indices.iter().copied().collect::<Option<Vec<usize>>>() {
+        return Ok(gather_column(col, &all));
+    }
+    Ok(match col {
+        Column::Int(v) | Column::DateTime(v) => Column::Float(
+            indices.iter().map(|opt| opt.map_or(Ok(f64::NAN), |i| exact_f64(v[i]))).collect::<Result<_, _>>()?,
+        ),
         Column::Float(v) => Column::Float(indices.iter().map(|opt| opt.map_or(f64::NAN, |i| v[i])).collect()),
         Column::Str(v) => Column::Str(indices.iter().map(|opt| opt.map_or_else(String::new, |i| v[i].clone())).collect()),
-        Column::Bool(v) => Column::Bool(indices.iter().map(|opt| opt.map_or(false, |i| v[i])).collect()),
+        Column::Bool(v) => Column::Float(
+            indices.iter().map(|opt| opt.map_or(f64::NAN, |i| f64::from(u8::from(v[i])))).collect(),
+        ),
         Column::Categorical { levels, codes } => {
             // A missing row gets the level "", like a string column. If the level is
             // new it goes first: "" is the smallest string, so sorted levels stay sorted.
@@ -1574,9 +1592,8 @@ fn gather_column_nullable(col: &Column, indices: &[Option<usize>]) -> Column {
                 codes: indices.iter().map(|opt| opt.map_or(missing, |i| codes[i] + shift)).collect(),
             }
         }
-        Column::DateTime(v) => Column::DateTime(indices.iter().map(|opt| opt.map_or(0, |i| v[i])).collect()),
         Column::CategoricalAdaptive(_) => unreachable!("handled by early return"),
-    }
+    })
 }
 
 // â"€â"€ Tests â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€
@@ -2819,6 +2836,9 @@ pub enum TidyError {
     EmptyGroup,
     /// Phase 17: too many distinct levels for a u16 FctColumn.
     CapacityExceeded { limit: usize, got: usize },
+    /// An integer column gets a missing cell and would become Float, which cannot
+    /// hold this value exactly.
+    InexactInteger { column: String, value: i64 },
 }
 
 impl fmt::Display for TidyError {
@@ -2844,6 +2864,10 @@ impl fmt::Display for TidyError {
             TidyError::CapacityExceeded { limit, got } => {
                 write!(f, "factor capacity exceeded: limit {} distinct levels, got {}", limit, got)
             }
+            TidyError::InexactInteger { column, value } => write!(
+                f,
+                "column `{column}` has missing cells and would become Float, which cannot hold {value} exactly"
+            ),
         }
     }
 }
@@ -4694,7 +4718,11 @@ impl TidyView {
         build_join_frame(self, right, &left_rows, &right_rows, on, false)
     }
 
-    /// Left join: all left rows; matched right rows or nulls (0/NaN/""/false).
+    /// Left join: all left rows; matched right rows, or missing cells.
+    ///
+    /// A missing cell is `""` in a string column and NaN in any other. An integer,
+    /// boolean or date column with a missing cell becomes Float; without one it keeps
+    /// its type. An integer that Float cannot hold exactly is then an error.
     ///
     /// Row order: left outer loop order preserved, right matches ascending.
     pub fn left_join(
@@ -5156,7 +5184,7 @@ fn build_left_join_frame(
         if right_key_names.contains(name.as_str()) {
             continue;
         }
-        let new_col = gather_column_nullable(col, right_rows_opt);
+        let new_col = gather_column_nullable(col, right_rows_opt).map_err(|value| TidyError::inexact(name, value))?;
         columns.push((name.clone(), new_col));
     }
 
@@ -5479,6 +5507,9 @@ mod phase10_unit_tests {
 // â"€â"€ New TidyError variants â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€
 
 impl TidyError {
+    fn inexact(column: &str, value: i64) -> Self {
+        TidyError::InexactInteger { column: column.to_string(), value }
+    }
     /// Construct a schema mismatch error.
     pub fn schema_mismatch(msg: impl Into<String>) -> Self {
         TidyError::Internal(format!("schema mismatch: {}", msg.into()))
@@ -5680,20 +5711,34 @@ impl NullCol {
         }
     }
 
-    /// Convert to `Column`, filling nulls with type-appropriate zero-value.
-    /// Null Int â†’ 0, Null Float â†’ NaN, Null Str â†’ "", Null Bool â†’ false.
+    /// Convert to `Column`. A missing cell is `""` in a string column and NaN in any
+    /// other, so an integer or boolean column with a missing cell becomes Float.
+    /// `Err` is an integer that Float cannot hold exactly.
+    pub fn try_to_column_filled(&self) -> Result<Column, i64> {
+        self.filled(exact_f64)
+    }
+
+    /// [`NullCol::try_to_column_filled`], but integers that Float cannot hold are rounded.
     pub fn to_column_filled(&self) -> Column {
-        match self {
-            NullCol::Int(nc) => Column::Int(nc.values.clone()),
-            NullCol::Float(nc) => {
-                let v: Vec<f64> = (0..nc.len())
-                    .map(|i| if nc.is_null(i) { f64::NAN } else { nc.values[i] })
-                    .collect();
-                Column::Float(v)
-            }
+        self.filled(|x| Ok(x as f64)).expect("rounding does not fail")
+    }
+
+    fn filled(&self, float: impl Fn(i64) -> Result<f64, i64>) -> Result<Column, i64> {
+        let complete = (0..self.len()).all(|i| !self.is_null(i));
+        Ok(match self {
+            NullCol::Int(nc) if complete => Column::Int(nc.values.clone()),
+            NullCol::Bool(nc) if complete => Column::Bool(nc.values.clone()),
+            NullCol::Int(nc) => Column::Float(
+                (0..nc.len()).map(|i| nc.get(i).map_or(Ok(f64::NAN), |&x| float(x))).collect::<Result<_, _>>()?,
+            ),
+            NullCol::Bool(nc) => Column::Float(
+                (0..nc.len()).map(|i| nc.get(i).map_or(f64::NAN, |&x| f64::from(u8::from(x)))).collect(),
+            ),
+            NullCol::Float(nc) => Column::Float(
+                (0..nc.len()).map(|i| nc.get(i).copied().unwrap_or(f64::NAN)).collect(),
+            ),
             NullCol::Str(nc) => Column::Str(nc.values.clone()),
-            NullCol::Bool(nc) => Column::Bool(nc.values.clone()),
-        }
+        })
     }
 
     /// Get display string for a row (null â†’ "null").
@@ -5787,6 +5832,14 @@ impl NullableFrame {
     /// Convert to `TidyFrame` (filled), discarding null metadata.
     pub fn to_tidy_frame_filled(&self) -> TidyFrame {
         TidyFrame::from_df(self.to_dataframe_filled())
+    }
+
+    /// Convert to `TidyView`, with missing cells as in [`NullCol::try_to_column_filled`].
+    pub fn try_to_tidy_view_filled(&self) -> Result<TidyView, TidyError> {
+        let columns = self.columns.iter()
+            .map(|(n, c)| Ok((n.clone(), c.try_to_column_filled().map_err(|value| TidyError::inexact(n, value))?)))
+            .collect::<Result<_, TidyError>>()?;
+        Ok(TidyView::from_df(DataFrame { columns }))
     }
 
     /// Convert to `TidyView` (filled), discarding null metadata.
@@ -6829,7 +6882,7 @@ fn build_left_join_frame_with_suffix(
         } else {
             name.clone()
         };
-        let new_col = gather_column_nullable(col, right_rows_opt);
+        let new_col = gather_column_nullable(col, right_rows_opt).map_err(|value| TidyError::inexact(name, value))?;
         columns.push((out_name, new_col));
     }
 

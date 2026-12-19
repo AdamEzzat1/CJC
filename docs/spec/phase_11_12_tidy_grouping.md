@@ -48,7 +48,7 @@ The following invariants are tested and must not regress.
 | Property | Rule |
 |----------|------|
 | **Group order** | First-occurrence: groups are emitted in the order the first matching row appears in the visible row sequence. No hash-map nondeterminism. |
-| **Null / missing** | CJC has no `null` type for Int/Float/Bool. Str columns use `""` as sentinel for absent join keys in left outer joins. Int uses `i64::MIN` as the null sentinel. |
+| **Null / missing** | `Column` has no null. A missing cell is `""` in a Str column and NaN in any other, and an Int, Bool or DateTime column with a missing cell becomes Float (journal 0023). |
 | **NaN sort position** | In ascending sort, `NaN` sorts **last**. In descending sort, `NaN` sorts **first** (first ≡ largest). This mirrors R's `na.last = TRUE` default. |
 | **Stable sort** | `arrange()` uses Rust `slice::sort_by` (guaranteed stable). Equal rows preserve their original relative order. |
 | **Slice out-of-bounds** | `slice(start, end)` clamps to `[0, nrows]`. Never panics. |
@@ -57,7 +57,7 @@ The following invariants are tested and must not regress.
 | **Join key matching** | Keys are compared as strings (via `Display` on `Column`). Cross-type key matching (Int key on left, Str key on right with same printed value) is intentionally undefined — callers must use matching column types. |
 | **Join left-row order** | `inner_join` and `left_join` preserve the order of left rows. For each left row, matched right rows appear in their left-to-right order in the right frame. |
 | **Join right-lookup determinism** | The right-side lookup is built as a `Vec<(key_tuple, row_index)>` sorted by `(key, row_index)` before binary-search lookup. No HashMap. |
-| **Left join null fill** | Unmatched left rows yield the left columns unchanged, right columns filled with type-appropriate sentinels (`i64::MIN` for Int, `f64::NAN` for Float, `""` for Str, `false` for Bool). |
+| **Left join null fill** | Unmatched left rows yield the left columns unchanged, right columns get missing cells (see "Null / missing"). An integer that Float cannot hold exactly is then `TidyError::InexactInteger`. Without unmatched rows the types stay. |
 | **Empty group aggregate** | `count` → `0.0`, `sum` → `0.0`, `mean` → `f64::NAN`, `min/max` → `f64::NAN`, `first/last` → `TidyError::EmptyGroup`. |
 | **summarise output** | One row per group. First `K` columns are key columns (in `group_by` key order), followed by aggregate output columns. |
 | **arrange materialises** | `arrange()` always materialises a new `DataFrame` with all visible columns in sorted order. Returns a fresh `TidyView` (identity mask, identity projection) over the new frame. |
@@ -277,11 +277,12 @@ Stability: equal rows under all keys preserve original relative order.
 ### left_join
 
 - **Output columns**: same as `inner_join` (left cols + non-key right cols).
-- **Unmatched left rows**: included with right columns filled by type sentinels:
-  - `Column::Int` → `i64::MIN`
-  - `Column::Float` → `f64::NAN`
-  - `Column::Str` → `""`
-  - `Column::Bool` → `false`
+- **Unmatched left rows**: included with right columns holding missing cells:
+  - `Column::Int` → becomes `Column::Float`, with NaN; an error if Float cannot hold a value exactly
+  - `Column::Float` → NaN
+  - `Column::Str` and categorical → `""`
+  - `Column::Bool` → becomes `Column::Float`, with 1, 0 and NaN
+  - `Column::DateTime` → becomes `Column::Float` (milliseconds), with NaN
 - **Matched left rows**: expanded to one output row per right match, same as inner_join.
 - **Left row order preserved**.
 - **Materialises**: returns `TidyFrame`.
@@ -490,8 +491,8 @@ the MIR/optimizer/parity/milestone suites.)
    on left matching Str on right) are not detected at validation time — they will simply
    fail to match. Future phases should add key-type validation at `resolve_join_keys()`.
 
-3. **Left-join null sentinels** are type-specific magic values (`i64::MIN`, `f64::NAN`,
-   `""`, `false`). CJC has no first-class `null` type in the current runtime. A proper
+3. **Missing cells of a left join** change the type of an Int, Bool or DateTime column to
+   Float. CJC has no first-class `null` type in the current runtime. A proper
    nullable column type (e.g., `Column::NullableInt(Vec<Option<i64>>)`) would be cleaner
    and is planned for a future phase.
 

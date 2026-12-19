@@ -2,7 +2,7 @@
 # Usage: Rscript batch.R CASES.jsonl. First line: versions; then one line per case.
 # Three CJC rules differ from dplyr by design and are applied here, so they do not
 # hide other differences: groups keep the order of first appearance; an unmatched
-# left join fills with NaN, 0 or "" instead of NA; and a filter follows IEEE, so
+# left join fills numbers with NaN instead of NA; and a filter follows IEEE, so
 # NaN != v is true, where dplyr drops the row.
 suppressPackageStartupMessages({ library(jsonlite); library(dplyr); library(stringr) })
 
@@ -39,7 +39,7 @@ step <- function(d, b, s) {
     mutate = { d$m <- compare[[s$op]](d[[s$left]], d[[s$right]]); d },
     inner_join = inner_join(d, b, by = "k", relationship = "many-to-many"),
     left_join = left_join(d, b, by = "k", relationship = "many-to-many") %>%
-      mutate(w = if_else(is.na(w), NaN, w), z = coalesce(z, 0)),
+      mutate(w = if_else(is.na(w), NaN, w), z = if_else(is.na(z), NaN, z)),
     semi_join = semi_join(d, b, by = "k"),
     anti_join = anti_join(d, b, by = "k"),
     summarise = {

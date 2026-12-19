@@ -190,7 +190,7 @@ pub fn dispatch_tidy_method(
                 .pivot_wider(&id_refs, &names_from, &values_from)
                 .map_err(|e| format!("{e}"))?;
             // NullableFrame → fill nulls with defaults → TidyView
-            Ok(Some(wrap_view(nullable_frame.to_tidy_view_filled())))
+            Ok(Some(wrap_view(nullable_frame.try_to_tidy_view_filled().map_err(|e| format!("{e}"))?)))
         }
 
         // -- rename / relocate / drop_cols / bind ----------------------------
@@ -690,7 +690,7 @@ fn dispatch_join(
         "full_join" => {
             let suffix = crate::JoinSuffix::default();
             let nullable_frame = view.full_join(other, &on_pairs, &suffix).map_err(|e| format!("{e}"))?;
-            Ok(Some(wrap_view(nullable_frame.to_tidy_view_filled())))
+            Ok(Some(wrap_view(nullable_frame.try_to_tidy_view_filled().map_err(|e| format!("{e}"))?)))
         }
         _ => Ok(None),
     }
@@ -1317,7 +1317,7 @@ pub fn dispatch_tidy_builtin(name: &str, args: &[Value]) -> Result<Option<Value>
             let nullable_frame = view
                 .pivot_wider(&id_refs, &names_from, &values_from)
                 .map_err(|e| format!("{e}"))?;
-            Ok(Some(wrap_view(nullable_frame.to_tidy_view_filled())))
+            Ok(Some(wrap_view(nullable_frame.try_to_tidy_view_filled().map_err(|e| format!("{e}"))?)))
         }
 
         // ------------------------------------------------------------------
@@ -1426,7 +1426,7 @@ pub fn dispatch_tidy_builtin(name: &str, args: &[Value]) -> Result<Option<Value>
                     let suffix = crate::JoinSuffix::default();
                     let nullable_frame = left.full_join(right, &on_pairs, &suffix)
                         .map_err(|e| format!("{e}"))?;
-                    Ok(Some(wrap_view(nullable_frame.to_tidy_view_filled())))
+                    Ok(Some(wrap_view(nullable_frame.try_to_tidy_view_filled().map_err(|e| format!("{e}"))?)))
                 }
                 _ => Ok(None),
             }
@@ -1452,10 +1452,8 @@ pub fn dispatch_tidy_builtin(name: &str, args: &[Value]) -> Result<Option<Value>
 
             let filled_col = match &df.columns[col_idx].1 {
                 Column::Int(v) => {
-                    // Int columns have no inline NA representation in the
-                    // dense storage; NullableColumn nulls are materialised as 0
-                    // by to_tidy_view_filled.  Accept the argument for API
-                    // consistency but leave the column unchanged.
+                    // An Int column has no missing cells: a join or a CSV file
+                    // with missing cells gives a Float column with NaN.
                     let _fill = match fill_val {
                         Value::Int(i) => *i,
                         Value::Float(f) => *f as i64,

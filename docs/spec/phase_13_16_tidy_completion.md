@@ -74,7 +74,7 @@ Phase 13-16 completes the "full dplyr/tidyr surface":
 | **across name collision** | Overwrite for existing cols; `TidyError::DuplicateColumn` only for new-name conflicts. |
 | **NullableColumn validity bitmap** | Same layout as BitMask: LSB-first per word, tail bits zeroed. |
 | **NullCol in pivot_wider null fill** | Validity = false (absent), value field = type zero (not observable). |
-| **NullCol to_column_filled** | Float nulls → NaN; Int nulls → 0; Str nulls → ""; Bool nulls → false. |
+| **NullCol to_column_filled** | Str nulls → ""; any other null → NaN, and an Int or Bool column with a null becomes Float (journal 0023). Rounds integers that Float cannot hold. |
 | **join type validation** | Only compatible types allowed: Int↔Int, Float↔Float, Str↔Str, Bool↔Bool, Int↔Float (numeric widening). Otherwise `TidyError::TypeMismatch`. |
 | **join suffix** | Default `.x`/`.y`. User may specify any strings. Applied only on non-key column name collisions. |
 | **right_join row order** | Right outer loop order preserved. Left unmatched cols → null-filled. |
@@ -116,7 +116,8 @@ pub enum NullCol {
 Key conversions:
 - `NullCol::from_column(col)` → fully valid (all bits set).
 - `NullCol::to_column_strict()` → `Ok(Column)` if all valid, `Err` if any null.
-- `NullCol::to_column_filled()` → fills nulls with type-appropriate zero values.
+- `NullCol::to_column_filled()` → fills nulls with `""` or NaN; Int and Bool with a null become Float.
+- `NullCol::try_to_column_filled()` → the same, but `Err` for an integer that Float cannot hold exactly. Scripts use this one.
 - `NullCol::null_of_type(type_name, len)` → all-null column of given type.
 - `NullCol::get_display(i)` → "null" for null cells.
 
@@ -132,6 +133,7 @@ pub struct NullableFrame {
 - `to_dataframe_filled()` → converts to regular `DataFrame` with null fills.
 - `to_tidy_view_filled()` → convenience: materialize + wrap as `TidyView`.
 - `to_tidy_frame_filled()` → same for `TidyFrame`.
+- `try_to_tidy_view_filled()` → `TidyError::InexactInteger` instead of rounding.
 
 ### `AcrossSpec` / `AcrossTransform`
 
