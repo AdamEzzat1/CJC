@@ -3205,19 +3205,13 @@ impl Interpreter {
             }
             (Value::Tensor(t), "var") => {
                 let data = t.to_vec();
-                let n = data.len() as f64;
-                if n == 0.0 { return Err(EvalError::Runtime("var on empty tensor".to_string())); }
-                let mean = data.iter().sum::<f64>() / n;
-                let var = data.iter().map(|x| (x - mean) * (x - mean)).sum::<f64>() / n;
-                Ok(Value::Float(var))
+                if data.is_empty() { return Err(EvalError::Runtime("var on empty tensor".to_string())); }
+                Ok(Value::Float(cjc_runtime::spread::variance(&data, cjc_runtime::spread::plain)))
             }
             (Value::Tensor(t), "std") => {
                 let data = t.to_vec();
-                let n = data.len() as f64;
-                if n == 0.0 { return Err(EvalError::Runtime("std on empty tensor".to_string())); }
-                let mean = data.iter().sum::<f64>() / n;
-                let var = data.iter().map(|x| (x - mean) * (x - mean)).sum::<f64>() / n;
-                Ok(Value::Float(var.sqrt()))
+                if data.is_empty() { return Err(EvalError::Runtime("std on empty tensor".to_string())); }
+                Ok(Value::Float(cjc_runtime::spread::std(&data, cjc_runtime::spread::plain)))
             }
             (Value::Tensor(t), "abs") => {
                 Ok(Value::Tensor(t.map(|x| x.abs())))

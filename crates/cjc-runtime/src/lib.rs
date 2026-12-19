@@ -111,6 +111,8 @@ pub mod fixed_tree;
 pub mod tensor_simd;
 /// `max`, `min` and `relu` that let NaN through.
 pub mod extremum;
+/// Variance and standard deviation without a needless overflow.
+pub mod spread;
 /// Tensor memory pool for reducing allocation pressure in hot loops.
 pub mod tensor_pool;
 /// Deterministic hash map using MurmurHash3 -- iteration order is fixed.

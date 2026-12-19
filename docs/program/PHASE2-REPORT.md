@@ -154,7 +154,7 @@ New: C-36 (executors agree), C-37 (the fuzzer finds planted optimizer faults), C
 
 ## 5. Journal entries
 
-`docs/journal/0008` to `0020`.
+`docs/journal/0008` to `0021`.
 
 ## 6. Learning gate
 
@@ -171,7 +171,6 @@ The gates of Phase 1 are also still open (side session "Phase 1 learning gates")
 
 | | Question |
 |---|---|
-| T4 | `var` and `std` overflow near 1e300 |
 | | `left_join` fills missing integers, booleans and dates with 0 or false |
 
 **Risks**
@@ -184,7 +183,7 @@ The gates of Phase 1 are also still open (side session "Phase 1 learning gates")
 
 G1 (`cross_entropy` with targets that do not sum to 1) was fixed after this report: journal 0016. So
 were G2 and G3 (`ln` and `silu`, last bit): journal 0017, G4 (`pow(x, 0)`): journal 0018, and G5
-(`batch_norm`): journal 0019. T3 (NaN in `max`, `min` and `relu`): journal 0020.
+(`batch_norm`): journal 0019. T3 (NaN in `max`, `min` and `relu`): journal 0020. T4 (overflow in `var` and `std`): journal 0021.
 
 **Next step:** write `same_outcome`. Then close the learning gates, merge Phase 1, then Phase 2.
 Phase 3 (autodiff through Scholium) is next in the program; Scholium job 0001 belongs there. The

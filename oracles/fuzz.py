@@ -37,9 +37,7 @@ TEACHERS = {
 }
 
 # Accepted or undecided differences: (kernel or "*", verdict) -> where it is recorded.
-KNOWN = {
-    ("*", "overflow shared with a teacher"): "journal 0011",
-}
+KNOWN = {}
 
 U = Fraction(1, 2 ** 53)
 TINY = Fraction(1, 2 ** 1074)

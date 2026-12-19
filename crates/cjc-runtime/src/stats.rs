@@ -28,6 +28,17 @@ fn binned_mean(data: &[f64]) -> f64 {
     acc.finalize() / data.len() as f64
 }
 
+/// Sum of squared deviations over `n - less`: binned mean, then binned sum.
+fn mean_square(data: &[f64], less: usize) -> f64 {
+    let mean = binned_mean(data);
+    let mut acc = BinnedAccumulatorF64::new();
+    for &x in data {
+        let d = x - mean;
+        acc.add(d * d);
+    }
+    acc.finalize() / (data.len() - less) as f64
+}
+
 /// Clone and sort using total_cmp for deterministic NaN ordering.
 fn sorted_copy(data: &[f64]) -> Vec<f64> {
     let mut v = data.to_vec();
@@ -49,13 +60,7 @@ pub fn variance(data: &[f64]) -> Result<f64, String> {
     if data.len() == 1 {
         return Ok(0.0);
     }
-    let mean = binned_mean(data);
-    let mut acc = BinnedAccumulatorF64::new();
-    for &x in data {
-        let d = x - mean;
-        acc.add(d * d);
-    }
-    Ok(acc.finalize() / (data.len() - 1) as f64)
+    Ok(crate::spread::variance(data, |x| mean_square(x, 1)))
 }
 
 /// Sample variance: alias for variance() (both use N-1 denominator).
@@ -68,18 +73,15 @@ pub fn pop_variance(data: &[f64]) -> Result<f64, String> {
     if data.is_empty() {
         return Err("pop_variance: empty data".into());
     }
-    let mean = binned_mean(data);
-    let mut acc = BinnedAccumulatorF64::new();
-    for &x in data {
-        let d = x - mean;
-        acc.add(d * d);
-    }
-    Ok(acc.finalize() / data.len() as f64)
+    Ok(crate::spread::variance(data, |x| mean_square(x, 0)))
 }
 
 /// Standard deviation (sample, N-1 denominator — R/pandas default).
 pub fn sd(data: &[f64]) -> Result<f64, String> {
-    variance(data).map(|v| v.sqrt())
+    if data.len() < 2 {
+        return variance(data); // an error, or 0
+    }
+    Ok(crate::spread::std(data, |x| mean_square(x, 1)))
 }
 
 /// Sample standard deviation: alias for sd() (both use N-1 denominator).
@@ -89,7 +91,10 @@ pub fn sample_sd(data: &[f64]) -> Result<f64, String> {
 
 /// Population standard deviation: sqrt(pop_variance).
 pub fn pop_sd(data: &[f64]) -> Result<f64, String> {
-    pop_variance(data).map(|v| v.sqrt())
+    if data.is_empty() {
+        return pop_variance(data); // the error
+    }
+    Ok(crate::spread::std(data, |x| mean_square(x, 0)))
 }
 
 /// Standard error of the mean: sample_sd / sqrt(n).

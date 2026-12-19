@@ -2382,61 +2382,14 @@ impl Tensor {
     /// Uses [`BinnedAccumulatorF64`](crate::accumulator::BinnedAccumulatorF64)
     /// for the squared-differences summation.
     pub fn var_axis(&self, axis: usize, keepdim: bool) -> Result<Tensor, RuntimeError> {
-        let mean_t = self.mean_axis(axis, true)?;
-        let ndim = self.ndim();
-        if axis >= ndim {
-            return Err(RuntimeError::IndexOutOfBounds { index: axis, length: ndim });
-        }
-        let axis_len = self.shape[axis];
-        let mut out_shape = self.shape.clone();
-        out_shape[axis] = 1;
-        let out_numel = Self::shape_numel(&out_shape);
-        let out_strides = Self::compute_strides(&out_shape);
-        let data = self.to_vec();
-        // `data` is in logical row-major order (to_vec applies offset and strides),
-        // so index it with logical strides, not the view's physical ones.
-        let logical_strides = Self::compute_strides(&self.shape);
-        let mean_data = mean_t.to_vec();
-        let mut result = Vec::with_capacity(out_numel);
-        let mut indices = vec![0usize; ndim];
-
-        for out_idx in 0..out_numel {
-            let mut remaining = out_idx;
-            for d in 0..ndim {
-                indices[d] = remaining / out_strides[d];
-                remaining %= out_strides[d];
-            }
-            let mu = mean_data[out_idx];
-            let mut acc = BinnedAccumulatorF64::new();
-            for k in 0..axis_len {
-                let mut flat = 0;
-                for d in 0..ndim {
-                    let idx = if d == axis { k } else { indices[d] };
-                    flat += idx * logical_strides[d];
-                }
-                let diff = data[flat] - mu;
-                acc.add(diff * diff);
-            }
-            result.push(acc.finalize() / axis_len as f64);
-        }
-
-        let final_shape = if keepdim {
-            out_shape
-        } else {
-            let mut s: Vec<usize> = self.shape.iter().enumerate()
-                .filter(|&(i, _)| i != axis).map(|(_, &v)| v).collect();
-            if s.is_empty() { s.push(1); }
-            s
-        };
-        Tensor::from_vec(result, &final_shape)
+        self.reduce_axis(axis, keepdim, |lane| crate::stats::pop_variance(lane).unwrap_or(f64::NAN))
     }
 
     /// Standard deviation along an axis with optional keepdim.
     ///
-    /// Computed as `sqrt(var_axis(axis, keepdim))`.
+    /// The square root of [`Tensor::var_axis`], also where that overflows.
     pub fn std_axis(&self, axis: usize, keepdim: bool) -> Result<Tensor, RuntimeError> {
-        let var = self.var_axis(axis, keepdim)?;
-        Ok(var.map(|x| x.sqrt()))
+        self.reduce_axis(axis, keepdim, |lane| crate::stats::pop_sd(lane).unwrap_or(f64::NAN))
     }
 
     /// Product along an axis with optional keepdim.
