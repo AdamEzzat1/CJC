@@ -109,6 +109,8 @@ pub mod tensor_tiled;
 pub mod fixed_tree;
 /// AVX2 SIMD kernels for element-wise and unary tensor operations.
 pub mod tensor_simd;
+/// `max`, `min` and `relu` that let NaN through.
+pub mod extremum;
 /// Tensor memory pool for reducing allocation pressure in hot loops.
 pub mod tensor_pool;
 /// Deterministic hash map using MurmurHash3 -- iteration order is fixed.

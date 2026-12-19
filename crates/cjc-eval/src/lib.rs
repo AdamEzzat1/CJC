@@ -3196,12 +3196,12 @@ impl Interpreter {
             (Value::Tensor(t), "max") => {
                 let data = t.to_vec();
                 if data.is_empty() { return Err(EvalError::Runtime("max on empty tensor".to_string())); }
-                Ok(Value::Float(data.iter().cloned().fold(f64::NEG_INFINITY, f64::max)))
+                Ok(Value::Float(data.iter().cloned().fold(f64::NEG_INFINITY, cjc_runtime::extremum::max)))
             }
             (Value::Tensor(t), "min") => {
                 let data = t.to_vec();
                 if data.is_empty() { return Err(EvalError::Runtime("min on empty tensor".to_string())); }
-                Ok(Value::Float(data.iter().cloned().fold(f64::INFINITY, f64::min)))
+                Ok(Value::Float(data.iter().cloned().fold(f64::INFINITY, cjc_runtime::extremum::min)))
             }
             (Value::Tensor(t), "var") => {
                 let data = t.to_vec();
@@ -3245,11 +3245,11 @@ impl Interpreter {
                 let data_vec = t.to_vec();
                 if axis == 0 {
                     let mut data = vec![f64::NEG_INFINITY; cols];
-                    for r in 0..rows { for c in 0..cols { data[c] = data[c].max(data_vec[r * cols + c]); } }
+                    for r in 0..rows { for c in 0..cols { data[c] = cjc_runtime::extremum::max(data[c], data_vec[r * cols + c]); } }
                     Ok(Value::Tensor(Tensor::from_vec(data, &[1, cols]).map_err(|e| EvalError::Runtime(format!("{e}")))?))
                 } else {
                     let mut data = vec![f64::NEG_INFINITY; rows];
-                    for r in 0..rows { for c in 0..cols { data[r] = data[r].max(data_vec[r * cols + c]); } }
+                    for r in 0..rows { for c in 0..cols { data[r] = cjc_runtime::extremum::max(data[r], data_vec[r * cols + c]); } }
                     Ok(Value::Tensor(Tensor::from_vec(data, &[rows, 1]).map_err(|e| EvalError::Runtime(format!("{e}")))?))
                 }
             }
@@ -3265,11 +3265,11 @@ impl Interpreter {
                 let data_vec = t.to_vec();
                 if axis == 0 {
                     let mut data = vec![f64::INFINITY; cols];
-                    for r in 0..rows { for c in 0..cols { data[c] = data[c].min(data_vec[r * cols + c]); } }
+                    for r in 0..rows { for c in 0..cols { data[c] = cjc_runtime::extremum::min(data[c], data_vec[r * cols + c]); } }
                     Ok(Value::Tensor(Tensor::from_vec(data, &[1, cols]).map_err(|e| EvalError::Runtime(format!("{e}")))?))
                 } else {
                     let mut data = vec![f64::INFINITY; rows];
-                    for r in 0..rows { for c in 0..cols { data[r] = data[r].min(data_vec[r * cols + c]); } }
+                    for r in 0..rows { for c in 0..cols { data[r] = cjc_runtime::extremum::min(data[r], data_vec[r * cols + c]); } }
                     Ok(Value::Tensor(Tensor::from_vec(data, &[rows, 1]).map_err(|e| EvalError::Runtime(format!("{e}")))?))
                 }
             }

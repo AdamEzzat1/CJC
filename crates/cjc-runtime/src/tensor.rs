@@ -661,12 +661,12 @@ impl Tensor {
 
     /// Element-wise minimum.
     pub fn elem_min(&self, other: &Tensor) -> Result<Tensor, RuntimeError> {
-        self.elementwise_binop(other, |a, b| a.min(b))
+        self.elementwise_binop(other, crate::extremum::min)
     }
 
     /// Element-wise maximum.
     pub fn elem_max(&self, other: &Tensor) -> Result<Tensor, RuntimeError> {
-        self.elementwise_binop(other, |a, b| a.max(b))
+        self.elementwise_binop(other, crate::extremum::max)
     }
 
     /// Element-wise atan2(self, other).
@@ -1228,7 +1228,7 @@ impl Tensor {
 
     /// ReLU activation: `max(0, x)` element-wise.
     pub fn relu(&self) -> Tensor {
-        self.map_elementwise(|x| if x > 0.0 { x } else { 0.0 })
+        self.map_elementwise(crate::extremum::relu)
     }
 
     /// Sigmoid activation: 1 / (1 + exp(-x)) element-wise.
@@ -2259,6 +2259,7 @@ impl Tensor {
     /// Max along an axis with optional keepdim. Return `(values, indices)`.
     ///
     /// Ties are broken by choosing the first occurrence (smallest index).
+    /// NaN wins: the result is the first NaN, if there is one.
     pub fn max_axis(&self, axis: usize, keepdim: bool) -> Result<(Tensor, Tensor), RuntimeError> {
         let ndim = self.ndim();
         if axis >= ndim {
@@ -2292,7 +2293,7 @@ impl Tensor {
                     flat += idx * logical_strides[d];
                 }
                 let v = data[flat];
-                if v > best_val {
+                if v > best_val || (v.is_nan() && !best_val.is_nan()) {
                     best_val = v;
                     best_idx = k;
                 }
@@ -2318,6 +2319,7 @@ impl Tensor {
     /// Min along an axis with optional keepdim. Return `(values, indices)`.
     ///
     /// Ties are broken by choosing the first occurrence (smallest index).
+    /// NaN wins: the result is the first NaN, if there is one.
     pub fn min_axis(&self, axis: usize, keepdim: bool) -> Result<(Tensor, Tensor), RuntimeError> {
         let ndim = self.ndim();
         if axis >= ndim {
@@ -2351,7 +2353,7 @@ impl Tensor {
                     flat += idx * logical_strides[d];
                 }
                 let v = data[flat];
-                if v < best_val {
+                if v < best_val || (v.is_nan() && !best_val.is_nan()) {
                     best_val = v;
                     best_idx = k;
                 }

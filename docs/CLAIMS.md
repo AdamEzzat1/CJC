@@ -409,8 +409,9 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **Verdict:** QUALIFIED · TESTED (campaign)
 - **As tested:** 116,168 operations from 8,000 generated programs. `+ - * / %`, `sqrt` and `floor` give
   the nearest f64; inexact operations stay inside their error bounds (`oracles/fuzz.py`). Integer `**`
-  was wrong above 2^53 and is now exact (journal 0012; 60,298 more operations). Exceptions waiting for a
-  decision (journal 0011): NaN in `max`, `min` and `relu`, overflow in `var` and `std`.
+  was wrong above 2^53 and is now exact (journal 0012; 60,298 more operations). NaN in `max`,
+  `min` and `relu` now gives NaN (journal 0020; 232,988 operations). Exception waiting for a decision
+  (journal 0011): overflow in `var` and `std`.
 - **Scope:** tensors of at most 17 per axis. `gelu` and `softmax` are checked against CJC's own formula.
 
 ### C-41 "Data-frame verbs agree with dplyr"

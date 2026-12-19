@@ -4045,7 +4045,7 @@ impl MirExecutor {
                     return Err(MirExecError::Runtime("max on empty tensor".to_string()));
                 }
                 Ok(Value::Float(
-                    data.iter().cloned().fold(f64::NEG_INFINITY, f64::max),
+                    data.iter().cloned().fold(f64::NEG_INFINITY, cjc_runtime::extremum::max),
                 ))
             }
             (Value::Tensor(t), "min") => {
@@ -4054,7 +4054,7 @@ impl MirExecutor {
                     return Err(MirExecError::Runtime("min on empty tensor".to_string()));
                 }
                 Ok(Value::Float(
-                    data.iter().cloned().fold(f64::INFINITY, f64::min),
+                    data.iter().cloned().fold(f64::INFINITY, cjc_runtime::extremum::min),
                 ))
             }
             (Value::Tensor(t), "var") => {
@@ -4129,7 +4129,7 @@ impl MirExecutor {
                     let mut data = vec![f64::NEG_INFINITY; cols];
                     for r in 0..rows {
                         for c in 0..cols {
-                            data[c] = data[c].max(data_vec[r * cols + c]);
+                            data[c] = cjc_runtime::extremum::max(data[c], data_vec[r * cols + c]);
                         }
                     }
                     Ok(Value::Tensor(
@@ -4140,7 +4140,7 @@ impl MirExecutor {
                     let mut data = vec![f64::NEG_INFINITY; rows];
                     for r in 0..rows {
                         for c in 0..cols {
-                            data[r] = data[r].max(data_vec[r * cols + c]);
+                            data[r] = cjc_runtime::extremum::max(data[r], data_vec[r * cols + c]);
                         }
                     }
                     Ok(Value::Tensor(
@@ -4175,7 +4175,7 @@ impl MirExecutor {
                     let mut data = vec![f64::INFINITY; cols];
                     for r in 0..rows {
                         for c in 0..cols {
-                            data[c] = data[c].min(data_vec[r * cols + c]);
+                            data[c] = cjc_runtime::extremum::min(data[c], data_vec[r * cols + c]);
                         }
                     }
                     Ok(Value::Tensor(
@@ -4186,7 +4186,7 @@ impl MirExecutor {
                     let mut data = vec![f64::INFINITY; rows];
                     for r in 0..rows {
                         for c in 0..cols {
-                            data[r] = data[r].min(data_vec[r * cols + c]);
+                            data[r] = cjc_runtime::extremum::min(data[r], data_vec[r * cols + c]);
                         }
                     }
                     Ok(Value::Tensor(

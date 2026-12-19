@@ -37,10 +37,8 @@ TEACHERS = {
 }
 
 # Accepted or undecided differences: (kernel or "*", verdict) -> where it is recorded.
-NAN = "NaN rule for max, min and relu undecided, journal 0011"
 KNOWN = {
     ("*", "overflow shared with a teacher"): "journal 0011",
-    **{(k, "semantics"): NAN for k in (".max", ".min", ".max_axis", ".min_axis", ".relu")},
 }
 
 U = Fraction(1, 2 ** 53)

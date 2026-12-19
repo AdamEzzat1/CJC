@@ -229,7 +229,7 @@ pub fn simd_unary(a: &[f64], op: UnaryOp) -> Vec<f64> {
         UnaryOp::Sqrt => { for i in 0..n { out[i] = a[i].sqrt(); } }
         UnaryOp::Abs  => { for i in 0..n { out[i] = a[i].abs(); } }
         UnaryOp::Neg  => { for i in 0..n { out[i] = -a[i]; } }
-        UnaryOp::Relu => { for i in 0..n { out[i] = if a[i] > 0.0 { a[i] } else { 0.0 }; } }
+        UnaryOp::Relu => { for i in 0..n { out[i] = crate::extremum::relu(a[i]); } }
     }
     out
 }
@@ -292,11 +292,14 @@ unsafe fn avx2_relu(a: &[f64], out: &mut [f64]) {
     let mut i = 0;
     while i + 4 <= n {
         let va = _mm256_loadu_pd(a.as_ptr().add(i));
-        let vr = _mm256_max_pd(va, zero);
+        // Zero where a lane is NaN, so OR puts the NaN back. Swapping the operands
+        // of max would do that too, but turn -0.0 into -0.0 instead of 0.0.
+        let nan = _mm256_and_pd(va, _mm256_cmp_pd::<_CMP_UNORD_Q>(va, va));
+        let vr = _mm256_or_pd(_mm256_max_pd(va, zero), nan);
         _mm256_storeu_pd(out.as_mut_ptr().add(i), vr);
         i += 4;
     }
-    while i < n { out[i] = if a[i] > 0.0 { a[i] } else { 0.0 }; i += 1; }
+    while i < n { out[i] = crate::extremum::relu(a[i]); i += 1; }
 }
 
 // ── Tiled matmul AXPY kernel ────────────────────────────────────────────────

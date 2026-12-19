@@ -55,6 +55,8 @@ T6 was found by reading and confirmed with a small Rust program, since CSV frame
 | **T5** `arrange` with `desc` | NaN rows come **first**; the documentation of `arrange` says NaN sorts last | last, in both directions |
 | **T6** `left_join` with a categorical column on the right | an unmatched row gets the **first category**, a value that was never in the data for it (`gather_column_nullable`, `crates/cjc-data/src/lib.rs`) | NA |
 
+T1, T2, T5 and T6 were fixed in journal 0012, T3 in journal 0020. T4 is open.
+
 Also seen: the comment on `left_join` promised 0.0 for missing floats, but the code gives NaN; the comment
 is corrected.
 

@@ -586,7 +586,7 @@ impl GradGraph {
         let a_t = self.tensors[a].clone();
         let data = a_t.to_vec();
         let result = Tensor::from_vec_unchecked(
-            data.iter().map(|&x| if x > 0.0 { x } else { 0.0 }).collect(),
+            data.iter().map(|&x| cjc_runtime::extremum::relu(x)).collect(),
             a_t.shape(),
         );
         let idx = self.ops.len();
@@ -894,7 +894,7 @@ impl GradGraph {
             crate::pinn::Activation::Relu => {
                 let data = z_biased.to_vec();
                 let shape = z_biased.shape().to_vec();
-                Tensor::from_vec_unchecked(data.iter().map(|&x| if x > 0.0 { x } else { 0.0 }).collect(), &shape)
+                Tensor::from_vec_unchecked(data.iter().map(|&x| cjc_runtime::extremum::relu(x)).collect(), &shape)
             }
             crate::pinn::Activation::None => z_biased,
             crate::pinn::Activation::Gelu => {
@@ -986,7 +986,7 @@ impl GradGraph {
                 let data = z_biased.to_vec();
                 let shape = z_biased.shape().to_vec();
                 Tensor::from_vec_unchecked(
-                    data.iter().map(|&x| if x > 0.0 { x } else { 0.0 }).collect(),
+                    data.iter().map(|&x| cjc_runtime::extremum::relu(x)).collect(),
                     &shape,
                 )
             }
@@ -1895,7 +1895,7 @@ impl GradGraph {
                         crate::pinn::Activation::Relu => {
                             let data = z.to_vec();
                             Tensor::from_vec_unchecked(
-                                data.iter().map(|&x| if x > 0.0 { x } else { 0.0 }).collect(),
+                                data.iter().map(|&x| cjc_runtime::extremum::relu(x)).collect(),
                                 z.shape(),
                             )
                         }
@@ -2403,7 +2403,7 @@ impl GradGraph {
                     let data = self.tensors[*a].to_vec();
                     let shape = self.tensors[*a].shape().to_vec();
                     Tensor::from_vec_unchecked(
-                        data.iter().map(|&x| if x > 0.0 { x } else { 0.0 }).collect(),
+                        data.iter().map(|&x| cjc_runtime::extremum::relu(x)).collect(),
                         &shape,
                     )
                 }
@@ -2477,7 +2477,7 @@ impl GradGraph {
                         }
                         crate::pinn::Activation::Relu => {
                             let data = z.to_vec();
-                            Tensor::from_vec_unchecked(data.iter().map(|&x| if x > 0.0 { x } else { 0.0 }).collect(), z.shape())
+                            Tensor::from_vec_unchecked(data.iter().map(|&x| cjc_runtime::extremum::relu(x)).collect(), z.shape())
                         }
                         crate::pinn::Activation::None => z,
                         crate::pinn::Activation::Gelu => {
@@ -2528,7 +2528,7 @@ impl GradGraph {
                         }
                         crate::pinn::Activation::Relu => {
                             let data = z.to_vec();
-                            Tensor::from_vec_unchecked(data.iter().map(|&x| if x > 0.0 { x } else { 0.0 }).collect(), z.shape())
+                            Tensor::from_vec_unchecked(data.iter().map(|&x| cjc_runtime::extremum::relu(x)).collect(), z.shape())
                         }
                         crate::pinn::Activation::None => z,
                         crate::pinn::Activation::Gelu => {
@@ -3094,7 +3094,7 @@ impl GradGraph {
                         }
                         crate::pinn::Activation::Relu => {
                             let data = z.to_vec();
-                            Tensor::from_vec_unchecked(data.iter().map(|&x| if x > 0.0 { x } else { 0.0 }).collect(), z.shape())
+                            Tensor::from_vec_unchecked(data.iter().map(|&x| cjc_runtime::extremum::relu(x)).collect(), z.shape())
                         }
                         crate::pinn::Activation::None => z.clone(),
                         crate::pinn::Activation::Gelu => {

@@ -1123,7 +1123,7 @@ pub fn dispatch_builtin(name: &str, args: &[Value]) -> Result<Option<Value>, Str
                 Value::Int(i) => *i as f64,
                 _ => return Err(format!("min requires numbers, got {}", args[1].type_name())),
             };
-            Ok(Some(Value::Float(a.min(b))))
+            Ok(Some(Value::Float(crate::extremum::min(a, b))))
         }
         "max" => {
             if args.len() != 2 { return Err("max requires exactly 2 arguments".into()); }
@@ -1137,7 +1137,7 @@ pub fn dispatch_builtin(name: &str, args: &[Value]) -> Result<Option<Value>, Str
                 Value::Int(i) => *i as f64,
                 _ => return Err(format!("max requires numbers, got {}", args[1].type_name())),
             };
-            Ok(Some(Value::Float(a.max(b))))
+            Ok(Some(Value::Float(crate::extremum::max(a, b))))
         }
         "sign" => {
             if args.len() != 1 { return Err("sign requires exactly 1 argument".into()); }
@@ -3274,7 +3274,7 @@ pub fn dispatch_builtin(name: &str, args: &[Value]) -> Result<Option<Value>, Str
         "relu" => {
             if args.len() != 1 { return Err("relu requires 1 argument".into()); }
             match &args[0] {
-                Value::Float(f) => Ok(Some(Value::Float(f.max(0.0)))),
+                Value::Float(f) => Ok(Some(Value::Float(crate::extremum::relu(*f)))),
                 Value::Int(i) => Ok(Some(Value::Int((*i).max(0)))),
                 Value::Tensor(t) => Ok(Some(Value::Tensor(t.relu()))),
                 _ => Err(format!("relu requires a number or Tensor, got {}", args[0].type_name())),
