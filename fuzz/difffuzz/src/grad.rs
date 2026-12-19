@@ -558,18 +558,6 @@ impl Graph {
     }
 }
 
-/// Differences of `check` that wait for an owner decision (journal 0013).
-pub fn known(what: &str, g: &Graph) -> Option<&'static str> {
-    let has = |op: &str| g.nodes.iter().any(|n| n.op == op);
-    if what.starts_with("backward_with_seed and") && has("ln") {
-        return Some("ln: g / x against g * (1 / x)");
-    }
-    if what.starts_with("reforward and") && has("silu") {
-        return Some("silu: x * s against x / (1 + exp(-x))");
-    }
-    None
-}
-
 fn show(b: &Option<Bits>) -> String {
     let Some((s, b)) = b else { return "nothing".into() };
     format!("{:?} {s:?}", b.iter().map(|&b| f64::from_bits(b)).collect::<Vec<_>>())

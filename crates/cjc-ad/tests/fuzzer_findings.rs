@@ -130,3 +130,39 @@ fn cross_entropy_with_one_hot_targets_keeps_its_bits() {
     let got: Vec<u64> = g.grad(x).unwrap().to_vec().iter().map(|v| v.to_bits()).collect();
     assert_eq!(got, want);
 }
+
+fn bits(v: &[f64]) -> Vec<u64> {
+    v.iter().map(|x| x.to_bits()).collect()
+}
+
+/// `backward_with_seed` computed `g * (1 / x)`, which rounds twice, and is
+/// infinite when only `1 / x` overflows.
+#[test]
+fn ln_gradient_divides_once_in_both_passes() {
+    let xs: Vec<f64> = (1..400).map(|i| i as f64 * 0.37).chain([1e-310]).collect();
+    let gs: Vec<f64> = (1..400).map(|i| 5.0 - i as f64 * 0.11).chain([1e-10]).collect();
+    let n = xs.len();
+    let mut g = GradGraph::new();
+    let x = g.parameter(t(&xs, &[n]));
+    let y = g.ln(x);
+    let [plain, seeded] = both(&mut g, y, &t(&gs, &[n]), x);
+    let want: Vec<f64> = gs.iter().zip(&xs).map(|(g, x)| g / x).collect();
+    assert!(want.iter().all(|v| v.is_finite()));
+    assert_eq!(bits(&plain), bits(&want));
+    assert_eq!(bits(&seeded), bits(&want));
+}
+
+/// The first pass computed `x * (1 / (1 + exp(-x)))`, `reforward` and
+/// `Tensor::silu` divided once.
+#[test]
+fn silu_has_one_value_on_every_path() {
+    let xs: Vec<f64> = (-400..400).map(|i| i as f64 * 0.0371).chain([-800.0, -0.0, 800.0]).collect();
+    let input = t(&xs, &[xs.len()]);
+    let mut g = GradGraph::new();
+    let x = g.parameter(input.clone());
+    let y = g.silu(x);
+    let first = bits(&g.tensor(y).to_vec());
+    assert_eq!(first, bits(&input.silu().to_vec()));
+    g.reforward(x, y).unwrap();
+    assert_eq!(first, bits(&g.tensor(y).to_vec()));
+}

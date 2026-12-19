@@ -6,15 +6,14 @@ use std::collections::BTreeSet;
 use cjc_difffuzz::grad;
 
 /// Both backward passes, a repeated pass, `reforward` and the script builtins
-/// agree to the bit, apart from the gaps that wait for a decision.
+/// agree to the bit. Between the backward passes the sign of a zero may differ.
 #[test]
 fn gradients_agree_with_themselves() {
     for seed in 0..1500 {
         let Some(g) = grad::generate(seed) else { continue };
         let r = g.run().unwrap_or_else(|e| panic!("seed {seed}: {e}\n{g:?}"));
-        for d in g.check(&r) {
-            assert!(grad::known(&d, &g).is_some(), "seed {seed}: {d}\n{g:?}");
-        }
+        let bad = g.check(&r);
+        assert!(bad.is_empty(), "seed {seed}: {bad:?}\n{g:?}");
     }
 }
 

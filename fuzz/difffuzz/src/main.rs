@@ -124,7 +124,6 @@ fn gradients(args: &[String]) -> Result<bool, String> {
     std::panic::set_hook(Box::new(|_| {}));
     let (mut text, mut graphs, mut scripts) = (String::new(), 0, 0);
     let mut found: BTreeMap<(String, String), (usize, usize, String)> = BTreeMap::new();
-    let mut gaps: BTreeMap<&str, usize> = BTreeMap::new();
     for seed in a.seed..a.seed.saturating_add(a.count) {
         let made = std::panic::catch_unwind(|| grad::generate(seed));
         let Ok(made) = made else {
@@ -144,10 +143,6 @@ fn gradients(args: &[String]) -> Result<bool, String> {
         };
         for d in bad {
             let what = d.split(':').next().unwrap_or("").to_string();
-            if let Some(gap) = grad::known(&what, &g) {
-                *gaps.entry(gap).or_insert(0) += 1;
-                continue;
-            }
             let size = g.case(&grad::Run { value: (vec![], vec![]), grads: vec![] }).len();
             let shown = format!("seed {seed}: {d}\n{g:?}");
             let e = found.entry((what, g.kernel())).or_insert((0, usize::MAX, String::new()));
@@ -159,9 +154,6 @@ fn gradients(args: &[String]) -> Result<bool, String> {
     }
     std::fs::write(out, text).map_err(|e| format!("{}: {e}", out.display()))?;
     println!("{graphs} graphs, {scripts} also as scripts, {} new kinds of disagreement", found.len());
-    for (gap, n) in &gaps {
-        println!("known gap, {n} graphs: {gap}");
-    }
     for ((what, kernel), (n, _, shown)) in &found {
         println!("\n## {what} ({kernel}), {n} graphs\n{shown}");
     }

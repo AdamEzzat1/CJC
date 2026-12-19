@@ -33,7 +33,7 @@ Both backward passes now share one rule for `cat` and one for fields. Regression
 
 ## Found, not changed: these need a decision
 
-G1 was fixed the same day: journal 0016.
+G1 was fixed the same day (journal 0016), and so were G2 and G3 (journal 0017).
 
 | | Finding |
 |---|---|

@@ -30,7 +30,7 @@ the profile and `--with-gaps`, so `show` with the same three reproduces it.
 | `src/meta.rs` | The rewrites of tier C and their known gaps |
 | `src/teach.rs` | One case per operation, with its exact inputs, for the teachers |
 | `src/tidy.rs` | Random data-frame chains, for R |
-| `src/grad.rs` | Random autodiff graphs, their checks against themselves and their known gaps |
+| `src/grad.rs` | Random autodiff graphs and their checks against themselves |
 | `src/archive.rs` | The kinds of programs reached, with the smallest program of each kind |
 | `corpus/cells.cjcl` | Those programs, from `archive --profile all --count 12000`. A test runs them |
 | `coverage.py` | Lines of each crate that the fuzzer reaches |

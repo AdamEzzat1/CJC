@@ -632,15 +632,13 @@ impl GradGraph {
         idx
     }
 
-    /// SiLU (Swish) activation: x * sigmoid(x).
+    /// SiLU (Swish) activation: x * sigmoid(x), computed with one division as
+    /// `x / (1 + exp(-x))`, like `Tensor::silu` and `reforward`.
     pub fn silu(&mut self, a: usize) -> usize {
         let a_t = self.tensors[a].clone();
         let data = a_t.to_vec();
         let result = Tensor::from_vec_unchecked(
-            data.iter().map(|&x| {
-                let s = 1.0 / (1.0 + (-x).det_exp());
-                x * s
-            }).collect(),
+            data.iter().map(|&x| x / (1.0 + (-x).det_exp())).collect(),
             a_t.shape(),
         );
         let idx = self.ops.len();
@@ -2789,12 +2787,8 @@ impl GradGraph {
                     accumulate_grad(&mut grads, *a, &grad.mul_elem_unchecked(&node_tensor));
                 }
                 GradOp::Ln(a) => {
-                    let a_val = self.tensors[*a].clone();
-                    let inv = Tensor::from_vec_unchecked(
-                        a_val.to_vec().iter().map(|&x| 1.0 / x).collect(),
-                        a_val.shape(),
-                    );
-                    accumulate_grad(&mut grads, *a, &grad.mul_elem_unchecked(&inv));
+                    // One division, as in `backward`; `grad * (1 / a)` rounds twice.
+                    accumulate_grad(&mut grads, *a, &grad.div_elem_unchecked(&self.tensors[*a]));
                 }
                 GradOp::Sin(a) => {
                     let a_val = self.tensors[*a].clone();
