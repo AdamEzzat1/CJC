@@ -1,0 +1,150 @@
+//! `cjc-difffuzz`: see `fuzz/difffuzz/README.md`.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::time::Instant;
+
+use cjc_difffuzz::{ast::Program, gen, run, shrink};
+
+const USAGE: &str = "\
+usage:
+  cjc-difffuzz run [--seed N] [--count N] [--profile mixed|scalar|tensor]
+                   [--with-gaps] [--out DIR] [--trace FILE]
+  cjc-difffuzz show --seed N [--profile P] [--with-gaps]
+  cjc-difffuzz probe FILE
+
+run    check seeds N, N+1, ... and print one minimized program per bug
+show   print the program for a seed
+probe  run one .cjcl file in every executor, side by side
+--with-gaps  also generate programs that hit known gaps
+--trace      write each program to FILE before running it (finds hard crashes)
+
+exit code: 0 no disagreement, 1 disagreement found, 2 usage or input error";
+
+struct Args {
+    seed: u64,
+    count: u64,
+    profile: gen::Profile,
+    avoid_gaps: bool,
+    out: Option<PathBuf>,
+    trace: Option<PathBuf>,
+}
+
+fn parse(args: &[String]) -> Result<Args, String> {
+    let mut a = Args {
+        seed: 0,
+        count: 1000,
+        profile: gen::PROFILES[0].clone(),
+        avoid_gaps: true,
+        out: None,
+        trace: None,
+    };
+    let mut it = args.iter();
+    while let Some(flag) = it.next() {
+        if flag == "--with-gaps" {
+            a.avoid_gaps = false;
+            continue;
+        }
+        let v = it.next().ok_or(format!("{flag} needs a value"))?;
+        let number = || v.parse().map_err(|_| format!("{flag}: not a number: {v}"));
+        match flag.as_str() {
+            "--seed" => a.seed = number()?,
+            "--count" => a.count = number()?,
+            "--profile" => a.profile = gen::profile(v).ok_or(format!("no profile {v}"))?,
+            "--out" => a.out = Some(v.into()),
+            "--trace" => a.trace = Some(v.into()),
+            _ => return Err(format!("unknown option {flag}")),
+        }
+    }
+    Ok(a)
+}
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let result = match args.first().map(String::as_str) {
+        Some("run") => parse(&args[1..]).and_then(|a| run_many(&a)),
+        Some("show") => parse(&args[1..]).map(|a| {
+            print!("{}", gen::generate(a.seed, &a.profile, a.avoid_gaps).source());
+            false
+        }),
+        Some("probe") if args.len() == 2 => probe(Path::new(&args[1])),
+        _ => Err(USAGE.into()),
+    };
+    match result {
+        Ok(false) => ExitCode::SUCCESS,
+        Ok(true) => ExitCode::from(1),
+        Err(e) => {
+            eprintln!("{e}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+fn probe(file: &Path) -> Result<bool, String> {
+    let src = std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
+    let outcomes = run::run_all(&src)?;
+    for (name, o) in run::EXECUTORS.iter().zip(&outcomes) {
+        println!("{name:8} {o:?}");
+    }
+    let found = run::disagreement(&outcomes);
+    println!("{}", found.as_ref().map_or("AGREE".into(), |s| format!("DISAGREE {s}")));
+    Ok(found.is_some())
+}
+
+struct Found {
+    count: usize,
+    seed: u64,
+    program: Program,
+}
+
+fn run_many(a: &Args) -> Result<bool, String> {
+    // Panics are caught and reported as outcomes; keep them off the terminal.
+    std::panic::set_hook(Box::new(|_| {}));
+    let start = Instant::now();
+    let end = a.seed.saturating_add(a.count);
+    let mut bugs: BTreeMap<String, Found> = BTreeMap::new();
+    let mut ok = 0u64;
+    for seed in a.seed..end {
+        let program = gen::generate(seed, &a.profile, a.avoid_gaps);
+        let src = program.source();
+        if let Some(t) = &a.trace {
+            std::fs::write(t, &src).map_err(|e| format!("{}: {e}", t.display()))?;
+        }
+        let outcomes = run::run_all(&src)
+            .map_err(|e| format!("seed {seed} does not parse (generator bug): {e}\n{src}"))?;
+        ok += u64::from(matches!(outcomes[0], run::Outcome::Value(_)));
+        if let Some(signature) = run::disagreement(&outcomes) {
+            bugs.entry(signature).or_insert(Found { count: 0, seed, program }).count += 1;
+        }
+    }
+    println!(
+        "{} programs, profile {}, seeds {}..{end}: {ok} ran to a value in eval, {} distinct disagreements, {:.1} s",
+        a.count,
+        a.profile.name,
+        a.seed,
+        bugs.len(),
+        start.elapsed().as_secs_f64()
+    );
+    for (i, (signature, found)) in bugs.iter().enumerate() {
+        let min = shrink::shrink(found.program.clone(), |p| {
+            matches!(run::check(&p.source()), Ok(Some(s)) if s == *signature)
+        });
+        println!("\n#{i} x{} first seed {}\n{signature}\n{}", found.count, found.seed, min.source());
+        if let Some(dir) = &a.out {
+            let gaps = if a.avoid_gaps { "" } else { " --with-gaps" };
+            let head = format!(
+                "// cjc-difffuzz show --seed {} --profile {}{gaps}\n// {signature}\n",
+                found.seed, a.profile.name
+            );
+            let write = |name: String, p: &Program| {
+                std::fs::create_dir_all(dir)
+                    .and_then(|()| std::fs::write(dir.join(name), format!("{head}{}", p.source())))
+                    .map_err(|e| format!("{}: {e}", dir.display()))
+            };
+            write(format!("{i:02}-min.cjcl"), &min)?;
+            write(format!("{i:02}-original.cjcl"), &found.program)?;
+        }
+    }
+    Ok(!bugs.is_empty())
+}

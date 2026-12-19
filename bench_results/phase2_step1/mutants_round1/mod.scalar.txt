@@ -1,0 +1,16 @@
+20000 programs, profile scalar, seeds 0..20000: 18586 ran to a value in eval, 2 distinct disagreements, 48.2 s
+
+#0 x81 first seed 106
+eval=value | mir=value | mir-opt=value | apart: eval
+fn main() -> Any {
+    [([0, 0, 0, (-9223372036854775807 - 1)][3] % 7)]
+}
+
+
+#1 x123 first seed 51
+eval=value | mir=value | mir-opt=value | apart: more than one
+fn main() -> Any {
+    [((-9223372036854775807 - 1) % 9223372036854775807)]
+}
+
+rc 1

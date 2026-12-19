@@ -1,0 +1,17 @@
+20000 programs, profile mixed, seeds 1000000..1020000: 16591 ran to a value in eval, 1 distinct disagreements, 100.4 s
+
+#0 x33 first seed 1001327
+eval=value | mir=value | mir-opt=value | mir-mono=value | differ from eval: mir-opt, mir-mono
+let v7 = Tensor.from_vec([1.0, 1.0, 1.0, 1.0], [2, 2]);
+let mut k8 = 0;
+while k8 < 1 {
+    let v7 = (Tensor.from_vec([1.0, 1.0, 1.0, 1.0], [2, 2]) / 0.0);
+    k8 = k8 + 1;
+}
+let o0 = v7;
+let out = [o0];
+fn main() -> Any {
+    out
+}
+
+rc 1

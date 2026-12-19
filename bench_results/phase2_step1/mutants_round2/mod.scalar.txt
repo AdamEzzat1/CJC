@@ -1,0 +1,21 @@
+20000 programs, profile scalar, seeds 1000000..1020000: 18562 ran to a value in eval, 2 distinct disagreements, 74.2 s
+
+#0 x137 first seed 1000142
+eval=value | mir=value | mir-opt=value | mir-mono=value | differ from eval: mir
+fn main() -> Any {
+    let o0 = to_string(((-13) % 7));
+    [o0]
+}
+
+
+#1 x91 first seed 1000055
+eval=value | mir=value | mir-opt=value | mir-mono=value | differ from eval: mir, mir-opt, mir-mono
+fn f2(p0: bool, p1: Any) -> i64 {
+    (-9223372036854775807)
+}
+fn main() -> Any {
+    let o0 = (f2(false, [0, 0, 0]) % 3);
+    [o0]
+}
+
+rc 1

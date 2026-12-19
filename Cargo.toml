@@ -84,6 +84,7 @@ members = [
     "bench/cana_pass_ordering",
     "demos/lendingclub",
     "tools/cjc-detcheck",
+    "fuzz/difffuzz",
 ]
 exclude = ["fuzz", "python"]
 resolver = "2"

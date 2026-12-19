@@ -1,0 +1,22 @@
+[package]
+name = "cjc-difffuzz"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Typed differential fuzzer for CJC-Lang programs (DAPP Phase 2). Dev-only; never a dependency of a shipped crate."
+# `fuzz/` is its own workspace root (cargo-fuzz), so name the real one.
+workspace = "../.."
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "cjc-difffuzz"
+path = "src/main.rs"
+
+[dependencies]
+cjc-ast = { path = "../../crates/cjc-ast" }
+cjc-parser = { path = "../../crates/cjc-parser" }
+cjc-eval = { path = "../../crates/cjc-eval" }
+cjc-mir-exec = { path = "../../crates/cjc-mir-exec" }
+cjc-runtime = { path = "../../crates/cjc-runtime" }

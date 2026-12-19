@@ -1,0 +1,18 @@
+20000 programs, profile tensor, seeds 1000000..1020000: 15356 ran to a value in eval, 1 distinct disagreements, 110.0 s
+
+#0 x46 first seed 1000296
+eval=value | mir=value | mir-opt=value | mir-mono=value | differ from eval: mir-opt, mir-mono
+let mut v8 = (!false);
+let mut k9 = 0;
+while k9 < 1 {
+    let mut v8 = false;
+    v8 = false;
+    k9 = k9 + 1;
+}
+let o0 = v8;
+let out = [o0];
+fn main() -> Any {
+    out
+}
+
+rc 1

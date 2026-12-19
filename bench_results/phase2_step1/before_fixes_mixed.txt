@@ -1,0 +1,37 @@
+10000 programs, profile mixed, seeds 0..10000: 8136 ran to a value in eval, 4 distinct disagreements, 25.4 s
+
+#0 x2 first seed 2121
+eval=DivisionByZero(runtime error [E#]: division by zero) | mir=DivisionByZero(runtime error [E#]: division by zero) | mir-opt=Unsupported(runtime error: undefined variable `out`) | apart: mir-opt
+let out = [[(0 / 0)]];
+fn main() -> Any {
+    out
+}
+
+
+#1 x1 first seed 9186
+eval=DivisionByZero(runtime error [E#]: division by zero) | mir=DivisionByZero(runtime error [E#]: division by zero) | mir-opt=value | apart: mir-opt
+fn main() -> Any {
+    let v1 = (0 / 0);
+    []
+}
+
+
+#2 x999 first seed 7
+eval=value | mir=value | mir-opt=Unsupported(runtime error: undefined variable `out`) | apart: mir-opt
+let out = [];
+fn main() -> Any {
+    out
+}
+
+
+#3 x2 first seed 1367
+eval=value | mir=value | mir-opt=value | apart: mir-opt
+let v3 = 0.0;
+if true {
+    let v3 = Tensor.from_vec([1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0], [2, 4, 3]).binned_sum();
+}
+let out = [to_string(v3)];
+fn main() -> Any {
+    out
+}
+

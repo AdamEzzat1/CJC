@@ -6,7 +6,7 @@
 - **Owner decision (2026-12-18):** "Approve recommended" (Q1–Q4 as in the design: proofs in
   `proofs/lean/` in CJC; no Aeneas, a bridge test instead; all five theorems; Adam states the
   main theorem as the learning gate)
-- **Commit(s):** uncommitted (on `d98f05a`, branch `claude/dapp-phase1-determinism`)
+- **Commit(s):** `ba93fd5` (branch `claude/dapp-phase1-determinism`)
 - **Status:** Lean library builds clean (no warnings, no `sorry`); axiom audit passes; bridge
   test 4/4; bridge mutation caught. **Main theorem `scheduler_independent` awaits the learning
   gate** (its statement is Adam's); its proof was checked in scratch against the obvious

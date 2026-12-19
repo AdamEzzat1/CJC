@@ -369,3 +369,21 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
   header. Link by test: `tests/lean_model_bridge.rs` checks Rust's split point equals Lean's for
   n ≤ 2^16 and near 2^17..2^40, and `fixed_tree_reduce`'s shapes equal Lean's for n = 1..64 (a
   balanced-split mutant fails at n = 3).
+
+## Phase 2 step 1 (journal 0008)
+
+### C-36 "`cjc-eval`, MIR, `--mir-opt` and `--mir-mono` give the same result, to the bit"
+- **Verdict:** QUALIFIED · ENFORCED (fixed corpus) · TESTED (campaign)
+- **As tested:** `cjc-difffuzz`, 60,000 generated programs (3 profiles, seeds 1,000,000 to
+  1,019,999), no disagreement; 1,500 programs rerun by `fuzz/difffuzz/tests/tier_a.rs`.
+- **Scope:** scalars, strings, arrays, tensors, helpers, `if`, counted loops. No structs, closures,
+  `match` or gradients. Known exception, left out of the runs: the optimizer can delete an error or
+  move one out of a loop that never runs (journal 0008, B6). Agreement does not show that a kernel
+  shared by the executors is right.
+
+### C-37 "The fuzzer finds planted optimizer bugs"
+- **Verdict:** QUALIFIED · CHECKED
+- **As tested:** of the three H-15 miscompiles put back one at a time, 60,000 programs found one
+  (round 1), then two after harness fixes (round 2). The third needed 300,000 more. Both
+  single-executor mutants were found in both rounds. Three shared-kernel mutants are invisible to
+  this comparison. Evidence: `bench_results/phase2_step1/`.
