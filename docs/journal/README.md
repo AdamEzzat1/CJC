@@ -14,4 +14,5 @@ not copied, and an interview version that serves as the answer key for the learn
 | [0005](0005-philox-keys-fma-libm-guards.md) | Philox keys; guards for no FMA and no platform libm | 2026-12-17 | H-6, H-7, H-18, C-30, C-31, C-32 |
 | [0006](0006-determinism-property-tests.md) | Determinism property tests; forced-schedule hook; `cjc-detcheck` | 2026-12-17 | H-8, C-33, C-34 |
 | [0007](0007-lean-fixed-tree-scheduler-independence.md) | Lean: fixed-tree reduction is scheduler-independent (model) | 2026-12-18 | C-35, program Phase 1 step 7 |
-| [0008](0008-differential-fuzzer.md) | Differential fuzzer for the executors; five parity bugs fixed, one open | 2026-12-18 | H-15, C-36, C-37, program Phase 2 step 1 |
+| [0008](0008-differential-fuzzer.md) | Differential fuzzer for the executors; five parity bugs fixed, B6 narrowed | 2026-12-18 | H-15, C-36, C-37, program Phase 2 step 1 |
+| [0009](0009-schedule-and-rewrite-checks.md) | The fuzzer checks CJC against itself: schedules and rewrites | 2026-12-19 | C-38, C-39, program Phase 2 step 2 |

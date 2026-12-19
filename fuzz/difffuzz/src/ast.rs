@@ -33,6 +33,10 @@ pub enum Op {
     Str(String),
     /// `Tensor.from_vec([...], shape)`; the shape is the node's type.
     Tensor(Vec<f64>),
+    /// `Tensor.randn(shape)`: the only practical source of a large tensor.
+    Randn,
+    /// `Tensor.from_vec(args[0], shape)`
+    FromVec,
     Var(String),
     Bin(&'static str),
     Neg,
@@ -52,7 +56,13 @@ pub enum Op {
     Get(Vec<usize>),
     /// `args[0].set([i, j, ..], args[1])`
     Set(Vec<usize>),
+    /// `tensor_slice(args[0], starts, ends)`, lengths from the node's type. The
+    /// only operation that makes a view with an offset.
+    Slice(Vec<usize>),
 }
+
+/// Tensors with at least this many elements are never written as literals.
+pub const LARGE: usize = 4096;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Expr {
@@ -66,6 +76,36 @@ impl Expr {
         Expr { op, args, ty }
     }
 
+    /// The operation, for coverage counts and failure signatures. `None` for
+    /// literals and variables.
+    pub fn name(&self) -> Option<String> {
+        let tensor = |i: usize| matches!(self.args[i].ty, Ty::Tensor(_));
+        Some(match &self.op {
+            Op::Bin(op) => match (tensor(0), tensor(1)) {
+                (true, true) => format!("{op} tensor"),
+                (true, false) => format!("tensor {op} scalar"),
+                (false, true) => format!("scalar {op} tensor"),
+                (false, false) => (*op).into(),
+            },
+            Op::Neg if tensor(0) => "neg tensor".into(),
+            Op::Neg => "neg".into(),
+            Op::Not => "not".into(),
+            Op::Method(m) | Op::Reshape(m) => format!(".{m}"),
+            Op::Get(_) => ".get".into(),
+            Op::Set(_) => ".set".into(),
+            Op::Slice(_) => "tensor_slice()".into(),
+            Op::If => "if-expression".into(),
+            Op::Index => "index".into(),
+            Op::Array => "array".into(),
+            Op::FromVec => "from_vec".into(),
+            // Helpers are named f0, f1, ...
+            Op::Call(f) if f[1..].chars().all(|c| c.is_ascii_digit()) => "helper call".into(),
+            Op::Call(f) => format!("{f}()"),
+            Op::Int(_) | Op::Float(_) | Op::Bool(_) | Op::Str(_) => return None,
+            Op::Tensor(_) | Op::Randn | Op::Var(_) => return None,
+        })
+    }
+
     /// The simplest expression of a type; every shrink ends here.
     pub fn default_of(ty: &Ty) -> Expr {
         let op = match ty {
@@ -73,6 +113,8 @@ impl Expr {
             Ty::Float => Op::Float(0.0),
             Ty::Bool => Op::Bool(false),
             Ty::Str => Op::Str(String::new()),
+            // A literal of a large tensor would be megabytes of text.
+            Ty::Tensor(_) if ty.tensor_len() >= LARGE => Op::Randn,
             Ty::Tensor(_) => Op::Tensor(vec![1.0; ty.tensor_len()]),
             Ty::Array(t, n) => {
                 return Expr::new(Op::Array, vec![Expr::default_of(t); *n], ty.clone());
@@ -116,6 +158,16 @@ impl Expr {
                 }
                 let Ty::Tensor(shape) = &self.ty else { panic!("tensor literal of type {:?}", self.ty) };
                 write!(out, "], {shape:?})").unwrap();
+            }
+            Op::Randn | Op::FromVec => {
+                let Ty::Tensor(shape) = &self.ty else { panic!("tensor of type {:?}", self.ty) };
+                if self.op == Op::Randn {
+                    write!(out, "Tensor.randn({shape:?})").unwrap();
+                } else {
+                    out.push_str("Tensor.from_vec(");
+                    a[0].print(out);
+                    write!(out, ", {shape:?})").unwrap();
+                }
             }
             Op::Var(v) => out.push_str(v),
             Op::Bin(op) => {
@@ -165,6 +217,13 @@ impl Expr {
                 let Ty::Tensor(shape) = &self.ty else { panic!("reshape to {:?}", self.ty) };
                 a[0].print(out);
                 write!(out, ".{m}({shape:?})").unwrap();
+            }
+            Op::Slice(starts) => {
+                let Ty::Tensor(shape) = &self.ty else { panic!("slice to {:?}", self.ty) };
+                let ends: Vec<usize> = starts.iter().zip(shape).map(|(s, n)| s + n).collect();
+                out.push_str("tensor_slice(");
+                a[0].print(out);
+                write!(out, ", {starts:?}, {ends:?})").unwrap();
             }
             Op::Get(i) => {
                 a[0].print(out);
@@ -227,6 +286,8 @@ pub enum Stmt {
     /// `name[index] = value;`
     AssignIndex(String, usize, Expr),
     If(Expr, Vec<Stmt>, Vec<Stmt>),
+    /// `if c { break; }`, only inside a loop.
+    BreakIf(Expr),
     /// `for var in 0..n { .. }`
     Loop(Form, String, usize, Vec<Stmt>),
 }
@@ -247,6 +308,8 @@ pub struct Program {
     /// Statements at top level instead of inside `main`. The optimizer treats
     /// the two differently (hazard H-15).
     pub top_level: bool,
+    /// Chooses the schedules of tier B. Shrinking keeps it.
+    pub schedule_seed: u64,
 }
 
 impl Program {
@@ -292,7 +355,7 @@ impl Program {
                         walk(e, out);
                     }
                     Stmt::Loop(_, _, _, b) => walk(b, out),
-                    Stmt::Let(..) => {}
+                    Stmt::Let(..) | Stmt::BreakIf(_) => {}
                 }
             }
         }
@@ -308,9 +371,21 @@ impl Program {
     }
 
     pub fn visit_mut(&mut self, f: &mut impl FnMut(&mut Expr)) {
-        self.helpers.iter_mut().for_each(|h| h.body.visit_mut(f));
-        visit_stmts_mut(&mut self.body, f);
-        self.outputs.iter_mut().for_each(|e| e.visit_mut(f));
+        self.roots_mut(&mut |e| e.visit_mut(f));
+    }
+
+    /// Every outermost expression, in `visit` order.
+    pub fn roots_mut(&mut self, f: &mut impl FnMut(&mut Expr)) {
+        self.helpers.iter_mut().for_each(|h| f(&mut h.body));
+        roots_of(&mut self.body, f);
+        self.outputs.iter_mut().for_each(f);
+    }
+
+    /// Whether it builds a tensor large enough to reach a parallel kernel.
+    pub fn is_large(&self) -> bool {
+        let mut large = false;
+        self.visit(&mut |e| large |= matches!(e.ty, Ty::Tensor(_)) && e.ty.tensor_len() >= LARGE);
+        large
     }
 
     /// Nodes plus statements plus helpers: what shrinking makes smaller.
@@ -335,7 +410,9 @@ impl Program {
 fn visit_stmts(b: &[Stmt], f: &mut impl FnMut(&Expr)) {
     for s in b {
         match s {
-            Stmt::Let(_, e) | Stmt::Assign(_, e) | Stmt::AssignIndex(_, _, e) => e.visit(f),
+            Stmt::Let(_, e) | Stmt::Assign(_, e) | Stmt::AssignIndex(_, _, e) | Stmt::BreakIf(e) => {
+                e.visit(f)
+            }
             Stmt::If(c, t, e) => {
                 c.visit(f);
                 visit_stmts(t, f);
@@ -346,16 +423,16 @@ fn visit_stmts(b: &[Stmt], f: &mut impl FnMut(&Expr)) {
     }
 }
 
-fn visit_stmts_mut(b: &mut [Stmt], f: &mut impl FnMut(&mut Expr)) {
+fn roots_of(b: &mut [Stmt], f: &mut impl FnMut(&mut Expr)) {
     for s in b {
         match s {
-            Stmt::Let(_, e) | Stmt::Assign(_, e) | Stmt::AssignIndex(_, _, e) => e.visit_mut(f),
+            Stmt::Let(_, e) | Stmt::Assign(_, e) | Stmt::AssignIndex(_, _, e) | Stmt::BreakIf(e) => f(e),
             Stmt::If(c, t, e) => {
-                c.visit_mut(f);
-                visit_stmts_mut(t, f);
-                visit_stmts_mut(e, f);
+                f(c);
+                roots_of(t, f);
+                roots_of(e, f);
             }
-            Stmt::Loop(_, _, _, b) => visit_stmts_mut(b, f),
+            Stmt::Loop(_, _, _, b) => roots_of(b, f),
         }
     }
 }
@@ -381,6 +458,9 @@ fn print_block(b: &[Stmt], level: usize, assigned: &BTreeSet<&str>, out: &mut St
             }
             Stmt::Assign(n, e) => writeln!(out, "{pad}{n} = {e};").unwrap(),
             Stmt::AssignIndex(n, i, e) => writeln!(out, "{pad}{n}[{i}] = {e};").unwrap(),
+            Stmt::BreakIf(c) => {
+                writeln!(out, "{pad}if {c} {{\n{pad}    break;\n{pad}}}").unwrap()
+            }
             Stmt::If(c, t, e) => {
                 writeln!(out, "{pad}if {c} {{").unwrap();
                 print_block(t, level + 1, assigned, out);

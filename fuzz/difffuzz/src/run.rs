@@ -1,10 +1,15 @@
-//! Run one program in every executor and classify disagreements (tier A).
+//! Run one program and decide whether it shows a bug: every executor (tier A),
+//! every schedule (tier B), every rewrite (tier C, `meta.rs`).
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
+use cjc_detcheck::{with_schedule, Property, Schedule};
 use cjc_eval::EvalError;
 use cjc_mir_exec::MirExecError;
 use cjc_runtime::{RuntimeError, Value};
+
+use crate::ast::Program;
+use crate::meta;
 
 /// A result in a form that can be compared exactly.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -140,7 +145,7 @@ pub fn run_all(src: &str) -> Result<[Outcome; 4], String> {
     if diags.has_errors() {
         return Err(diags.render_all_short(src, "program"));
     }
-    // The seed is irrelevant: generated programs draw no random numbers.
+    // The seed only feeds `Tensor.randn`; it must be the same everywhere.
     Ok([
         guarded(|| eval_outcome(cjc_eval::Interpreter::new(42).exec(&program))),
         guarded(|| mir_outcome(cjc_mir_exec::run_program(&program, 42))),
@@ -190,9 +195,65 @@ pub fn disagreement(outcomes: &[Outcome; 4]) -> Option<String> {
     Some(format!("{} | differ from eval: {}", labels.join(" | "), apart.join(", ")))
 }
 
-/// Run `src` and report its signature if the executors disagree.
-pub fn check(src: &str) -> Result<Option<String>, String> {
-    run_all(src).map(|o| disagreement(&o))
+/// `src` in plain MIR only.
+pub fn run_mir(src: &str) -> Result<Outcome, String> {
+    let (program, diags) = cjc_parser::parse_source(src);
+    if diags.has_errors() {
+        return Err(diags.render_all_short(src, "program"));
+    }
+    Ok(guarded(|| mir_outcome(cjc_mir_exec::run_program(&program, 42))))
+}
+
+/// What checking one program did.
+#[derive(Debug, Default)]
+pub struct Report {
+    /// The program ran to a value in `cjc-eval`.
+    pub ran: bool,
+    /// Schedules tried (tier B).
+    pub schedules: usize,
+    /// Rewritten programs tried (tier C).
+    pub rewrites: usize,
+    /// Signature of the first failure. Equal signatures are one bug.
+    pub found: Option<String>,
+}
+
+/// Tier A, then B for programs with large tensors or C for all others. B and
+/// C compare plain MIR with itself, which is enough: tier A has just shown
+/// that the other executors agree with it.
+pub fn check(p: &Program, avoid_gaps: bool) -> Result<Report, String> {
+    let src = p.source();
+    let outcomes = run_all(&src)?;
+    let mut r = Report { ran: matches!(outcomes[0], Outcome::Value(_)), ..Report::default() };
+    r.found = disagreement(&outcomes);
+    if r.found.is_some() || !r.ran {
+        return Ok(r);
+    }
+    if p.is_large() {
+        for s in schedules(p.schedule_seed) {
+            r.schedules += 1;
+            if !same_outcome(&outcomes[1], &with_schedule(&s, || run_mir(&src))?) {
+                let kind = match s {
+                    Schedule::Policy { .. } => "thread policy",
+                    Schedule::Forced(_) => "forced order",
+                };
+                r.found = Some(format!("schedule ({kind}) changes the result"));
+                break;
+            }
+        }
+    } else {
+        r.found = meta::check(p, &outcomes[1], avoid_gaps, &mut r.rewrites)?;
+    }
+    Ok(r)
+}
+
+/// One thread, then thread counts, throttle patterns and forced orders.
+fn schedules(seed: u64) -> Vec<Schedule> {
+    let some = |p: Property| p.schedules(seed).into_iter().take(2);
+    let mut out = vec![Schedule::reference()];
+    out.extend(some(Property::ThreadCount));
+    out.extend(some(Property::Throttle));
+    out.extend(some(Property::WorkerAssignment));
+    out
 }
 
 #[cfg(test)]

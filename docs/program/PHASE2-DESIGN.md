@@ -3,8 +3,8 @@
 - **Program text:** `docs/program/DAPP-PROGRAM-v2.md`, "Phase 2: Differential fuzzer". It ends with
   "This phase shows whether evolution is worth doing."
 - **Base:** `ce35d09`. Phase 1 is not merged; its learning gates are still open.
-- **Status:** approved 2026-12-18 ("Approve recommended": Q1–Q6 as recommended). Step 1 done
-  except `same_outcome` (journal 0008).
+- **Status:** approved 2026-12-18 ("Approve recommended": Q1–Q6 as recommended). Steps 1
+  and 2 done except `same_outcome` (journals 0008, 0009).
 
 ## 1. Audit: what exists
 

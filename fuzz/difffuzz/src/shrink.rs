@@ -65,6 +65,11 @@ fn candidates(p: &Program) -> Vec<Program> {
         edit(&mut |c| {
             c.body.clear();
             c.outputs = vec![e.clone()];
+            let mut calls = false;
+            e.visit(&mut |x| calls |= x.name().as_deref() == Some("helper call"));
+            if !calls {
+                c.helpers.clear();
+            }
         });
     }
     if !p.outputs.is_empty() {
@@ -118,7 +123,9 @@ fn simpler(e: &Expr) -> Vec<Expr> {
     if !is_default(e) {
         out.push(Expr::default_of(&e.ty));
     }
-    out.extend(e.args.iter().filter(|a| a.ty == e.ty).cloned());
+    // Grandchildren too: in `t.transpose().transpose()` the child has another type.
+    let below = e.args.iter().chain(e.args.iter().flat_map(|a| &a.args));
+    out.extend(below.filter(|a| a.ty == e.ty).cloned());
     if let Op::Tensor(data) = &e.op {
         for k in (0..data.len()).filter(|&k| data[k].to_bits() != 1f64.to_bits()) {
             let mut data = data.clone();
@@ -177,6 +184,8 @@ fn cut_stmt(b: &mut Vec<Stmt>, n: &mut usize, how: Cut, unbound: &mut Option<Str
                 (Cut::Body, Stmt::If(_, t, _)) => drop(b.splice(i..=i, t)),
                 (Cut::Else, Stmt::If(_, _, e)) => drop(b.splice(i..=i, e)),
                 (Cut::Body, Stmt::Loop(_, v, _, body)) => {
+                    let mut body = body;
+                    drop_breaks(&mut body);
                     drop(b.splice(i..=i, body));
                     *unbound = Some(v);
                 }
@@ -198,6 +207,17 @@ fn cut_stmt(b: &mut Vec<Stmt>, n: &mut usize, how: Cut, unbound: &mut Option<Str
         }
     }
     false
+}
+
+/// Remove the `break`s that would leave the loop around `b`.
+fn drop_breaks(b: &mut Vec<Stmt>) {
+    b.retain_mut(|s| {
+        if let Stmt::If(_, t, e) = s {
+            drop_breaks(t);
+            drop_breaks(e);
+        }
+        !matches!(s, Stmt::BreakIf(_))
+    });
 }
 
 /// After a binding of `name` is removed, replace reads that no longer have one
@@ -231,6 +251,12 @@ fn fix_block(b: &mut Vec<Stmt>, name: &str, mut bound: bool) -> bool {
                 fix_expr(e, name);
             }
             bound || v != name
+        }
+        Stmt::BreakIf(c) => {
+            if !bound {
+                fix_expr(c, name);
+            }
+            true
         }
         Stmt::If(c, t, e) => {
             if !bound {

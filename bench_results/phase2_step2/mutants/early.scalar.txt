@@ -1,0 +1,136 @@
+10000 programs, profile scalar, seeds 20000000..20010000: 8896 ran to a value in eval, 0 schedules, 0 rewrites, 8 distinct disagreements, 44.8 s
+
+#0 x6 first seed 20001069
+eval=Index(runtime error [E#]: index # out of bounds for array of length #) | mir=Index(runtime error [E#]: index # out of bounds for array of length #) | mir-opt=DivisionByZero(runtime error [E#]: division by zero) | mir-mono=DivisionByZero(runtime error [E#]: division by zero) | differ from eval: mir-opt, mir-mono
+fn main() -> Any {
+    let mut k11 = 0;
+    while k11 < 1 {
+        if (0 == 0) {
+            break;
+        }
+        let v12 = (0 / 0);
+        k11 = k11 + 1;
+    }
+    let v21 = ["", ""][3];
+    []
+}
+
+
+#1 x7 first seed 20007449
+eval=Index(runtime error [E#]: index # out of bounds for array of length #) | mir=Index(runtime error [E#]: index # out of bounds for array of length #) | mir-opt=DivisionByZero(runtime error: modulo by zero) | mir-mono=DivisionByZero(runtime error: modulo by zero) | differ from eval: mir-opt, mir-mono
+fn main() -> Any {
+    let mut k0 = 0;
+    while k0 < 1 {
+        if (0 == 0) {
+            break;
+        }
+        let v1 = (0 % 0);
+        k0 = k0 + 1;
+    }
+    let v4 = [""][2];
+    []
+}
+
+
+#2 x266 first seed 20000025
+eval=value | mir=value | mir-opt=DivisionByZero(runtime error [E#]: division by zero) | mir-mono=DivisionByZero(runtime error [E#]: division by zero) | differ from eval: mir-opt, mir-mono
+fn main() -> Any {
+    let mut k17 = 0;
+    while k17 < 1 {
+        if (0 == 0) {
+            break;
+        }
+        let v18 = (0 / 0);
+        k17 = k17 + 1;
+    }
+    []
+}
+
+
+#3 x7 first seed 20000505
+eval=value | mir=value | mir-opt=DivisionByZero(runtime error [E#]: division by zero) | mir-mono=value | differ from eval: mir-opt
+if false {
+} else {
+    let mut k13 = 0;
+    while k13 < 1 {
+        if (0 == 0) {
+            break;
+        }
+        let v14 = (0 / 0);
+        k13 = k13 + 1;
+    }
+}
+let out = [];
+fn main() -> Any {
+    out
+}
+
+
+#4 x237 first seed 20000013
+eval=value | mir=value | mir-opt=DivisionByZero(runtime error: modulo by zero) | mir-mono=DivisionByZero(runtime error: modulo by zero) | differ from eval: mir-opt, mir-mono
+fn main() -> Any {
+    let mut k22 = 0;
+    while k22 < 1 {
+        if (0 == 0) {
+            break;
+        }
+        let v23 = (0 % 0);
+        k22 = k22 + 1;
+    }
+    []
+}
+
+
+#5 x6 first seed 20001863
+eval=value | mir=value | mir-opt=DivisionByZero(runtime error: modulo by zero) | mir-mono=value | differ from eval: mir-opt
+if (!false) {
+    let mut k11 = 0;
+    while k11 < 1 {
+        if (0 == 0) {
+            break;
+        }
+        let v12 = (0 % 0);
+        k11 = k11 + 1;
+    }
+}
+let out = [];
+fn main() -> Any {
+    out
+}
+
+
+#6 x5 first seed 20002062
+eval=value | mir=value | mir-opt=value | mir-mono=DivisionByZero(runtime error [E#]: division by zero) | differ from eval: mir-mono
+fn main() -> Any {
+    let mut k1 = 0;
+    while k1 < 1 {
+        if (0 == 0) {
+            break;
+        }
+        let mut v2 = (0 / 0);
+        if false {
+            v2 = 0;
+        }
+        k1 = k1 + 1;
+    }
+    []
+}
+
+
+#7 x6 first seed 20000039
+eval=value | mir=value | mir-opt=value | mir-mono=DivisionByZero(runtime error: modulo by zero) | differ from eval: mir-mono
+fn main() -> Any {
+    let mut k10 = 0;
+    while k10 < 1 {
+        if (0 == 0) {
+            break;
+        }
+        let mut v11 = (0 % 0);
+        if false {
+            v11 = 0;
+        }
+        k10 = k10 + 1;
+    }
+    []
+}
+

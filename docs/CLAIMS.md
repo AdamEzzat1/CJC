@@ -387,3 +387,18 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
   (round 1), then two after harness fixes (round 2). The third needed 300,000 more. Both
   single-executor mutants were found in both rounds. Three shared-kernel mutants are invisible to
   this comparison. Evidence: `bench_results/phase2_step1/`.
+
+### C-38 "A program's result does not depend on the schedule, to the bit"
+- **Verdict:** QUALIFIED · ENFORCED (12 programs) · TESTED (campaign)
+- **As tested:** `cjc-difffuzz --profile parallel`, 400 generated programs under 2,800 schedules
+  (thread counts, throttle patterns, forced unit orders), no difference. Extends C-33 from single
+  kernels to whole programs.
+- **Scope:** one machine; plain MIR; `matmul`, `bmm` and element-wise operations on tensors of
+  102,400 elements.
+
+### C-39 "A tensor operation equals the same scalar operation on each element, to the bit"
+- **Verdict:** QUALIFIED · ENFORCED (1,200 programs) · TESTED (campaign)
+- **As tested:** 90,000 generated programs with 113,181 rewrites, no difference, except the known one:
+  **tensor / scalar is computed as `t * (1/s)`** and can differ in the last bit (journal 0009, Q6).
+- **Scope:** axes of at most 17; `+ - * /`, negation, `abs`, `matmul`, `bmm`, transpose, reshape,
+  slice, `set`. The same runs check a view against its copy and a row against that row alone.

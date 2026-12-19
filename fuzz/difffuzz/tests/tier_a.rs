@@ -3,29 +3,11 @@
 
 use std::collections::BTreeMap;
 
-use cjc_difffuzz::ast::{Expr, Op, Program, Stmt, Ty};
+use cjc_difffuzz::ast::{Expr, Op, Program, Stmt};
 use cjc_difffuzz::run::{self, Outcome};
 use cjc_difffuzz::{gen, shrink};
 
 const SEEDS: u64 = 1500;
-
-fn op_name(e: &Expr) -> Option<String> {
-    let tensor = e.args.iter().any(|a| matches!(a.ty, Ty::Tensor(_)));
-    let name = match &e.op {
-        Op::Bin(op) => format!("{op}{}", if tensor { " tensor" } else { "" }),
-        Op::Neg if tensor => "neg tensor".into(),
-        Op::Method(m) | Op::Reshape(m) => format!(".{m}"),
-        Op::Get(_) => ".get".into(),
-        Op::Set(_) => ".set".into(),
-        Op::If => "if-expression".into(),
-        Op::Index => "index".into(),
-        // Helpers are named f0, f1, ...
-        Op::Call(f) if f[1..].chars().all(|c| c.is_ascii_digit()) => "helper call".into(),
-        Op::Call(f) => format!("{f}()"),
-        _ => return None,
-    };
-    Some(name)
-}
 
 #[test]
 fn one_seed_always_means_one_program() {
@@ -45,7 +27,7 @@ fn every_operation_is_generated_and_most_programs_run() {
     for seed in 0..SEEDS {
         let p = gen::generate(seed, &gen::PROFILES[0], false);
         p.visit(&mut |e| {
-            if let Some(n) = op_name(e) {
+            if let Some(n) = e.name() {
                 *seen.entry(n).or_default() += 1;
             }
         });
@@ -55,12 +37,14 @@ fn every_operation_is_generated_and_most_programs_run() {
     for name in [
         "+", "-", "*", "/", "%", "**", "<", "<=", "==", "!=", ">", ">=", "&&", "||",
         "+ tensor", "- tensor", "* tensor", "/ tensor", "neg tensor",
+        "tensor + scalar", "tensor - scalar", "tensor * scalar", "tensor / scalar",
+        "scalar + tensor", "scalar - tensor", "scalar * tensor", "scalar / tensor",
         "len()", "float()", "to_string()", "array_push()", "matmul()",
         "sqrt()", "abs()", "floor()", "exp()", "tanh()",
         ".sum", ".mean", ".max", ".min", ".var", ".std", ".binned_sum", ".len", ".to_vec",
         ".sum_axis", ".mean_axis", ".max_axis", ".min_axis",
         ".relu", ".abs", ".gelu", ".softmax", ".neg", ".scalar_mul", ".add", ".sub", ".mul",
-        ".matmul", ".transpose", ".transpose_last_two", ".reshape", ".view_reshape", ".get", ".set",
+        ".matmul", ".bmm", ".transpose", ".transpose_last_two", ".reshape", ".view_reshape", ".get", ".set", "tensor_slice()",
         "index", "if-expression", "helper call",
     ] {
         assert!(seen.get(name).copied().unwrap_or(0) >= 5, "{name} is hardly ever generated: {seen:?}");
@@ -75,7 +59,7 @@ fn the_executors_agree_on_the_fixed_corpus() {
     for profile in &gen::PROFILES {
         for seed in 0..500 {
             let src = gen::generate(seed, profile, true).source();
-            let found = run::check(&src).expect("generated programs parse");
+            let found = run::disagreement(&run::run_all(&src).expect("generated programs parse"));
             assert_eq!(found, None, "profile {}, seed {seed}:\n{src}", profile.name);
         }
     }
@@ -121,6 +105,7 @@ fn shrunk_programs_never_read_an_unbound_name() {
                     assert!(scope.contains(n), "write to unbound {n}");
                     bound(e, scope);
                 }
+                Stmt::BreakIf(c) => bound(c, scope),
                 Stmt::If(c, t, e) => {
                     bound(c, scope);
                     check(t, scope);

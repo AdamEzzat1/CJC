@@ -44,8 +44,12 @@ pub const PROFILES: [Profile; 3] = [
     Profile { name: "tensor", weights: [4, 2, 1, 0, 2, 10, 9, 9, 9, 9, 8, 7, 4, 2, 1] },
 ];
 
+/// Large tensors, for tier B: only these reach the parallel kernels. Built by
+/// [`Gen::large_program`], which ignores the weights. Far slower per program.
+pub const PARALLEL: Profile = Profile { name: "parallel", weights: [1; FEATURES] };
+
 pub fn profile(name: &str) -> Option<Profile> {
-    PROFILES.iter().find(|p| p.name == name).cloned()
+    PROFILES.iter().chain([&PARALLEL]).find(|p| p.name == name).cloned()
 }
 
 /// A known difference between the executors. The generator avoids it unless
@@ -138,7 +142,9 @@ pub fn generate(seed: u64, profile: &Profile, avoid_gaps: bool) -> Program {
         loops: 0,
         may_fail,
     };
-    g.program()
+    let mut p = if profile.name == PARALLEL.name { g.large_program() } else { g.program() };
+    p.schedule_seed = seed;
+    p
 }
 
 fn leaf(op: Op, ty: Ty) -> Expr {
@@ -188,7 +194,74 @@ impl Gen {
         let t = self.ty();
         outputs.push(self.expr(&t, 0));
         let helpers = std::mem::take(&mut self.helpers).into_iter().map(|h| h.func).collect();
-        Program { helpers, body, outputs, top_level }
+        Program { helpers, body, outputs, top_level, schedule_seed: 0 }
+    }
+
+    /// Straight-line code on tensors of 102,400 elements. That size reaches
+    /// every parallel kernel: 320x320 is above both the matmul (2^24
+    /// multiply-adds) and the element-wise (100,000) threshold, and it
+    /// reshapes to 25 matrices of 64x64 for `bmm`.
+    fn large_program(&mut self) -> Program {
+        let shapes = [vec![320, 320], vec![25, 64, 64], vec![102_400]];
+        let mut body = Vec::new();
+        for i in 0..4 + self.rng.below(4) {
+            let shape = if i < 2 { self.rng.pick(&shapes[..2]) } else { self.rng.pick(&shapes) }.clone();
+            let ty = Ty::Tensor(shape.clone());
+            let e = if i < 2 { leaf(Op::Randn, ty.clone()) } else { self.large(&shape, &shapes) };
+            let name = self.fresh("v");
+            self.scope.push((name.clone(), ty));
+            body.push(Stmt::Let(name, e));
+        }
+        let mut outputs = Vec::new();
+        for (v, t) in self.scope.clone() {
+            let var = leaf(Op::Var(v), t);
+            if self.rng.chance(50) {
+                let m = *self.rng.pick(&["sum", "mean", "binned_sum"]);
+                outputs.push(Expr::new(Op::Method(m), vec![var], Ty::Float));
+            } else if self.rng.chance(70) {
+                outputs.push(var);
+            }
+        }
+        let top_level = self.rng.chance(40);
+        Program { helpers: vec![], body, outputs, top_level, schedule_seed: 0 }
+    }
+
+    /// A variable of this shape, or new data.
+    fn operand(&mut self, shape: &[usize]) -> Expr {
+        let ty = Ty::Tensor(shape.to_vec());
+        let vars: Vec<String> =
+            self.scope.iter().filter(|(_, t)| *t == ty).map(|(n, _)| n.clone()).collect();
+        if vars.is_empty() || self.rng.chance(15) {
+            return leaf(Op::Randn, ty);
+        }
+        leaf(Op::Var(self.rng.pick(&vars).clone()), ty)
+    }
+
+    fn large(&mut self, s: &[usize], shapes: &[Vec<usize>]) -> Expr {
+        let ty = Ty::Tensor(s.to_vec());
+        let op = *self.rng.pick(&["+", "-", "*", "/"]);
+        match self.rng.below(8) {
+            0..=2 if s.len() > 1 => {
+                let m = if s.len() == 2 { "matmul" } else { "bmm" };
+                Expr::new(Op::Method(m), vec![self.operand(s), self.operand(s)], ty)
+            }
+            3 if s.len() > 1 => {
+                Expr::new(Op::Method("transpose_last_two"), vec![self.operand(s)], ty)
+            }
+            4 => {
+                let from = self.rng.pick(shapes).clone();
+                Expr::new(Op::Reshape("reshape"), vec![self.operand(&from)], ty)
+            }
+            5 => {
+                let x = leaf(Op::Float(self.float()), Ty::Float);
+                Expr::new(Op::Bin(op), vec![self.operand(s), x], ty)
+            }
+            6 => {
+                let row = leaf(Op::Randn, Ty::Tensor(vec![s[s.len() - 1]]));
+                Expr::new(Op::Bin(op), vec![self.operand(s), row], ty)
+            }
+            _ => Expr::new(Op::Bin(op), vec![self.operand(s), self.operand(s)], ty),
+        }
     }
 
     // ── Types ────────────────────────────────────────────────────────────
@@ -256,6 +329,8 @@ impl Gen {
             if arrays.is_empty() { 0 } else { self.w(Feature::Array) },
             if depth < MAX_BLOCK_DEPTH { self.w(Feature::Control) } else { 0 },
             if depth < MAX_BLOCK_DEPTH { self.w(Feature::Control) } else { 0 },
+            if depth < MAX_BLOCK_DEPTH { self.w(Feature::Control).div_ceil(3) } else { 0 },
+            if self.loops > 0 { 2 } else { 0 },
         ];
         match self.rng.weighted(&w) {
             0 => {
@@ -292,6 +367,8 @@ impl Gen {
                 let e = if self.rng.chance(60) { self.block(depth) } else { vec![] };
                 Stmt::If(c, t, e)
             }
+            5 => self.division_loop(depth),
+            6 => Stmt::BreakIf(self.expr(&Ty::Bool, 1)),
             _ => {
                 let var = self.fresh("k");
                 // Zero iterations matter: hoisted code must not run then.
@@ -304,6 +381,46 @@ impl Gen {
                 Stmt::Loop(*self.rng.pick(&[Form::Range, Form::While]), var, n, b)
             }
         }
+    }
+
+    /// A loop around a division that does not change from pass to pass and may
+    /// be by zero. The program is right as long as the division stays where it
+    /// is: the loop runs zero times, or leaves before dividing. Moving it out
+    /// of such a loop is the classic loop-optimizer bug, and random loops
+    /// almost never set it up.
+    fn division_loop(&mut self, depth: usize) -> Stmt {
+        let var = self.fresh("k");
+        let dividend = self.leaf(&Ty::Int);
+        let ints: Vec<String> =
+            self.scope.iter().filter(|(_, t)| *t == Ty::Int).map(|(n, _)| n.clone()).collect();
+        let divisor = if !ints.is_empty() && self.rng.chance(50) {
+            Op::Var(self.rng.pick(&ints).clone())
+        } else {
+            Op::Int(*self.rng.pick(&[0, 0, 0, 2, -1]))
+        };
+        let divisor = leaf(divisor, Ty::Int);
+        // The third kind does divide by zero, so only programs that may fail.
+        let (n, leaves) = match self.rng.below(if self.may_fail { 3 } else { 2 }) {
+            0 => (0, false),
+            1 => (1 + self.rng.below(3), true),
+            _ => (1 + self.rng.below(3), false),
+        };
+        let mark = self.scope.len();
+        self.scope.push((var.clone(), Ty::Int));
+        self.loops += 1;
+        let mut b = Vec::new();
+        if leaves {
+            let zero = leaf(Op::Int(0), Ty::Int);
+            b.push(Stmt::BreakIf(Expr::new(Op::Bin("=="), vec![divisor.clone(), zero], Ty::Bool)));
+        }
+        let q = self.fresh("v");
+        let op = *self.rng.pick(&["/", "%"]);
+        b.push(Stmt::Let(q.clone(), Expr::new(Op::Bin(op), vec![dividend, divisor], Ty::Int)));
+        self.scope.push((q, Ty::Int));
+        b.extend(self.block(depth));
+        self.loops -= 1;
+        self.scope.truncate(mark);
+        Stmt::Loop(*self.rng.pick(&[Form::Range, Form::While, Form::While]), var, n, b)
     }
 
     /// An earlier initializer, used again. Optimizer passes that compare
@@ -581,10 +698,11 @@ impl Gen {
             2 * self.w(Feature::TensorMethod),
             self.w(Feature::TensorMethod),
             if ones.is_empty() { 0 } else { 3 * self.w(Feature::Reduce) },
-            if matrix { 2 * self.w(Feature::Matmul) } else { 0 },
+            if s.len() >= 2 { 2 * self.w(Feature::Matmul) } else { 0 },
             if matrix { 2 * self.w(Feature::View) } else { 0 },
             self.w(Feature::View),
             self.w(Feature::Arith),
+            if s.is_empty() { 0 } else { self.w(Feature::View) },
             1,
         ];
         match self.rng.weighted(&w) {
@@ -626,6 +744,11 @@ impl Gen {
                 let t = self.expr(&Ty::Tensor(from), d);
                 Expr::new(Op::Method(m), vec![t, leaf(Op::Int(axis as i64), Ty::Int)], ty)
             }
+            5 if !matrix => {
+                let k = self.dim();
+                let args = [Ty::Tensor(vec![s[0], s[1], k]), Ty::Tensor(vec![s[0], k, s[2]])];
+                self.method("bmm", &args, ty, d)
+            }
             5 => {
                 let k = self.dim();
                 let args = [Ty::Tensor(vec![s[0], k]), Ty::Tensor(vec![k, s[1]])];
@@ -645,6 +768,11 @@ impl Gen {
                 Expr::new(Op::Reshape(m), vec![self.expr(&from, d)], ty)
             }
             8 => Expr::new(Op::Neg, vec![self.expr(&ty, d)], ty),
+            9 => {
+                let starts: Vec<usize> = s.iter().map(|_| self.rng.below(3)).collect();
+                let from = s.iter().zip(&starts).map(|(n, at)| n + at + self.rng.below(2)).collect();
+                Expr::new(Op::Slice(starts), vec![self.expr(&Ty::Tensor(from), d)], ty)
+            }
             _ => self.leaf(&ty),
         }
     }

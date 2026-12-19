@@ -1,7 +1,12 @@
 # cjc-difffuzz
 
-Generates well-typed CJC-Lang programs and checks that `cjc-eval`, MIR and `--mir-opt` agree on
-each one, to the bit. Design: `docs/program/PHASE2-DESIGN.md`.
+Generates well-typed CJC-Lang programs and checks each one, to the bit. Design:
+`docs/program/PHASE2-DESIGN.md`.
+
+- **A:** `cjc-eval`, MIR, `--mir-opt` and `--mir-mono` agree.
+- **B:** thread counts, throttling and unit order change nothing (`--profile parallel` only).
+- **C:** rewriting tensor operations as scalar code, copies or single rows changes nothing (small
+  tensors).
 
 ```
 cargo run --release -p cjc-difffuzz -- run --seed 0 --count 10000 --profile mixed
@@ -17,7 +22,8 @@ the profile and `--with-gaps`, so `show` with the same three reproduces it.
 |---|---|
 | `src/ast.rs` | Typed programs and their source form. Array lengths and tensor shapes are in the types |
 | `src/gen.rs` | Generator, profiles, the list of known gaps |
-| `src/run.rs` | Runs the executors, decides whether they agree, names the failure |
+| `src/run.rs` | Runs the executors and schedules, decides whether they agree, names the failure |
+| `src/meta.rs` | The rewrites of tier C and their known gaps |
 | `src/shrink.rs` | Makes a failing program small while it still fails the same way |
 
 When a process dies without a report (stack overflow, out of memory), `--trace FILE` keeps the last

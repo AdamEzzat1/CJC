@@ -5,7 +5,7 @@
 - **Findings addressed:** H-15 (M3 for dead-code elimination, M5 confirmed), the ten divergent
   tensor operations in the design's §1; claims C-36, C-37
 - **Owner decision (2026-12-18):** "Approve recommended" (Q1–Q6 of the design)
-- **Commit(s):** `cc85285` (B1, B2), `0ac30d0` (B3 to B5), and the commit that adds this file
+- **Commit(s):** `cc85285` (B1, B2), `0ac30d0` (B3 to B5), `a586df4` (the fuzzer), `fc6c6c0` (B6)
   (branch `claude/dapp-phase2-fuzzer`)
 - **Status:** workspace suite 12,651 passed, 0 failed; B1 to B5 fixed, B6 fixed for division by zero. `same_outcome`
   awaits Adam.

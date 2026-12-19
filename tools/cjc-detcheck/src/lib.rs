@@ -395,6 +395,11 @@ impl Drop for PolicyGuard {
 
 /// Run `case` under `schedule` on this thread.
 pub fn run_under(case: &Case, schedule: &Schedule) -> Result<u64, String> {
+    with_schedule(schedule, || run_case(case))
+}
+
+/// Run `f` under `schedule` on this thread, then restore the default policy.
+pub fn with_schedule<T>(schedule: &Schedule, f: impl FnOnce() -> T) -> T {
     let _guard = PolicyGuard;
     rp::reset();
     match schedule {
@@ -404,12 +409,12 @@ pub fn run_under(case: &Case, schedule: &Schedule) -> Result<u64, String> {
             rp::set_adaptive(*adaptive);
             rp::force_throttle_pattern(throttle.clone());
         }
-        Schedule::Forced(f) => {
+        Schedule::Forced(forced) => {
             rp::set_threads(1);
-            force_schedule(Some(*f));
+            force_schedule(Some(*forced));
         }
     }
-    run_case(case)
+    f()
 }
 
 /// A case whose bits moved.

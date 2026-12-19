@@ -9,14 +9,14 @@ use cjc_difffuzz::{ast::Program, gen, run, shrink};
 
 const USAGE: &str = "\
 usage:
-  cjc-difffuzz run [--seed N] [--count N] [--profile mixed|scalar|tensor]
+  cjc-difffuzz run [--seed N] [--count N] [--profile mixed|scalar|tensor|parallel]
                    [--with-gaps] [--out DIR] [--trace FILE]
   cjc-difffuzz show --seed N [--profile P] [--with-gaps]
   cjc-difffuzz probe FILE
 
 run    check seeds N, N+1, ... and print one minimized program per bug
 show   print the program for a seed
-probe  run one .cjcl file in every executor, side by side
+probe  run one .cjcl file in every executor, side by side (tier A only)
 --with-gaps  also generate programs that hit known gaps
 --trace      write each program to FILE before running it (finds hard crashes)
 
@@ -104,22 +104,24 @@ fn run_many(a: &Args) -> Result<bool, String> {
     let start = Instant::now();
     let end = a.seed.saturating_add(a.count);
     let mut bugs: BTreeMap<String, Found> = BTreeMap::new();
-    let mut ok = 0u64;
+    let (mut ok, mut schedules, mut rewrites) = (0, 0, 0);
     for seed in a.seed..end {
         let program = gen::generate(seed, &a.profile, a.avoid_gaps);
         let src = program.source();
         if let Some(t) = &a.trace {
             std::fs::write(t, &src).map_err(|e| format!("{}: {e}", t.display()))?;
         }
-        let outcomes = run::run_all(&src)
+        let report = run::check(&program, a.avoid_gaps)
             .map_err(|e| format!("seed {seed} does not parse (generator bug): {e}\n{src}"))?;
-        ok += u64::from(matches!(outcomes[0], run::Outcome::Value(_)));
-        if let Some(signature) = run::disagreement(&outcomes) {
+        ok += usize::from(report.ran);
+        schedules += report.schedules;
+        rewrites += report.rewrites;
+        if let Some(signature) = report.found {
             bugs.entry(signature).or_insert(Found { count: 0, seed, program }).count += 1;
         }
     }
     println!(
-        "{} programs, profile {}, seeds {}..{end}: {ok} ran to a value in eval, {} distinct disagreements, {:.1} s",
+        "{} programs, profile {}, seeds {}..{end}: {ok} ran to a value in eval, {schedules} schedules, {rewrites} rewrites, {} distinct disagreements, {:.1} s",
         a.count,
         a.profile.name,
         a.seed,
@@ -128,7 +130,7 @@ fn run_many(a: &Args) -> Result<bool, String> {
     );
     for (i, (signature, found)) in bugs.iter().enumerate() {
         let min = shrink::shrink(found.program.clone(), |p| {
-            matches!(run::check(&p.source()), Ok(Some(s)) if s == *signature)
+            matches!(run::check(p, a.avoid_gaps), Ok(r) if r.found.as_ref() == Some(signature))
         });
         println!("\n#{i} x{} first seed {}\n{signature}\n{}", found.count, found.seed, min.source());
         if let Some(dir) = &a.out {

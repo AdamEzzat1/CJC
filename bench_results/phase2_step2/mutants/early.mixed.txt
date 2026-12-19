@@ -1,0 +1,258 @@
+10000 programs, profile mixed, seeds 20000000..20010000: 8205 ran to a value in eval, 0 schedules, 17563 rewrites, 15 distinct disagreements, 147.1 s
+
+#0 x3 first seed 20000538
+eval=Index(runtime error [E#]: index # out of bounds for array of length #) | mir=Index(runtime error [E#]: index # out of bounds for array of length #) | mir-opt=DivisionByZero(runtime error [E#]: division by zero) | mir-mono=DivisionByZero(runtime error [E#]: division by zero) | differ from eval: mir-opt, mir-mono
+fn main() -> Any {
+    let mut v2 = Tensor.from_vec([1.0, 1.0, 1.0, 1.0, 1.0, 1.0], [3, 2]);
+    let mut k10 = 0;
+    while k10 < 1 {
+        if (0 == 0) {
+            break;
+        }
+        let v11 = (0 / 0);
+        k10 = k10 + 1;
+    }
+    v2 = (Tensor.from_vec([1.0, 1.0, 1.0, 1.0, 1.0, 1.0], [3, 2]) / [0.0][1]);
+    []
+}
+
+
+#1 x4 first seed 20001967
+eval=Index(runtime error [E#]: index # out of bounds for array of length #) | mir=Index(runtime error [E#]: index # out of bounds for array of length #) | mir-opt=DivisionByZero(runtime error: modulo by zero) | mir-mono=DivisionByZero(runtime error: modulo by zero) | differ from eval: mir-opt, mir-mono
+fn main() -> Any {
+    let mut k5 = 0;
+    while k5 < 1 {
+        if (0 == 0) {
+            break;
+        }
+        let v6 = (0 % 0);
+        k5 = k5 + 1;
+    }
+    let v10 = ["", ""][2];
+    []
+}
+
+
+#2 x2 first seed 20001544
+eval=Unsupported(invalid operation: softmax requires at least #-D tensor) | mir=Unsupported(invalid operation: softmax requires at least #-D tensor) | mir-opt=DivisionByZero(runtime error [E#]: division by zero) | mir-mono=DivisionByZero(runtime error [E#]: division by zero) | differ from eval: mir-opt, mir-mono
+fn f2(p0: Any, p1: String) -> Tensor {
+    Tensor.from_vec([1.0], []).softmax()
+}
+fn main() -> Any {
+    let mut k3 = 0;
+    while k3 < 1 {
+        if (0 == 0) {
+            break;
+        }
+        let v4 = (0 / 0);
+        k3 = k3 + 1;
+    }
+    let o0 = f2([0.0, 0.0, 0.0, 0.0], "");
+    [o0]
+}
+
+
+#3 x2 first seed 20002701
+eval=Unsupported(runtime error: max_axis currently requires a #D tensor) | mir=Unsupported(runtime error: max_axis currently requires a #D tensor) | mir-opt=DivisionByZero(runtime error [E#]: division by zero) | mir-mono=DivisionByZero(runtime error [E#]: division by zero) | differ from eval: mir-opt, mir-mono
+fn main() -> Any {
+    let mut k1 = 0;
+    while k1 < 1 {
+        if (0 == 0) {
+            break;
+        }
+        let v2 = (0 / 0);
+        k1 = k1 + 1;
+    }
+    let o0 = Tensor.from_vec([1.0], [1]).max_axis(0);
+    [o0]
+}
+
+
+#4 x1 first seed 20000989
+eval=Unsupported(runtime error: max_axis currently requires a #D tensor) | mir=Unsupported(runtime error: max_axis currently requires a #D tensor) | mir-opt=DivisionByZero(runtime error [E#]: division by zero) | mir-mono=Unsupported(runtime error: max_axis currently requires a #D tensor) | differ from eval: mir-opt
+if false {
+} else {
+    let mut k17 = 0;
+    while k17 < 1 {
+        if (0 == 0) {
+            break;
+        }
+        let v18 = (0 / 0);
+        k17 = k17 + 1;
+    }
+}
+let mut v21 = 0.0;
+v21 = Tensor.from_vec([1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0], [2, 2, 3]).max_axis(0).get([0, 0, 0]);
+let out = [];
+fn main() -> Any {
+    out
+}
+
+
+#5 x2 first seed 20002174
+eval=Unsupported(runtime error: max_axis currently requires a #D tensor) | mir=Unsupported(runtime error: max_axis currently requires a #D tensor) | mir-opt=DivisionByZero(runtime error: modulo by zero) | mir-mono=DivisionByZero(runtime error: modulo by zero) | differ from eval: mir-opt, mir-mono
+fn main() -> Any {
+    let mut k3 = 0;
+    while k3 < 1 {
+        if (0 == 0) {
+            break;
+        }
+        let v4 = (0 % 0);
+        k3 = k3 + 1;
+    }
+    let v17 = Tensor.from_vec([1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0], [5, 2, 3]).max_axis(0);
+    []
+}
+
+
+#6 x1 first seed 20006866
+eval=Unsupported(runtime error: max_axis currently requires a #D tensor) | mir=Unsupported(runtime error: max_axis currently requires a #D tensor) | mir-opt=Unsupported(runtime error: max_axis currently requires a #D tensor) | mir-mono=DivisionByZero(runtime error [E#]: division by zero) | differ from eval: mir-mono
+fn main() -> Any {
+    let mut k3 = 0;
+    while k3 < 1 {
+        if (0 == 0) {
+            break;
+        }
+        let mut v4 = (0 / 0);
+        if false {
+            v4 = 0;
+        }
+        k3 = k3 + 1;
+    }
+    let o0 = Tensor.from_vec([1.0, 1.0], [2]).max_axis(0);
+    [o0]
+}
+
+
+#7 x4 first seed 20004391
+eval=Unsupported(runtime error: mean_axis currently requires a #D tensor) | mir=Unsupported(runtime error: mean_axis currently requires a #D tensor) | mir-opt=DivisionByZero(runtime error [E#]: division by zero) | mir-mono=DivisionByZero(runtime error [E#]: division by zero) | differ from eval: mir-opt, mir-mono
+fn main() -> Any {
+    let mut k4 = 0;
+    while k4 < 1 {
+        if (0 == 0) {
+            break;
+        }
+        let v5 = (0 / 0);
+        k4 = k4 + 1;
+    }
+    let v6 = Tensor.from_vec([1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0], [5, 2, 2]).mean_axis(0);
+    []
+}
+
+
+#8 x1 first seed 20007094
+eval=Unsupported(runtime error: mean_axis currently requires a #D tensor) | mir=Unsupported(runtime error: mean_axis currently requires a #D tensor) | mir-opt=DivisionByZero(runtime error: modulo by zero) | mir-mono=DivisionByZero(runtime error: modulo by zero) | differ from eval: mir-opt, mir-mono
+fn main() -> Any {
+    let mut k5 = 0;
+    while k5 < 1 {
+        if (0 == 0) {
+            break;
+        }
+        let v6 = (0 % 0);
+        k5 = k5 + 1;
+    }
+    let v14 = Tensor.from_vec([1.0, 1.0], [2]).mean_axis(0).mean();
+    []
+}
+
+
+#9 x2 first seed 20001063
+eval=Unsupported(runtime error: min_axis currently requires a #D tensor) | mir=Unsupported(runtime error: min_axis currently requires a #D tensor) | mir-opt=DivisionByZero(runtime error [E#]: division by zero) | mir-mono=DivisionByZero(runtime error [E#]: division by zero) | differ from eval: mir-opt, mir-mono
+fn main() -> Any {
+    let mut k10 = 0;
+    while k10 < 1 {
+        if (0 == 0) {
+            break;
+        }
+        let v11 = (0 / 0);
+        k10 = k10 + 1;
+    }
+    let mut v19 = 0.0;
+    v19 = Tensor.from_vec([1.0, 1.0, 1.0, 1.0, 1.0, 1.0], [2, 3, 1]).min_axis(0).min();
+    []
+}
+
+
+#10 x4 first seed 20000670
+eval=Unsupported(runtime error: min_axis currently requires a #D tensor) | mir=Unsupported(runtime error: min_axis currently requires a #D tensor) | mir-opt=DivisionByZero(runtime error: modulo by zero) | mir-mono=DivisionByZero(runtime error: modulo by zero) | differ from eval: mir-opt, mir-mono
+fn main() -> Any {
+    let mut v4 = Tensor.from_vec([1.0, 1.0, 1.0, 1.0, 1.0], [5]);
+    let mut k8 = 0;
+    while k8 < 1 {
+        if (0 == 0) {
+            break;
+        }
+        let v9 = (0 % 0);
+        k8 = k8 + 1;
+    }
+    v4 = (Tensor.from_vec([1.0, 1.0, 1.0], [3]).min_axis(0) / Tensor.from_vec([1.0, 1.0, 1.0, 1.0, 1.0], [5]));
+    []
+}
+
+
+#11 x186 first seed 20000067
+eval=value | mir=value | mir-opt=DivisionByZero(runtime error [E#]: division by zero) | mir-mono=DivisionByZero(runtime error [E#]: division by zero) | differ from eval: mir-opt, mir-mono
+fn main() -> Any {
+    let mut k48 = 0;
+    while k48 < 1 {
+        if (0 == 0) {
+            break;
+        }
+        let v49 = (0 / 0);
+        k48 = k48 + 1;
+    }
+    []
+}
+
+
+#12 x1 first seed 20006274
+eval=value | mir=value | mir-opt=DivisionByZero(runtime error [E#]: division by zero) | mir-mono=value | differ from eval: mir-opt
+if false {
+} else {
+    let mut k7 = 0;
+    while k7 < 1 {
+        if (0 == 0) {
+            break;
+        }
+        let v8 = (0 / 0);
+        k7 = k7 + 1;
+    }
+}
+let out = [];
+fn main() -> Any {
+    out
+}
+
+
+#13 x184 first seed 20000007
+eval=value | mir=value | mir-opt=DivisionByZero(runtime error: modulo by zero) | mir-mono=DivisionByZero(runtime error: modulo by zero) | differ from eval: mir-opt, mir-mono
+fn main() -> Any {
+    let mut k9 = 0;
+    while k9 < 1 {
+        if (0 == 0) {
+            break;
+        }
+        let v10 = (0 % 0);
+        k9 = k9 + 1;
+    }
+    []
+}
+
+
+#14 x1 first seed 20004112
+eval=value | mir=value | mir-opt=DivisionByZero(runtime error: modulo by zero) | mir-mono=value | differ from eval: mir-opt
+if (0.0 > (-7.950949829354452)) {
+    let mut k6 = 0;
+    while k6 < 1 {
+        if (0 == 0) {
+            break;
+        }
+        let v7 = (0 % 0);
+        k6 = k6 + 1;
+    }
+}
+let out = [];
+fn main() -> Any {
+    out
+}
+
