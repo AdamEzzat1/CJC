@@ -422,8 +422,8 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 
 ### C-42 "CJC's first-order gradients are right, judged by exact arithmetic, PyTorch and JAX"
 - **Verdict:** QUALIFIED · ENFORCED (CJC against itself, 1,500 graphs) · TESTED (campaign)
-- **As tested:** 11,941 random graphs over all 38 operations, after three fixes (journal 0013). Exceptions:
-  `cross_entropy` with targets that do not sum to 1, `pow(x, 0)` at 0, `batch_norm`, and lost digits in
+- **As tested:** 11,941 random graphs over all 38 operations, after three fixes (journal 0013),
+  and 6,000 more after the `cross_entropy` fix (journal 0016). Exceptions: `pow(x, 0)` at 0, `batch_norm`, and lost digits in
   tails such as `1 - tanh^2` (Scholium job 0001).
 - **Scope:** small tensors. Not at kinks such as `relu(0)`. No second derivatives.
 

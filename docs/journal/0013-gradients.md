@@ -33,6 +33,8 @@ Both backward passes now share one rule for `cat` and one for fields. Regression
 
 ## Found, not changed: these need a decision
 
+G1 was fixed the same day: journal 0016.
+
 | | Finding |
 |---|---|
 | **G1** | `cross_entropy`: the gradient `softmax - targets` is right only if each row of targets sums to 1. The value accepts any targets, so for others value and gradient disagree. PyTorch and JAX give `softmax * sum(targets) - targets` |

@@ -101,3 +101,32 @@ fn cat_works_on_every_axis() {
         }
     }
 }
+
+/// The rule was `softmax - targets`, right only when a row of targets sums to 1.
+/// Equal logits make the softmax exactly 1/2.
+#[test]
+fn cross_entropy_accepts_targets_with_any_sum() {
+    let mut g = GradGraph::new();
+    let x = g.parameter(t(&[0.0; 8], &[4, 2]));
+    // Weighted, one-hot, masked, and with a negative entry.
+    let targets = g.input(t(&[3.0, 1.0, 1.0, 0.0, 0.0, 0.0, -1.0, 2.0], &[4, 2]));
+    let loss = g.cross_entropy(x, targets);
+    let want = vec![-1.0, 1.0, -0.5, 0.5, 0.0, 0.0, 1.5, -1.5];
+    assert_eq!(both(&mut g, loss, &t(&[1.0], &[1]), x), [want.clone(), want]);
+}
+
+/// One-hot targets are the common case. Their gradient keeps the bits of `softmax - targets`.
+#[test]
+fn cross_entropy_with_one_hot_targets_keeps_its_bits() {
+    let logits = t(&[0.3, -1.7, 2.9, 1e-3, 40.0, -7.1], &[2, 3]);
+    let hot = [0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+    let mut g = GradGraph::new();
+    let x = g.parameter(logits);
+    let targets = g.input(t(&hot, &[2, 3]));
+    let loss = g.cross_entropy(x, targets);
+    let s = g.softmax(x);
+    let want: Vec<u64> = g.tensor(s).to_vec().iter().zip(hot).map(|(s, t)| (s - t).to_bits()).collect();
+    g.backward(loss);
+    let got: Vec<u64> = g.grad(x).unwrap().to_vec().iter().map(|v| v.to_bits()).collect();
+    assert_eq!(got, want);
+}

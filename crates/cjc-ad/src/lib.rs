@@ -728,6 +728,9 @@ impl GradGraph {
     /// Cross-entropy loss: -sum(targets * log(softmax(logits)))
     /// Uses numerically stable log-sum-exp internally.
     /// Returns a scalar [1] tensor.
+    ///
+    /// A row of targets may have any sum: a row of zeros masks that row. Targets
+    /// are labels and get no gradient.
     pub fn cross_entropy(&mut self, logits: usize, targets: usize) -> usize {
         let result = Self::cross_entropy_forward(&self.tensors[logits], &self.tensors[targets]);
         let idx = self.ops.len();
@@ -1647,7 +1650,7 @@ impl GradGraph {
                     accumulate_grad(&mut grads, a, &Tensor::from_vec_unchecked(gi, node_tensor.shape()));
                 }
                 GradOp::CrossEntropy { logits, targets } => {
-                    // grad_logits = upstream * (softmax(logits) - targets), per row.
+                    // grad_logits = upstream * (softmax(logits) * sum(targets) - targets), per row.
                     // No gradient flows to targets (they are labels).
                     let lv = &self.tensors[logits];
                     let (_, inner) = rowwise::last_axis(lv.shape());
@@ -3371,17 +3374,24 @@ mod rowwise {
         ce_acc.finalize()
     }
 
+    /// `upstream * (softmax(x_i) * Σ_j t_ij - t_i)` per row. The shorter
+    /// `softmax - targets` assumes that each row of targets sums to 1.
     pub(super) fn cross_entropy_backward(
         logits: &[f64],
         targets: &[f64],
         inner: usize,
         upstream: f64,
     ) -> Vec<f64> {
-        softmax(logits, inner)
-            .iter()
-            .zip(targets)
-            .map(|(&s, &t)| upstream * (s - t))
-            .collect()
+        let mut out = Vec::with_capacity(logits.len());
+        for (s_row, t_row) in rows(&softmax(logits, inner), inner).zip(rows(targets, inner)) {
+            let mut total = KahanAccumulatorF64::new();
+            for &t in t_row {
+                total.add(t);
+            }
+            let total = total.finalize();
+            out.extend(s_row.iter().zip(t_row).map(|(&s, &t)| upstream * (s * total - t)));
+        }
+        out
     }
 
     const LN_EPS: f64 = 1e-5;

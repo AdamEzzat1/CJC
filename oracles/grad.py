@@ -43,7 +43,6 @@ LAMBDA, ALPHA = M(1.0507009873554804934193349852946), M(1.6732632423543772848170
 # Accepted or undecided differences: (kernel, verdict) -> where it is recorded.
 KNOWN = {
     ("batch_norm", "CJC wrong"): "normalises the whole tensor, not each feature, DETERMINISM-HAZARDS.md",
-    ("cross_entropy", "CJC wrong"): "targets that do not sum to 1, journal 0013",
     ("*", "accuracy lost, as in a teacher"): "journal 0013",
     ("*", "NaN from pow(x, 0) at 0"): "0 * 0^-1, journal 0013",
     ("*", "accuracy lost in a tail"): "Scholium job 0001, journal 0013",

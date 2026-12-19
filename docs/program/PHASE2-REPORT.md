@@ -154,7 +154,7 @@ New: C-36 (executors agree), C-37 (the fuzzer finds planted optimizer faults), C
 
 ## 5. Journal entries
 
-`docs/journal/0008` to `0015`.
+`docs/journal/0008` to `0016`.
 
 ## 6. Learning gate
 
@@ -171,7 +171,6 @@ The gates of Phase 1 are also still open (side session "Phase 1 learning gates")
 
 | | Question |
 |---|---|
-| **G1** | `cross_entropy`: value and gradient disagree when the targets of a row do not sum to 1 |
 | G2, G3 | `ln` and `silu`: two code paths differ in the last bit |
 | G4 | `pow(x, 0)` at 0 has the gradient NaN; PyTorch gives 0 |
 | G5 | `batch_norm` normalises the whole tensor |
@@ -187,7 +186,9 @@ The gates of Phase 1 are also still open (side session "Phase 1 learning gates")
 - AddressSanitizer does not see data races or aliasing errors.
 - Timings come from one laptop.
 
-**Next step:** decide G1 and write `same_outcome`. Then close the learning gates, merge Phase 1, then Phase 2.
-Phase 3 (autodiff through Scholium) is next in the program; G1 to G4 and Scholium job 0001 belong there. The
+G1 (`cross_entropy` with targets that do not sum to 1) was fixed after this report: journal 0016.
+
+**Next step:** write `same_outcome`. Then close the learning gates, merge Phase 1, then Phase 2.
+Phase 3 (autodiff through Scholium) is next in the program; G2 to G4 and Scholium job 0001 belong there. The
 evolution experiment can start from this baseline at any time after `same_outcome` is fixed, because that rule
 defines what counts as a find.

@@ -183,9 +183,8 @@ impl Maker {
                 let a = self.any();
                 let sa = self.g.tensor(a).shape().to_vec();
                 let t = self.leaf(&sa, true, false);
-                // Known gap: the gradient assumes that each row of the targets sums to 1
-                // (journal 0013), so other targets stay out of larger graphs.
-                if !alone || self.rng.chance(70) {
+                // Probabilities more often than not; other targets are allowed too.
+                if self.rng.chance(60) {
                     let LeafAt(i) = self.leaf_at(t);
                     let k = sa[sa.len() - 1];
                     for row in self.leaves[i].data.chunks_mut(k) {
