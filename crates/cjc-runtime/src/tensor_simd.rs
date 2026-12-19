@@ -59,7 +59,8 @@ const PARALLEL_THRESHOLD: usize = 100_000;
 /// Deterministic because each element is independent (no cross-element reduction).
 pub fn simd_binop(a: &[f64], b: &[f64], op: BinOp) -> Vec<f64> {
     let n = a.len();
-    debug_assert_eq!(n, b.len());
+    // The AVX2 kernels read `b` and write `out` through raw pointers.
+    assert_eq!(n, b.len(), "simd_binop: lengths differ");
 
     // Parallel path for large tensors.
     #[cfg(feature = "parallel")]
@@ -308,8 +309,8 @@ unsafe fn avx2_relu(a: &[f64], out: &mut [f64]) {
 /// Deterministic because each `c[j]` accumulates the same `scalar * b[j]`
 /// contribution using separate mul + add (no FMA), matching scalar behavior.
 pub fn simd_axpy(c: &mut [f64], b: &[f64], scalar: f64, len: usize) {
-    debug_assert!(c.len() >= len);
-    debug_assert!(b.len() >= len);
+    // `avx2_axpy` does no bounds checks of its own.
+    assert!(c.len() >= len && b.len() >= len, "simd_axpy: len is past a slice end");
 
     #[cfg(target_arch = "x86_64")]
     {

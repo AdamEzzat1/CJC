@@ -70,11 +70,14 @@ impl Gate {
     }
 
     /// Apply this gate to a statevector in-place.
-    /// Returns an error if any qubit index is out of range.
+    /// Returns an error if a qubit index is out of range or used twice.
     pub fn apply(&self, sv: &mut Statevector) -> Result<(), String> {
-        // Validate all qubit indices
-        for &q in &self.qubits() {
+        let qubits = self.qubits();
+        for (i, &q) in qubits.iter().enumerate() {
             sv.validate_qubit(q)?;
+            if qubits[..i].contains(&q) {
+                return Err(format!("{self}: qubit operands must be distinct"));
+            }
         }
 
         // Strided (optionally threaded) kernels; bit-identical to the
