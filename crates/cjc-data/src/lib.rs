@@ -4680,7 +4680,7 @@ impl TidyView {
         build_join_frame(self, right, &left_rows, &right_rows, on, false)
     }
 
-    /// Left join: all left rows; matched right rows or nulls (0/0.0/""/false).
+    /// Left join: all left rows; matched right rows or nulls (0/NaN/""/false).
     ///
     /// Row order: left outer loop order preserved, right matches ascending.
     pub fn left_join(

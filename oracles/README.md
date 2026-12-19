@@ -99,6 +99,23 @@ Results go to `bench_results/oracles/<date>/` as `results.jsonl` plus `report.md
 `cjcl run --mir-opt --no-thermal-aware` = `cjc-mir-exec`) and reports an executor mismatch as
 a blocking failure before any accuracy number.
 
+## Fuzz batches
+
+`fuzz.py` judges operations recorded from generated programs (journal 0011):
+
+```
+cargo run --release -p cjc-difffuzz -- cases --profile teacher --count 1000 --out cases.jsonl
+python oracles/fuzz.py cases.jsonl --report report.md      # also --profile tidy, for data frames
+```
+
+One line per case: `id`, `kernel` (CJC's operation), `expr`, `op` (what the teachers compute), `params`,
+`inputs`, and `cjc`, the result. Values use the encoding above, except that `i64` values are text: JSON3.jl
+misreads integers close to the smallest one. A batch teacher (`py/batch.py`, `julia/batch.jl`,
+`r/batch.R`) prints its versions, then one line per case it knows: `id` and `y` or `error`.
+
+Exit code 0: only differences listed in `KNOWN`. 1: a new one. 2: a teacher failed or has another version
+than `teachers.lock.json`.
+
 ## Relationship to existing harnesses
 
 - `docs/julia_comparison/ACCURACY_HARNESS_PLAN.md` designs `bench/julia_compare/` (Rust runner,

@@ -48,8 +48,13 @@ pub const PROFILES: [Profile; 3] = [
 /// [`Gen::large_program`], which ignores the weights. Far slower per program.
 pub const PARALLEL: Profile = Profile { name: "parallel", weights: [1; FEATURES] };
 
+/// For tier D: no control flow, which `teach::flatten` would drop, and nothing
+/// that fails on purpose, since one failure ends the program.
+pub const TEACHER: Profile =
+    Profile { name: "teacher", weights: [8, 8, 2, 3, 1, 8, 8, 8, 8, 9, 5, 7, 0, 2, 0] };
+
 pub fn profile(name: &str) -> Option<Profile> {
-    PROFILES.iter().chain([&PARALLEL]).find(|p| p.name == name).cloned()
+    PROFILES.iter().chain([&PARALLEL, &TEACHER]).find(|p| p.name == name).cloned()
 }
 
 /// A known difference between the executors. The generator avoids it unless
@@ -125,7 +130,7 @@ pub fn generate(seed: u64, profile: &Profile, avoid_gaps: bool) -> Program {
     for w in weights.iter_mut() {
         *w = (*w * *rng.pick(&[0, 1, 2, 2, 4, 8])).div_ceil(2);
     }
-    let may_fail = rng.chance(MAY_FAIL_PCT);
+    let may_fail = rng.chance(MAY_FAIL_PCT) && profile.weights[Feature::Invalid as usize] > 0;
     if !may_fail {
         weights[Feature::Invalid as usize] = 0;
     }

@@ -1,11 +1,12 @@
 //! `cjc-difffuzz`: see `fuzz/difffuzz/README.md`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
 
-use cjc_difffuzz::{ast::Program, gen, run, shrink};
+use cjc_difffuzz::{ast::Program, gen, run, shrink, teach, tidy};
 
 const USAGE: &str = "\
 usage:
@@ -13,10 +14,12 @@ usage:
                    [--with-gaps] [--out DIR] [--trace FILE]
   cjc-difffuzz show --seed N [--profile P] [--with-gaps]
   cjc-difffuzz probe FILE
+  cjc-difffuzz cases --profile teacher|tidy --out FILE [--seed N] [--count N]
 
 run    check seeds N, N+1, ... and print one minimized program per bug
 show   print the program for a seed
 probe  run one .cjcl file in every executor, side by side (tier A only)
+cases  write what CJC computed, one operation per line, for oracles/fuzz.py
 --with-gaps  also generate programs that hit known gaps
 --trace      write each program to FILE before running it (finds hard crashes)
 
@@ -68,6 +71,7 @@ fn main() -> ExitCode {
             print!("{}", gen::generate(a.seed, &a.profile, a.avoid_gaps).source());
             false
         }),
+        Some("cases") => cases(&args[1..]),
         Some("probe") if args.len() == 2 => probe(Path::new(&args[1])),
         _ => Err(USAGE.into()),
     };
@@ -90,6 +94,52 @@ fn probe(file: &Path) -> Result<bool, String> {
     let found = run::disagreement(&outcomes);
     println!("{}", found.as_ref().map_or("AGREE".into(), |s| format!("DISAGREE {s}")));
     Ok(found.is_some())
+}
+
+/// Cases for the teachers. Data-frame chains also go through tier A, which no
+/// other profile does for them.
+fn cases(args: &[String]) -> Result<bool, String> {
+    let mut args = args.to_vec();
+    let tidy = args.iter().position(|a| a == "tidy");
+    if let Some(i) = tidy {
+        args[i] = gen::TEACHER.name.into();
+    }
+    let a = parse(&args)?;
+    let out = a.out.as_ref().ok_or("cases needs --out FILE")?;
+    std::panic::set_hook(Box::new(|_| {}));
+    let mut seen = BTreeSet::new();
+    let mut text = String::new();
+    let mut skipped: BTreeMap<String, usize> = BTreeMap::new();
+    let mut apart = 0;
+    for seed in a.seed..a.seed.saturating_add(a.count) {
+        let made = if tidy.is_some() {
+            let chain = tidy::generate(seed);
+            let outcomes = run::run_all(&chain.source)?;
+            if let Some(d) = run::disagreement(&outcomes) {
+                apart += 1;
+                println!("seed {seed}: {d}\n{}", chain.source);
+            }
+            chain.case(&outcomes[1]).map(|c| vec![c])
+        } else {
+            teach::cases(&gen::generate(seed, &gen::TEACHER, a.avoid_gaps))
+        };
+        match made {
+            Ok(lines) => {
+                for (i, line) in lines.into_iter().enumerate() {
+                    if seen.insert(line.clone()) {
+                        writeln!(text, "{{\"id\":\"{seed}.{i}\",{line}}}").expect("writing to a String");
+                    }
+                }
+            }
+            Err(e) => *skipped.entry(e.chars().take(120).collect()).or_default() += 1,
+        }
+    }
+    std::fs::write(out, text).map_err(|e| format!("{}: {e}", out.display()))?;
+    println!("{} programs, {} distinct cases, {apart} executor disagreements", a.count, seen.len());
+    for (why, n) in &skipped {
+        println!("skipped {n}: {why}");
+    }
+    Ok(apart > 0)
 }
 
 struct Found {

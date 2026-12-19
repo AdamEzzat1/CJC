@@ -127,13 +127,15 @@ Evidence paths are relative to the repo root. Scholium ledger tips refer to
   `sum-cancel-001` (exact 2.0 under catastrophic cancellation), `sum-scholium-job0004`,
   `sum-uniform-1000`. Julia, NumPy and PyTorch are off by up to 2.25e15 ulp on the first;
   R (long-double accumulator) and JAX were also exact there
-  (`bench_results/oracles/*/report.md`).
+  (`bench_results/oracles/*/report.md`). Since 2026-12-19 also 3,310 generated `sum`, `binned_sum` and
+  `sum_axis` cases, all within 0.5 ulp of the exact sum (journal 0011).
 
 ### C-04 "dmath: ≤ 1 ulp for exp/log1p/expm1/sin, ≤ 2 for tanh" (`docs/julia_comparison/ACCURACY_HARNESS_PLAN.md` §5)
 - **Verdict:** QUALIFIED (36 edge points)
 - **As tested:** max 0.674 ulp (`exp`), 0.426 (`expm1`), 0.289 (`log1p`), 0.222 (`sin`, incl.
   `sin(1e22)`), 0.435 (`tanh`) against mpmath double-double. Not correctly rounded (`exp` 0.674
-  where the teachers give 0.326). Only edge grids, not a sweep.
+  where the teachers give 0.326). Only edge grids, not a sweep. Generated programs (journal 0011): `exp` 0.81 ulp over
+  569 cases, `tanh` 1.58 ulp over 571.
 
 ### C-16 "`dot` is exact"
 - **Verdict:** QUALIFIED
@@ -402,3 +404,18 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
   now fixed (journal 0010); then 40,000 programs with 76,327 rewrites and no known gap, no difference.
 - **Scope:** axes of at most 17; `+ - * /`, negation, `abs`, `matmul`, `bmm`, transpose, reshape,
   slice, `set`; `mean_axis` against `sum_axis / n`. The same runs check a view against its copy and a row against that row alone.
+
+### C-40 "CJC's numeric operations give the right answer, judged by NumPy, Julia and exact arithmetic"
+- **Verdict:** QUALIFIED · TESTED (campaign)
+- **As tested:** 116,168 operations from 8,000 generated programs. `+ - * / %`, `sqrt` and `floor` give
+  the nearest f64; inexact operations stay inside their error bounds (`oracles/fuzz.py`). Exceptions,
+  all waiting for a decision (journal 0011): integer `**` above 2^53, NaN in `max`, `min` and `relu`,
+  overflow in `var` and `std`.
+- **Scope:** tensors of at most 17 per axis. `gelu` and `softmax` are checked against CJC's own formula.
+
+### C-41 "Data-frame verbs agree with dplyr"
+- **Verdict:** QUALIFIED · ENFORCED (executors only, 600 chains) · TESTED (dplyr campaign)
+- **As tested:** 4,000 chains of 11 verbs, no difference after applying four CJC rules: group order,
+  the fill of a left join, NaN in a filter, NaN in a descending sort (journal 0011, T5).
+- **Scope:** CSV frames without missing values; one join key. A left join with a categorical column is
+  **wrong** (T6).
