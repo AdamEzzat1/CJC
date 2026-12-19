@@ -189,7 +189,8 @@ impl Dual {
     pub fn pow(self, n: f64) -> Dual {
         Dual {
             value: self.value.det_powf(n),
-            deriv: self.deriv * n * self.value.det_powf(n - 1.0),
+            // Not `pow_slope`: this order of products keeps its bits.
+            deriv: if n == 0.0 { self.deriv * 0.0 } else { self.deriv * n * self.value.det_powf(n - 1.0) },
         }
     }
 }
@@ -1534,7 +1535,7 @@ impl GradGraph {
                 GradOp::Pow(a, n) => {
                     let a_val = self.tensors[a].clone();
                     let coeff = Tensor::from_vec_unchecked(
-                        a_val.to_vec().iter().map(|&x| n * x.det_powf(n - 1.0)).collect(),
+                        a_val.to_vec().iter().map(|&x| pow_slope(x, n)).collect(),
                         a_val.shape(),
                     );
                     let grad_a = grad.mul_elem_unchecked(&coeff);
@@ -2816,7 +2817,7 @@ impl GradGraph {
                 GradOp::Pow(a, exp) => {
                     let a_val = self.tensors[*a].clone();
                     let local = Tensor::from_vec_unchecked(
-                        a_val.to_vec().iter().map(|&x| exp * x.det_powf(exp - 1.0)).collect(),
+                        a_val.to_vec().iter().map(|&x| pow_slope(x, *exp)).collect(),
                         a_val.shape(),
                     );
                     accumulate_grad(&mut grads, *a, &grad.mul_elem_unchecked(&local));
@@ -3510,6 +3511,12 @@ fn slot_backward(parent_shape: &[usize], index: usize, total: usize, grad: &Tens
     let mut out = vec![0.0; size];
     out[start..start + g.len()].copy_from_slice(&g);
     Tensor::from_vec_unchecked(out, parent_shape)
+}
+
+/// `d/dx x^n`. `x^0` is 1 for every `x`, so its slope is 0; the formula would
+/// give `0 * x^-1`, which is NaN at 0.
+fn pow_slope(x: f64, n: f64) -> f64 {
+    if n == 0.0 { 0.0 } else { n * x.det_powf(n - 1.0) }
 }
 
 fn accumulate_grad(grads: &mut [Option<Tensor>], idx: usize, grad: &Tensor) {

@@ -24,3 +24,4 @@ not copied, and an interview version that serves as the answer key for the learn
 | [0015](0015-fuzzer-baseline.md) | The baseline an evolved search must beat; Phase 2 report | 2026-12-19 | C-45, program Phase 2 step 6 |
 | [0016](0016-cross-entropy-gradient.md) | The `cross_entropy` gradient is right for targets with any sum | 2026-12-19 | C-42, G1 of journal 0013 |
 | [0017](0017-ln-silu-one-rounding.md) | `ln` and `silu` round the same way on every path | 2026-12-19 | C-42, G2 and G3 of journal 0013 |
+| [0018](0018-power-of-zero-slope.md) | The slope of `x^0` is 0, also at 0 | 2026-12-19 | C-42, G4 of journal 0013 |

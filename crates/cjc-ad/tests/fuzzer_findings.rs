@@ -1,6 +1,6 @@
 //! Wrong gradients found by `cjc-difffuzz grad` (docs/journal/0013-gradients.md).
 
-use cjc_ad::{GradGraph, GradOp};
+use cjc_ad::{Dual, GradGraph, GradOp};
 use cjc_runtime::Tensor;
 
 fn t(data: &[f64], shape: &[usize]) -> Tensor {
@@ -165,4 +165,31 @@ fn silu_has_one_value_on_every_path() {
     assert_eq!(first, bits(&input.silu().to_vec()));
     g.reforward(x, y).unwrap();
     assert_eq!(first, bits(&g.tensor(y).to_vec()));
+}
+
+/// The slope was `0 * x^-1`: NaN at 0, and wherever `1 / x` overflows.
+#[test]
+fn a_power_of_zero_has_slope_zero() {
+    let xs = [0.0, -0.0, 1e-310, -2.0, 3.0, f64::INFINITY];
+    for n in [0.0, -0.0] {
+        let mut g = GradGraph::new();
+        let x = g.parameter(t(&xs, &[6]));
+        let y = g.pow(x, n);
+        assert_eq!(g.tensor(y).to_vec(), [1.0; 6]);
+        assert_eq!(both(&mut g, y, &t(&[2.0; 6], &[6]), x), [vec![0.0; 6], vec![0.0; 6]]);
+        for v in xs {
+            assert_eq!(Dual::variable(v).pow(n).deriv, 0.0, "{v}");
+        }
+    }
+}
+
+/// Other exponents keep their slope at 0, also where it is infinite.
+#[test]
+fn other_powers_keep_their_slope_at_zero() {
+    for (n, want) in [(1.0, 1.0), (2.0, 0.0), (3.0, 0.0), (0.5, f64::INFINITY)] {
+        let mut g = GradGraph::new();
+        let x = g.parameter(t(&[0.0], &[1]));
+        let y = g.pow(x, n);
+        assert_eq!(both(&mut g, y, &t(&[1.0], &[1]), x), [vec![want], vec![want]], "{n}");
+    }
 }

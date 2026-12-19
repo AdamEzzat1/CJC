@@ -44,7 +44,6 @@ LAMBDA, ALPHA = M(1.0507009873554804934193349852946), M(1.6732632423543772848170
 KNOWN = {
     ("batch_norm", "CJC wrong"): "normalises the whole tensor, not each feature, DETERMINISM-HAZARDS.md",
     ("*", "accuracy lost, as in a teacher"): "journal 0013",
-    ("*", "NaN from pow(x, 0) at 0"): "0 * 0^-1, journal 0013",
     ("*", "accuracy lost in a tail"): "Scholium job 0001, journal 0013",
     ("batch_norm", "wrong value"): "normalises the whole tensor, not each feature, DETERMINISM-HAZARDS.md",
 }
@@ -287,9 +286,6 @@ def judge(job):
             if mine > 1:
                 said = ", ".join(f"{t} {x[j]!r}" for t, x in theirs.items())
                 detail = f"leaf {leaf}, element {j}: CJC {got[j]!r}, exact {float(exact)!r}, {said}"
-                if math.isnan(got[j]) and any(
-                        n["op"] == "pow" and n["nums"][0] == 0 and 0 in g.base[n["args"][0]][0] for n in g.nodes):
-                    return case["kernel"], "NaN from pow(x, 0) at 0", detail, worst
                 if g.kinks:
                     # The slope jumps here, so the two-sided difference is not the answer.
                     if any(abs(x[j] - got[j]) <= 1e-9 * (1 + abs(got[j])) for x in theirs.values()):
