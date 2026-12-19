@@ -1558,10 +1558,22 @@ fn gather_column_nullable(col: &Column, indices: &[Option<usize>]) -> Column {
         Column::Float(v) => Column::Float(indices.iter().map(|opt| opt.map_or(f64::NAN, |i| v[i])).collect()),
         Column::Str(v) => Column::Str(indices.iter().map(|opt| opt.map_or_else(String::new, |i| v[i].clone())).collect()),
         Column::Bool(v) => Column::Bool(indices.iter().map(|opt| opt.map_or(false, |i| v[i])).collect()),
-        Column::Categorical { levels, codes } => Column::Categorical {
-            levels: levels.clone(),
-            codes: indices.iter().map(|opt| opt.map_or(0, |i| codes[i])).collect(),
-        },
+        Column::Categorical { levels, codes } => {
+            // A missing row gets the level "", like a string column. If the level is
+            // new it goes first: "" is the smallest string, so sorted levels stay sorted.
+            let empty = levels.iter().position(|l| l.is_empty());
+            let add = empty.is_none() && indices.contains(&None);
+            let mut new_levels = levels.clone();
+            if add {
+                new_levels.insert(0, String::new());
+            }
+            let missing = empty.unwrap_or(0) as u32;
+            let shift = u32::from(add);
+            Column::Categorical {
+                levels: new_levels,
+                codes: indices.iter().map(|opt| opt.map_or(missing, |i| codes[i] + shift)).collect(),
+            }
+        }
         Column::DateTime(v) => Column::DateTime(indices.iter().map(|opt| opt.map_or(0, |i| v[i])).collect()),
         Column::CategoricalAdaptive(_) => unreachable!("handled by early return"),
     }
@@ -3574,7 +3586,7 @@ impl DataFrame {
 // |                           | first/last â†’ TidyError::EmptyGroup               |
 // | arrange tie-breaking      | Stable sort (Rust's slice::sort_by is stable);   |
 // |                           | equal-key rows preserve original row order       |
-// | NaN ordering in arrange   | NaN sorts LAST (greater than any finite value)   |
+// | NaN ordering in arrange   | NaN sorts LAST, ascending and descending         |
 // | null ordering             | N/A â€" no null type in CJC                       |
 // | slice_sample seed         | Deterministic LCG with caller-supplied u64 seed  |
 // | slice_sample n > nrows    | Clamp to nrows (no error)                        |
@@ -4443,7 +4455,7 @@ impl TidyView {
     ///
     /// Semantics:
     ///   â€¢ Stable sort: equal-key rows keep their original relative order.
-    ///   â€¢ NaN sorting: NaN values sort LAST (greater than any finite value).
+    ///   â€¢ NaN sorting: NaN values sort LAST, ascending and descending.
     ///   â€¢ Multi-key: sort by key[0] first, then key[1], ... (left-to-right).
     ///   â€¢ Unknown column â†’ `TidyError::ColumnNotFound`.
     ///   â€¢ Non-numeric sort of Float col: allowed (NaN last).
@@ -4504,7 +4516,9 @@ impl TidyView {
                     }
                     ArrangeKeyResolved::Legacy { col, descending } => {
                         let raw = compare_column_rows(col, a, b);
-                        if *descending { raw.reverse() } else { raw }
+                        // NaN is last in both directions, as in `fct_reorder`.
+                        let nan = matches!(col, Column::Float(v) if v[a].is_nan() || v[b].is_nan());
+                        if *descending && !nan { raw.reverse() } else { raw }
                     }
                 };
                 if ord != std::cmp::Ordering::Equal {

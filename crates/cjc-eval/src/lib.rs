@@ -1851,7 +1851,7 @@ impl Interpreter {
             BinOp::Gt => Ok(Value::Bool(a > b)),
             BinOp::Le => Ok(Value::Bool(a <= b)),
             BinOp::Ge => Ok(Value::Bool(a >= b)),
-            BinOp::Pow => Ok(Value::Int((a as f64).det_powf(b as f64) as i64)),
+            BinOp::Pow => Ok(Value::Int(cjc_repro::dmath::int_pow(a, b))),
             BinOp::BitAnd => Ok(Value::Int(a & b)),
             BinOp::BitOr => Ok(Value::Int(a | b)),
             BinOp::BitXor => Ok(Value::Int(a ^ b)),

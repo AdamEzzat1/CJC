@@ -737,10 +737,8 @@ fn fold_int_binop(op: BinOp, a: i64, b: i64) -> Option<MirExprKind> {
             if b < 0 {
                 None // Negative exponent on ints — let runtime handle
             } else {
-                // Must be bit-identical to the executors' `binop_int` Pow,
-                // which goes through f64 (saturating on overflow). An exact
-                // `wrapping_pow` fold diverged for results beyond 2^53.
-                Some(MirExprKind::IntLit((a as f64).det_powf(b as f64) as i64))
+                // The same function as the executors' `binop_int`.
+                Some(MirExprKind::IntLit(cjc_repro::dmath::int_pow(a, b)))
             }
         }
         BinOp::BitAnd => Some(MirExprKind::IntLit(a & b)),

@@ -408,14 +408,14 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 ### C-40 "CJC's numeric operations give the right answer, judged by NumPy, Julia and exact arithmetic"
 - **Verdict:** QUALIFIED · TESTED (campaign)
 - **As tested:** 116,168 operations from 8,000 generated programs. `+ - * / %`, `sqrt` and `floor` give
-  the nearest f64; inexact operations stay inside their error bounds (`oracles/fuzz.py`). Exceptions,
-  all waiting for a decision (journal 0011): integer `**` above 2^53, NaN in `max`, `min` and `relu`,
-  overflow in `var` and `std`.
+  the nearest f64; inexact operations stay inside their error bounds (`oracles/fuzz.py`). Integer `**`
+  was wrong above 2^53 and is now exact (journal 0012; 60,298 more operations). Exceptions waiting for a
+  decision (journal 0011): NaN in `max`, `min` and `relu`, overflow in `var` and `std`.
 - **Scope:** tensors of at most 17 per axis. `gelu` and `softmax` are checked against CJC's own formula.
 
 ### C-41 "Data-frame verbs agree with dplyr"
 - **Verdict:** QUALIFIED · ENFORCED (executors only, 600 chains) · TESTED (dplyr campaign)
-- **As tested:** 4,000 chains of 11 verbs, no difference after applying four CJC rules: group order,
-  the fill of a left join, NaN in a filter, NaN in a descending sort (journal 0011, T5).
-- **Scope:** CSV frames without missing values; one join key. A left join with a categorical column is
-  **wrong** (T6).
+- **As tested:** 8,000 chains of 11 verbs, no difference after applying three CJC rules: group order,
+  the fill of a left join, NaN in a filter. NaN in a descending sort now follows dplyr (journal 0012).
+- **Scope:** CSV frames without missing values; one join key. Categorical columns are covered
+  by Rust tests only (T6, fixed in journal 0012).

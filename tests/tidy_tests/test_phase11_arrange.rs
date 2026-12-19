@@ -99,25 +99,12 @@ fn test_arrange_nan_sorts_last() {
 
 #[test]
 fn test_arrange_nan_sorts_last_desc() {
-    // Descending: NaN still sorts last (NaN > anything → but descending means largest first,
-    // and NaN is defined as "greater than any finite" so in descending NaN should come first
-    // ... Wait: our spec says NaN sorts LAST. In descending, we reverse the order,
-    // so NaN (which was "last" in asc) becomes "first" in desc? No — our compare_column_rows
-    // always puts NaN > any finite, and then desc reverses, so NaN ends up first in desc.
-    // This is the specified behavior: NaN sorts LAST in ascending, which means FIRST in descending.
+    // NaN sorts last in both directions (journal 0012).
     let df = make_float_df();
     let sorted = df.tidy().arrange(&[ArrangeKey::desc("v")]).unwrap();
     let mat = sorted.materialize().unwrap();
     if let Column::Float(v) = mat.get_column("v").unwrap() {
-        // In descending, NaN (treated as greatest) comes first
-        let nan_count = v.iter().filter(|x| x.is_nan()).count();
-        assert_eq!(nan_count, 2);
-        // First nan_count values should be NaN
-        for i in 0..nan_count {
-            // desc: NaN (greatest) appears at beginning
-            let _ = v[i].is_nan(); // just check no panic
-        }
-        // Finite values in descending order after NaNs
+        assert!(v[3].is_nan() && v[4].is_nan(), "{v:?}");
         let finites: Vec<f64> = v.iter().cloned().filter(|x| !x.is_nan()).collect();
         assert_eq!(finites, vec![3.0f64, 2.0, 1.0]);
     }

@@ -1,10 +1,9 @@
 # R on a batch of fuzz cases: strings, and data-frame chains through dplyr.
 # Usage: Rscript batch.R CASES.jsonl. First line: versions; then one line per case.
-# Four CJC rules differ from dplyr today and are applied here, so they do not
+# Three CJC rules differ from dplyr by design and are applied here, so they do not
 # hide other differences: groups keep the order of first appearance; an unmatched
 # left join fills with NaN, 0 or "" instead of NA; and a filter follows IEEE, so
-# NaN != v is true, where dplyr drops the row. The fourth is undecided (T5 in
-# journal 0011): a descending sort puts NaN first, where dplyr puts it last.
+# NaN != v is true, where dplyr drops the row.
 suppressPackageStartupMessages({ library(jsonlite); library(dplyr); library(stringr) })
 
 from_hex <- function(h) {
@@ -31,10 +30,7 @@ step <- function(d, b, s) {
   switch(s$verb,
     filter = { keep <- compare[[s$op]](d[[s$col]], s$value); d[ifelse(is.na(keep), s$op == "!=", keep), ] },
     arrange = {
-      keys <- unlist(lapply(s$keys, function(k) {
-        if (!k$desc) return(list(expr(.data[[!!k$col]])))
-        list(expr(if (is.numeric(.data[[!!k$col]])) !is.nan(.data[[!!k$col]]) else TRUE), expr(desc(.data[[!!k$col]])))
-      }))
+      keys <- lapply(s$keys, function(k) if (k$desc) expr(desc(.data[[!!k$col]])) else expr(.data[[!!k$col]]))
       arrange(d, !!!keys)
     },
     distinct = distinct(d, .data[[s$col]], .keep_all = TRUE) %>% select(all_of(names(d))),

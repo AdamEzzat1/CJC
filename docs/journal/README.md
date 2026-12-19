@@ -18,3 +18,4 @@ not copied, and an interview version that serves as the answer key for the learn
 | [0009](0009-schedule-and-rewrite-checks.md) | The fuzzer checks CJC against itself: schedules and rewrites | 2026-12-19 | C-38, C-39, program Phase 2 step 2 |
 | [0010](0010-tensor-scalar-division.md) | Dividing a tensor by a scalar, and `mean_axis`, round once | 2026-12-19 | C-39, program Phase 2 Q6 |
 | [0011](0011-teachers.md) | NumPy, Julia and R judge what CJC computes; `df.view()` keeps integers in MIR | 2026-12-19 | C-40, C-41, program Phase 2 step 3 |
+| [0012](0012-power-sort-join.md) | Integer power is exact, NaN sorts last, joins invent no category | 2026-12-19 | C-40, C-41 |

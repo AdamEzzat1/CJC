@@ -39,8 +39,6 @@ TEACHERS = {
 # Accepted or undecided differences: (kernel or "*", verdict) -> where it is recorded.
 NAN = "NaN rule for max, min and relu undecided, journal 0011"
 KNOWN = {
-    ("**", "CJC wrong"): "integer power goes through f64, journal 0011",
-    ("**", "semantics"): "integer power saturates while `*` wraps, journal 0011",
     ("*", "overflow shared with a teacher"): "journal 0011",
     **{(k, "semantics"): NAN for k in (".max", ".min", ".max_axis", ".min_axis", ".relu")},
 }

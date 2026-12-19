@@ -40,6 +40,8 @@ its own copy of `value_array_to_column`. Test: `tests/dataframe_view_parity.rs`.
 
 ## Waiting for an owner decision
 
+T1, T2, T5 and T6 were decided and fixed the same day: journal 0012.
+
 Both executors agree on these, and fixing them changes results. T1 to T4 are listed in `KNOWN` in
 `oracles/fuzz.py`; T5 is applied in `oracles/r/batch.R`;
 T6 was found by reading and confirmed with a small Rust program, since CSV frames have no categoricals.
