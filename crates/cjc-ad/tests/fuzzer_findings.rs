@@ -1,0 +1,103 @@
+//! Wrong gradients found by `cjc-difffuzz grad` (docs/journal/0013-gradients.md).
+
+use cjc_ad::{GradGraph, GradOp};
+use cjc_runtime::Tensor;
+
+fn t(data: &[f64], shape: &[usize]) -> Tensor {
+    Tensor::from_vec(data.to_vec(), shape).unwrap()
+}
+
+/// The gradient of `sum(node * seed)` by both backward passes.
+fn both(g: &mut GradGraph, node: usize, seed: &Tensor, param: usize) -> [Vec<f64>; 2] {
+    g.zero_grad();
+    g.backward_with_seed(node, seed);
+    let seeded = g.grad(param).unwrap().to_vec();
+    g.zero_grad();
+    let s = g.input(seed.clone());
+    let scaled = g.mul(node, s);
+    let loss = g.sum(scaled);
+    g.backward(loss);
+    [g.grad(param).unwrap().to_vec(), seeded]
+}
+
+/// `x^T x`: one gradient arrives as a transposed view. Adding it read the
+/// buffer in storage order.
+#[test]
+fn a_matrix_used_directly_and_transposed() {
+    let mut g = GradGraph::new();
+    let x = g.parameter(t(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], &[2, 3]));
+    let xt = g.transpose_op(x);
+    let y = g.matmul(xt, x);
+    let seed = t(&[1.0, 2.0, 0.0, 0.0, 1.0, 0.0, 3.0, 0.0, 1.0], &[3, 3]);
+    // d/dx sum(S * x^T x) = x (S + S^T).
+    let want = vec![15.0, 6.0, 9.0, 36.0, 18.0, 24.0];
+    assert_eq!(both(&mut g, y, &seed, x), [want.clone(), want]);
+}
+
+#[test]
+fn add_assign_reads_views_in_order() {
+    let m = t(&[1.0, 2.0, 3.0, 4.0], &[2, 2]);
+    let zero = t(&[0.0; 4], &[2, 2]);
+    let mut a = zero.clone();
+    a.add_assign_unchecked(&m.transpose());
+    assert_eq!(a.to_vec(), [1.0, 3.0, 2.0, 4.0]);
+    let mut b = m.transpose();
+    b.add_assign_unchecked(&m);
+    assert_eq!(b.to_vec(), [2.0, 5.0, 5.0, 8.0]);
+    assert_eq!(m.to_vec(), [1.0, 2.0, 3.0, 4.0], "the shared buffer is untouched");
+    let row = t(&[9.0, 9.0, 5.0, 6.0], &[2, 2]).slice(&[(1, 2), (0, 2)]).unwrap();
+    let mut c = t(&[1.0, 1.0], &[1, 2]);
+    c.add_assign_unchecked(&row);
+    assert_eq!(c.to_vec(), [6.0, 7.0]);
+}
+
+/// Only the field that was read gets a gradient. `backward` gave it to every
+/// field, or panicked.
+#[test]
+fn a_field_gets_only_its_own_gradient() {
+    for (parent_is, size) in [("struct", 2), ("map", 2), ("struct", 1)] {
+        let mut g = GradGraph::new();
+        let data: Vec<f64> = (0..3 * size).map(|i| i as f64).collect();
+        let parent = g.parameter(t(&data, &[3 * size]));
+        let op = if parent_is == "struct" {
+            GradOp::StructField { parent, field_index: 1, total_fields: 3 }
+        } else {
+            GradOp::MapLookup { map_node: parent, key_index: 1, total_keys: 3 }
+        };
+        let field = g.push_node(op, t(&data[size..2 * size], &[size]), None);
+        let seed: Vec<f64> = (0..size).map(|i| i as f64 + 5.0).collect();
+        let mut want = vec![0.0; 3 * size];
+        want[size..2 * size].copy_from_slice(&seed);
+        assert_eq!(both(&mut g, field, &t(&seed, &[size]), parent), [want.clone(), want]);
+    }
+}
+
+/// In 3-D, only axis 0 was right: values and gradients came out in the wrong order.
+#[test]
+fn cat_works_on_every_axis() {
+    for axis in 0..3 {
+        let mut g = GradGraph::new();
+        let mut shapes = [[2, 2, 2]; 2];
+        shapes[1][axis] = 1;
+        let a = g.parameter(t(&(0..8).map(f64::from).collect::<Vec<_>>(), &shapes[0]));
+        let b = g.parameter(t(&[10.0, 11.0, 12.0, 13.0], &shapes[1]));
+        let y = g.cat(&[a, b], axis);
+        let out = g.tensor(y);
+        // An element's gradient is the seed at the place where the element went.
+        let seed = t(&(0..12).map(|i| f64::from(i) + 0.5).collect::<Vec<_>>(), out.shape());
+        let [ga, gb] = [a, b].map(|p| both(&mut g, y, &seed, p));
+        let mut i = [0; 3];
+        for at in 0..12 {
+            (i[0], i[1], i[2]) = (at / (out.shape()[1] * out.shape()[2]), at / out.shape()[2] % out.shape()[1], at % out.shape()[2]);
+            let (first, mut j, s) = (i[axis] < 2, i, if i[axis] < 2 { shapes[0] } else { shapes[1] });
+            if !first {
+                j[axis] -= 2;
+            }
+            let k = (j[0] * s[1] + j[1]) * s[2] + j[2];
+            assert_eq!(out.get(&i).unwrap(), if first { k as f64 } else { 10.0 + k as f64 });
+            for pass in if first { &ga } else { &gb } {
+                assert_eq!(pass[k], at as f64 + 0.5, "axis {axis}, {i:?}");
+            }
+        }
+    }
+}

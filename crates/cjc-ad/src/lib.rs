@@ -1091,49 +1091,18 @@ impl GradGraph {
 
     /// Forward kernel of [`GradGraph::cat`], shared with `reforward`.
     fn cat_forward(tensors: &[Tensor], axis: usize, sizes: &[usize]) -> Tensor {
-        // Build concatenated data along axis
-        // For simplicity, handle axis=0 for 1-D and 2-D tensors
-        let mut all_data = Vec::new();
-        let mut total_along_axis = 0usize;
-        let ndim = tensors[0].ndim();
+        // One rule for every rank and axis: block by block, each input's slices.
+        let data: Vec<Vec<f64>> = tensors.iter().map(Tensor::to_vec).collect();
+        let total: usize = sizes.iter().sum();
         let mut result_shape = tensors[0].shape().to_vec();
-
-        if ndim == 1 {
-            // 1-D: just concatenate flat data
-            for t in tensors {
-                all_data.extend(t.to_vec());
-                total_along_axis += t.shape()[0];
+        result_shape[axis] = total;
+        let (outer, _, inner) = gather_layout(&result_shape, axis);
+        let mut all_data = Vec::with_capacity(outer * total * inner);
+        for o in 0..outer {
+            for (d, &size) in data.iter().zip(sizes) {
+                all_data.extend_from_slice(&d[o * size * inner..(o + 1) * size * inner]);
             }
-            result_shape[0] = total_along_axis;
-        } else if ndim == 2 && axis == 0 {
-            // Concat along rows
-            for t in tensors {
-                all_data.extend(t.to_vec());
-                total_along_axis += t.shape()[0];
-            }
-            result_shape[0] = total_along_axis;
-        } else if ndim == 2 && axis == 1 {
-            // Concat along columns
-            let nrows = tensors[0].shape()[0];
-            for row in 0..nrows {
-                for t in tensors {
-                    let cols = t.shape()[1];
-                    let row_data = t.to_vec();
-                    let start = row * cols;
-                    all_data.extend_from_slice(&row_data[start..start + cols]);
-                }
-            }
-            total_along_axis = sizes.iter().sum();
-            result_shape[1] = total_along_axis;
-        } else {
-            // General case: flatten, cat, reshape (deterministic but limited)
-            for t in tensors {
-                all_data.extend(t.to_vec());
-                total_along_axis += t.shape()[axis];
-            }
-            result_shape[axis] = total_along_axis;
         }
-
         Tensor::from_vec_unchecked(all_data, &result_shape)
     }
 
@@ -1525,26 +1494,13 @@ impl GradGraph {
                     accumulate_grad(&mut grads, a, &grad_a);
                 }
                 // Differentiable container ops: gradient flows back to parent
-                GradOp::StructField {
-                    parent,
-                    field_index,
-                    total_fields,
-                } => {
-                    // Gradient for field access: create a "one-hot" gradient
-                    // where only the accessed field gets the incoming gradient.
-                    // For now, accumulate directly to parent.
-                    let _ = (field_index, total_fields);
-                    accumulate_grad(&mut grads, parent, &grad);
+                GradOp::StructField { parent, field_index, total_fields } => {
+                    let pg = slot_backward(self.tensors[parent].shape(), field_index, total_fields, &grad);
+                    accumulate_grad(&mut grads, parent, &pg);
                 }
-                GradOp::MapLookup {
-                    map_node,
-                    key_index,
-                    total_keys,
-                } => {
-                    // Gradient for map lookup: accumulate to map node.
-                    // Deterministic: key_index determines order of accumulation.
-                    let _ = (key_index, total_keys);
-                    accumulate_grad(&mut grads, map_node, &grad);
+                GradOp::MapLookup { map_node, key_index, total_keys } => {
+                    let mg = slot_backward(self.tensors[map_node].shape(), key_index, total_keys, &grad);
+                    accumulate_grad(&mut grads, map_node, &mg);
                 }
                 // Phase B8: Transcendental & activation backward
                 GradOp::Sin(a) => {
@@ -1790,54 +1746,8 @@ impl GradGraph {
                     accumulate_grad(&mut grads, a, &grad_a);
                 }
                 GradOp::CatOp { ref inputs, axis, ref sizes } => {
-                    // Split grad along axis into pieces matching sizes
-                    let grad_data = grad.to_vec();
-                    let grad_shape = grad.shape().to_vec();
-                    let ndim = grad_shape.len();
-                    if ndim == 1 {
-                        let mut offset = 0usize;
-                        for (&idx, &sz) in inputs.iter().zip(sizes.iter()) {
-                            let piece = grad_data[offset..offset + sz].to_vec();
-                            let gt = Tensor::from_vec_unchecked(piece, &[sz]);
-                            accumulate_grad(&mut grads, idx, &gt);
-                            offset += sz;
-                        }
-                    } else if ndim == 2 && axis == 0 {
-                        let cols = grad_shape[1];
-                        let mut row_offset = 0usize;
-                        for (&idx, &sz) in inputs.iter().zip(sizes.iter()) {
-                            let start = row_offset * cols;
-                            let end = start + sz * cols;
-                            let piece = grad_data[start..end].to_vec();
-                            let gt = Tensor::from_vec_unchecked(piece, &[sz, cols]);
-                            accumulate_grad(&mut grads, idx, &gt);
-                            row_offset += sz;
-                        }
-                    } else if ndim == 2 && axis == 1 {
-                        let nrows = grad_shape[0];
-                        let total_cols = grad_shape[1];
-                        for (input_idx, (&idx, &sz)) in inputs.iter().zip(sizes.iter()).enumerate() {
-                            let mut piece = Vec::with_capacity(nrows * sz);
-                            let col_offset: usize = sizes[..input_idx].iter().sum();
-                            for row in 0..nrows {
-                                let row_start = row * total_cols + col_offset;
-                                piece.extend_from_slice(&grad_data[row_start..row_start + sz]);
-                            }
-                            let gt = Tensor::from_vec_unchecked(piece, &[nrows, sz]);
-                            accumulate_grad(&mut grads, idx, &gt);
-                        }
-                    } else {
-                        // General fallback: split flat data proportionally
-                        let mut offset = 0usize;
-                        for (&idx, &sz) in inputs.iter().zip(sizes.iter()) {
-                            let piece_len = sz * grad_data.len() / grad_shape[axis];
-                            let piece = grad_data[offset..offset + piece_len].to_vec();
-                            let mut piece_shape = grad_shape.clone();
-                            piece_shape[axis] = sz;
-                            let gt = Tensor::from_vec_unchecked(piece, &piece_shape);
-                            accumulate_grad(&mut grads, idx, &gt);
-                            offset += piece_len;
-                        }
+                    for (&idx, piece) in inputs.iter().zip(cat_backward(&grad, axis, sizes)) {
+                        accumulate_grad(&mut grads, idx, &piece);
                     }
                 }
                 GradOp::GatherOp { input, ref indices, axis } => {
@@ -3007,32 +2917,13 @@ impl GradGraph {
                     accumulate_grad(&mut grads, *a, &expanded);
                 }
                 GradOp::StructField { parent, field_index, total_fields } => {
-                    let parent_shape = self.tensors[*parent].shape().to_vec();
-                    let parent_n: usize = parent_shape.iter().product();
-                    let chunk = parent_n / total_fields;
-                    let start = field_index * chunk;
-                    let mut parent_grad = vec![0.0_f64; parent_n];
-                    let g_vec = grad.to_vec();
-                    for (j, &gv) in g_vec.iter().enumerate() {
-                        parent_grad[start + j] = gv;
-                    }
-                    let pg = Tensor::from_vec_unchecked(parent_grad, &parent_shape);
+                    let pg = slot_backward(self.tensors[*parent].shape(), *field_index, *total_fields, &grad);
                     accumulate_grad(&mut grads, *parent, &pg);
                 }
                 GradOp::MapLookup { map_node, key_index, total_keys } => {
-                    let map_shape = self.tensors[*map_node].shape().to_vec();
-                    let map_n: usize = map_shape.iter().product();
-                    let chunk = map_n / total_keys;
-                    let start = key_index * chunk;
-                    let mut map_grad = vec![0.0_f64; map_n];
-                    let g_vec = grad.to_vec();
-                    for (j, &gv) in g_vec.iter().enumerate() {
-                        map_grad[start + j] = gv;
-                    }
-                    let mg = Tensor::from_vec_unchecked(map_grad, &map_shape);
+                    let mg = slot_backward(self.tensors[*map_node].shape(), *key_index, *total_keys, &grad);
                     accumulate_grad(&mut grads, *map_node, &mg);
                 }
-                // Phase 8: Extended AD backward (backward_with_seed)
                 GradOp::Abs(a) => {
                     let a_val = self.tensors[*a].clone();
                     let sign = Tensor::from_vec_unchecked(
@@ -3131,48 +3022,8 @@ impl GradGraph {
                     accumulate_grad(&mut grads, *a, &grad.transpose());
                 }
                 GradOp::CatOp { ref inputs, axis, ref sizes } => {
-                    let grad_data = grad.to_vec();
-                    let grad_shape = grad.shape().to_vec();
-                    let ndim = grad_shape.len();
-                    if ndim == 1 {
-                        let mut offset = 0usize;
-                        for (idx, &sz) in inputs.iter().zip(sizes.iter()) {
-                            let piece = grad_data[offset..offset + sz].to_vec();
-                            accumulate_grad(&mut grads, *idx, &Tensor::from_vec_unchecked(piece, &[sz]));
-                            offset += sz;
-                        }
-                    } else if ndim == 2 && *axis == 0 {
-                        let cols = grad_shape[1];
-                        let mut row_offset = 0usize;
-                        for (idx, &sz) in inputs.iter().zip(sizes.iter()) {
-                            let start = row_offset * cols;
-                            let end = start + sz * cols;
-                            let piece = grad_data[start..end].to_vec();
-                            accumulate_grad(&mut grads, *idx, &Tensor::from_vec_unchecked(piece, &[sz, cols]));
-                            row_offset += sz;
-                        }
-                    } else if ndim == 2 && *axis == 1 {
-                        let nrows = grad_shape[0];
-                        let total_cols = grad_shape[1];
-                        for (input_idx, (idx, &sz)) in inputs.iter().zip(sizes.iter()).enumerate() {
-                            let mut piece = Vec::with_capacity(nrows * sz);
-                            let col_offset: usize = sizes[..input_idx].iter().sum();
-                            for row in 0..nrows {
-                                let row_start = row * total_cols + col_offset;
-                                piece.extend_from_slice(&grad_data[row_start..row_start + sz]);
-                            }
-                            accumulate_grad(&mut grads, *idx, &Tensor::from_vec_unchecked(piece, &[nrows, sz]));
-                        }
-                    } else {
-                        let mut offset = 0usize;
-                        for (idx, &sz) in inputs.iter().zip(sizes.iter()) {
-                            let piece_len = sz * grad_data.len() / grad_shape[*axis];
-                            let piece = grad_data[offset..offset + piece_len].to_vec();
-                            let mut piece_shape = grad_shape.clone();
-                            piece_shape[*axis] = sz;
-                            accumulate_grad(&mut grads, *idx, &Tensor::from_vec_unchecked(piece, &piece_shape));
-                            offset += piece_len;
-                        }
+                    for (&idx, piece) in inputs.iter().zip(cat_backward(&grad, *axis, sizes)) {
+                        accumulate_grad(&mut grads, idx, &piece);
                     }
                 }
                 GradOp::GatherOp { input, ref indices, axis } => {
@@ -3604,6 +3455,27 @@ fn gather_layout(shape: &[usize], axis: usize) -> (usize, usize, usize) {
     (outer, shape[axis], inner)
 }
 
+/// Backward of [`GradGraph::cat`], shared by both backward passes: cut `grad`
+/// along `axis` into one piece per input.
+fn cat_backward(grad: &Tensor, axis: usize, sizes: &[usize]) -> Vec<Tensor> {
+    let data = grad.to_vec();
+    let (outer, total, inner) = gather_layout(grad.shape(), axis);
+    let mut start = 0;
+    let mut pieces = Vec::with_capacity(sizes.len());
+    for &size in sizes {
+        let mut piece = Vec::with_capacity(outer * size * inner);
+        for o in 0..outer {
+            let at = (o * total + start) * inner;
+            piece.extend_from_slice(&data[at..at + size * inner]);
+        }
+        let mut shape = grad.shape().to_vec();
+        shape[axis] = size;
+        pieces.push(Tensor::from_vec_unchecked(piece, &shape));
+        start += size;
+    }
+    pieces
+}
+
 /// Backward of [`GradGraph::gather`], shared by `backward` and
 /// `backward_with_seed`: scatter-add `grad` to the gathered positions with
 /// plain `+=` in a fixed order (outer block, then index position, then
@@ -3623,6 +3495,17 @@ fn gather_backward(input_shape: &[usize], indices: &[usize], axis: usize, grad: 
         }
     }
     scatter
+}
+
+/// Backward of `StructField` and `MapLookup`, for both backward passes: the
+/// parent holds `total` slots of equal size, and only slot `index` was read.
+fn slot_backward(parent_shape: &[usize], index: usize, total: usize, grad: &Tensor) -> Tensor {
+    let size: usize = parent_shape.iter().product();
+    let start = index * (size / total);
+    let g = grad.to_vec();
+    let mut out = vec![0.0; size];
+    out[start..start + g.len()].copy_from_slice(&g);
+    Tensor::from_vec_unchecked(out, parent_shape)
 }
 
 fn accumulate_grad(grads: &mut [Option<Tensor>], idx: usize, grad: &Tensor) {

@@ -898,6 +898,11 @@ impl Tensor {
     /// underlying buffer is shared, `make_unique()` deep-copies first.
     pub fn add_assign_unchecked(&mut self, other: &Tensor) {
         assert_eq!(self.shape, other.shape, "Tensor::add_assign shape mismatch");
+        if !self.is_contiguous() || !other.is_contiguous() {
+            // A view, such as a transpose, holds its elements in another order.
+            *self = self.add_unchecked(other);
+            return;
+        }
         self.buffer.make_unique();
         let other_data = other.buffer.borrow_data();
         let mut self_data = self.buffer.borrow_data_mut();
