@@ -1718,6 +1718,8 @@ impl Interpreter {
             (Value::Tensor(t), Value::Int(s)) => match op {
                 BinOp::Mul => Ok(Value::Tensor(t.scalar_mul(*s as f64))),
                 BinOp::Div => Ok(Value::Tensor(t.scalar_mul(1.0 / *s as f64))),
+                BinOp::Add => Ok(Value::Tensor(t.map(|x| x + *s as f64))),
+                BinOp::Sub => Ok(Value::Tensor(t.map(|x| x - *s as f64))),
                 _ => Err(EvalError::Runtime(format!(
                     "cannot apply `{op}` to Tensor and Int"
                 ))),
@@ -1725,6 +1727,9 @@ impl Interpreter {
             // Int x Tensor (scalar broadcast, promote to float)
             (Value::Int(s), Value::Tensor(t)) => match op {
                 BinOp::Mul => Ok(Value::Tensor(t.scalar_mul(*s as f64))),
+                BinOp::Add => Ok(Value::Tensor(t.map(|x| *s as f64 + x))),
+                BinOp::Sub => Ok(Value::Tensor(t.map(|x| *s as f64 - x))),
+                BinOp::Div => Ok(Value::Tensor(t.map(|x| *s as f64 / x))),
                 _ => Err(EvalError::Runtime(format!(
                     "cannot apply `{op}` to Int and Tensor"
                 ))),

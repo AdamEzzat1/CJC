@@ -4320,6 +4320,59 @@ impl MirExecutor {
                 let indices = self.value_to_usize_vec(&args[0])?;
                 Ok(Value::Float(t.get(&indices)?))
             }
+            (Value::Tensor(t), "neg") => {
+                Ok(Value::Tensor(t.neg()))
+            }
+            (Value::Tensor(t), "scalar_mul") => {
+                if args.len() != 1 {
+                    return Err(MirExecError::Runtime(
+                        "scalar_mul requires 1 Float argument".to_string(),
+                    ));
+                }
+                match &args[0] {
+                    Value::Float(s) => Ok(Value::Tensor(t.scalar_mul(*s))),
+                    Value::Int(s) => Ok(Value::Tensor(t.scalar_mul(*s as f64))),
+                    _ => Err(MirExecError::Runtime(format!(
+                        "scalar_mul requires a number, got {}", args[0].type_name()
+                    ))),
+                }
+            }
+            (Value::Tensor(t), "mul") => {
+                if args.len() != 1 {
+                    return Err(MirExecError::Runtime(
+                        "mul requires 1 Tensor argument".to_string(),
+                    ));
+                }
+                let other = self.value_to_tensor(&args[0])?;
+                Ok(Value::Tensor(t.mul_elem(&other)?))
+            }
+            (Value::Tensor(t), "sum_axis") => {
+                if args.len() != 1 {
+                    return Err(MirExecError::Runtime(
+                        "sum_axis requires 1 Int argument (axis)".to_string(),
+                    ));
+                }
+                let axis = self.value_to_usize(&args[0])?;
+                Ok(Value::Tensor(t.sum_axis(axis)?))
+            }
+            (Value::Tensor(t), "set") => {
+                if args.len() != 2 {
+                    return Err(MirExecError::Runtime(
+                        "set requires 2 arguments: indices and value".to_string(),
+                    ));
+                }
+                let indices = self.value_to_usize_vec(&args[0])?;
+                let val = match &args[1] {
+                    Value::Float(f) => *f,
+                    Value::Int(i) => *i as f64,
+                    _ => return Err(MirExecError::Runtime(
+                        "set value must be a number".to_string(),
+                    )),
+                };
+                let mut t_mut = t.clone();
+                t_mut.set(&indices, val)?;
+                Ok(Value::Tensor(t_mut))
+            }
 
             // -- Transformer kernel methods --
             (Value::Tensor(t), "softmax") => Ok(Value::Tensor(t.softmax()?)),
