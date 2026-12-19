@@ -1,0 +1,13 @@
+240 checks on 28 operations, 12 failed
+
+## clamp, main backward: 4 failed, e.g. clamp:2.0:2.25 on 3
+backward_consistency   Fail  backward and backward_with_seed differ only in the sign of zero (+0.0 vs -0.0): same values, different bits
+
+## clamp, seeded backward: 4 failed, e.g. clamp:2.0:2.25 on 3
+backward_consistency   Fail  backward and backward_with_seed differ only in the sign of zero (+0.0 vs -0.0): same values, different bits
+
+## ln, main backward: 2 failed, e.g. ln on 3
+backward_consistency   Fail  backward and backward_with_seed disagree (max abs diff 3.469e-18)
+
+## ln, seeded backward: 2 failed, e.g. ln on 3
+backward_consistency   Fail  backward and backward_with_seed disagree (max abs diff 3.469e-18)

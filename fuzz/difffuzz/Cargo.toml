@@ -15,6 +15,7 @@ name = "cjc-difffuzz"
 path = "src/main.rs"
 
 [dependencies]
+cjc-ad = { path = "../../crates/cjc-ad" }
 cjc-ast = { path = "../../crates/cjc-ast" }
 cjc-parser = { path = "../../crates/cjc-parser" }
 cjc-eval = { path = "../../crates/cjc-eval" }

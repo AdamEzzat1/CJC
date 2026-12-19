@@ -5,10 +5,12 @@
 //! CJC source, `run` executes it in every executor and under several schedules,
 //! `meta` rewrites it in ways that must not change the result, and `shrink` reduces a failing program
 //! while it keeps failing the same way. `teach` and `tidy` write cases that
-//! `oracles/fuzz.py` gives to NumPy, Julia and R.
+//! `oracles/fuzz.py` gives to NumPy, Julia and R. `grad` does the same for
+//! gradients, with PyTorch and JAX.
 
 pub mod ast;
 pub mod gen;
+pub mod grad;
 pub mod meta;
 pub mod rng;
 pub mod run;

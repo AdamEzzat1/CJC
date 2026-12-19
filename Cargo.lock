@@ -530,6 +530,7 @@ version = "0.1.11"
 name = "cjc-difffuzz"
 version = "0.1.0"
 dependencies = [
+ "cjc-ad",
  "cjc-ast",
  "cjc-detcheck",
  "cjc-eval",

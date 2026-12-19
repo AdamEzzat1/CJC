@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
 
-use cjc_difffuzz::{ast::Program, gen, run, shrink, teach, tidy};
+use cjc_difffuzz::{ast::Program, gen, grad, run, shrink, teach, tidy};
 
 const USAGE: &str = "\
 usage:
@@ -15,11 +15,14 @@ usage:
   cjc-difffuzz show --seed N [--profile P] [--with-gaps]
   cjc-difffuzz probe FILE
   cjc-difffuzz cases --profile teacher|tidy --out FILE [--seed N] [--count N]
+  cjc-difffuzz grad --out FILE [--seed N] [--count N]
 
 run    check seeds N, N+1, ... and print one minimized program per bug
 show   print the program for a seed
 probe  run one .cjcl file in every executor, side by side (tier A only)
 cases  write what CJC computed, one operation per line, for oracles/fuzz.py
+grad   check random gradient graphs against themselves, and write them for
+       oracles/grad.py
 --with-gaps  also generate programs that hit known gaps
 --trace      write each program to FILE before running it (finds hard crashes)
 
@@ -72,6 +75,7 @@ fn main() -> ExitCode {
             false
         }),
         Some("cases") => cases(&args[1..]),
+        Some("grad") => gradients(&args[1..]),
         Some("probe") if args.len() == 2 => probe(Path::new(&args[1])),
         _ => Err(USAGE.into()),
     };
@@ -98,6 +102,57 @@ fn probe(file: &Path) -> Result<bool, String> {
 
 /// Cases for the teachers. Data-frame chains also go through tier A, which no
 /// other profile does for them.
+/// Tier E. Prints the smallest graph per kind of disagreement.
+fn gradients(args: &[String]) -> Result<bool, String> {
+    let a = parse(args)?;
+    let out = a.out.as_ref().ok_or("grad needs --out FILE")?;
+    std::panic::set_hook(Box::new(|_| {}));
+    let (mut text, mut graphs, mut scripts) = (String::new(), 0, 0);
+    let mut found: BTreeMap<(String, String), (usize, usize, String)> = BTreeMap::new();
+    let mut gaps: BTreeMap<&str, usize> = BTreeMap::new();
+    for seed in a.seed..a.seed.saturating_add(a.count) {
+        let made = std::panic::catch_unwind(|| grad::generate(seed));
+        let Ok(made) = made else {
+            let e = found.entry(("forward".into(), "panic".into())).or_insert((0, 0, format!("seed {seed}")));
+            e.0 += 1;
+            continue;
+        };
+        let Some(g) = made else { continue };
+        graphs += 1;
+        let bad = match g.run() {
+            Err(e) => vec![e],
+            Ok(r) => {
+                writeln!(text, "{{\"id\":\"{seed}\",{}}}", g.case(&r)).expect("writing to a String");
+                scripts += usize::from(g.source().is_some());
+                g.check(&r)
+            }
+        };
+        for d in bad {
+            let what = d.split(':').next().unwrap_or("").to_string();
+            if let Some(gap) = grad::known(&what, &g) {
+                *gaps.entry(gap).or_insert(0) += 1;
+                continue;
+            }
+            let size = g.case(&grad::Run { value: (vec![], vec![]), grads: vec![] }).len();
+            let shown = format!("seed {seed}: {d}\n{g:?}");
+            let e = found.entry((what, g.kernel())).or_insert((0, usize::MAX, String::new()));
+            e.0 += 1;
+            if size < e.1 {
+                *e = (e.0, size, shown);
+            }
+        }
+    }
+    std::fs::write(out, text).map_err(|e| format!("{}: {e}", out.display()))?;
+    println!("{graphs} graphs, {scripts} also as scripts, {} new kinds of disagreement", found.len());
+    for (gap, n) in &gaps {
+        println!("known gap, {n} graphs: {gap}");
+    }
+    for ((what, kernel), (n, _, shown)) in &found {
+        println!("\n## {what} ({kernel}), {n} graphs\n{shown}");
+    }
+    Ok(!found.is_empty())
+}
+
 fn cases(args: &[String]) -> Result<bool, String> {
     let mut args = args.to_vec();
     let tidy = args.iter().position(|a| a == "tidy");

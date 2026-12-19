@@ -116,6 +116,24 @@ misreads integers close to the smallest one. A batch teacher (`py/batch.py`, `ju
 Exit code 0: only differences listed in `KNOWN`. 1: a new one. 2: a teacher failed or has another version
 than `teachers.lock.json`.
 
+## Gradients
+
+`grad.py` judges the gradients of random autodiff graphs (journal 0013):
+
+```
+cargo run --release -p cjc-difffuzz -- grad --count 2000 --out graphs.jsonl
+python oracles/grad.py graphs.jsonl --report report.md
+python oracles/scholium.py graphs.jsonl --scholium PATH/TO/scholium.exe
+```
+
+One line per graph: `leaves` (parameters and inputs), `nodes` (arguments number the leaves first, then the
+nodes), the `seed` that enters the last node, its `value`, and the gradient of every leaf. Numbers are hex
+bits.
+
+PyTorch and JAX run from `py/grad_batch.py`. The reference holds **no derivative formula**: it evaluates
+the forward definitions at 80 digits and takes central differences. `scholium.py` only calls Scholium, which
+must be built against the `cjc-ad` under test. Exit codes are those of `fuzz.py`.
+
 ## Relationship to existing harnesses
 
 - `docs/julia_comparison/ACCURACY_HARNESS_PLAN.md` designs `bench/julia_compare/` (Rust runner,

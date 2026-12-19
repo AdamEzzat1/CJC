@@ -9,6 +9,8 @@ Generates well-typed CJC-Lang programs and checks each one, to the bit. Design:
   tensors).
 - **D:** NumPy, Julia and R compute the same operations. Written by `cases`, judged by
   `oracles/fuzz.py`.
+- **E:** both backward passes, `reforward` and the script builtins give one gradient. PyTorch, JAX, a
+  high-precision reference and Scholium judge it. Written by `grad`, judged by `oracles/grad.py`.
 
 ```
 cargo run --release -p cjc-difffuzz -- run --seed 0 --count 10000 --profile mixed
@@ -28,6 +30,7 @@ the profile and `--with-gaps`, so `show` with the same three reproduces it.
 | `src/meta.rs` | The rewrites of tier C and their known gaps |
 | `src/teach.rs` | One case per operation, with its exact inputs, for the teachers |
 | `src/tidy.rs` | Random data-frame chains, for R |
+| `src/grad.rs` | Random autodiff graphs, their checks against themselves and their known gaps |
 | `src/shrink.rs` | Makes a failing program small while it still fails the same way |
 
 When a process dies without a report (stack overflow, out of memory), `--trace FILE` keeps the last
