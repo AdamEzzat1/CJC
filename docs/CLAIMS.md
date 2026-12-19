@@ -447,3 +447,9 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **Verdict:** QUALIFIED · TESTED (20 starts per fault)
 - **As tested:** 12 of 15 faults in every start. `zero` in 13 of 20, `cse` in 1, `licm` in none (journal 0015).
 - **Scope:** this is the baseline for an evolved search. It depends only on the seeds.
+
+### C-46 "The CSV reader types columns as pandas does"
+- **Verdict:** QUALIFIED · ENFORCED (15 columns) · TESTED (pandas campaign)
+- **As tested:** 9,000 random columns, no difference after one CJC rule: booleans with a missing cell become 1, 0 and NaN
+  (journal 0024, `oracles/csv_types.py`). The old reader got 3,069 of them wrong.
+- **Scope:** columns of 1 to 6 cells. `NA` is text in CJC. Not `StreamingCsvProcessor`, not `cjcl locke`.

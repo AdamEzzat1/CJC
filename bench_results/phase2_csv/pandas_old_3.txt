@@ -1,0 +1,4 @@
+pandas 2.3.2, seed 3: 1002 of 3000 columns differ
+  cells ['0']
+    CJC Bool ['false']
+    pandas Int [0.0]

@@ -1,0 +1,2 @@
+200,000 rows x 6 columns, whole program, 9 interleaved pairs, same output: True
+median old 0.400 s, new 0.475 s; ratio new/old median 1.24, range 1.07 to 2.08

@@ -33,11 +33,8 @@ pub struct Chain {
 
 fn column(rng: &mut Rng, name: &'static str, kind: Kind, rows: usize) -> Col {
     let cells = (0..rows)
-        .map(|r| match kind {
+        .map(|_| match kind {
             Kind::Str => rng.pick(&["ant", "bee", "Cat", "dog", "\u{e9}l", "a b"]).to_string(),
-            // The CSV reader takes the type from the first row, where 0 and 1
-            // mean Bool.
-            Kind::Int if r == 0 => (2 + rng.below(4)).to_string(),
             Kind::Int => (rng.below(9) as i64 - 3).to_string(),
             Kind::Float if rng.chance(60) => format!("{:?}", (rng.below(17) as f64 - 8.0) / 4.0),
             Kind::Float => format!("{:?}", ((rng.next() >> 11) as f64 / (1u64 << 53) as f64 - 0.5) * 20.0),
