@@ -31,10 +31,32 @@ the profile and `--with-gaps`, so `show` with the same three reproduces it.
 | `src/teach.rs` | One case per operation, with its exact inputs, for the teachers |
 | `src/tidy.rs` | Random data-frame chains, for R |
 | `src/grad.rs` | Random autodiff graphs, their checks against themselves and their known gaps |
+| `src/archive.rs` | The kinds of programs reached, with the smallest program of each kind |
+| `corpus/cells.cjcl` | Those programs, from `archive --profile all --count 12000`. A test runs them |
+| `coverage.py` | Lines of each crate that the fuzzer reaches |
 | `src/shrink.rs` | Makes a failing program small while it still fails the same way |
 
 When a process dies without a report (stack overflow, out of memory), `--trace FILE` keeps the last
 program that was started.
+
+## Measuring the fuzzer
+
+```
+cargo run --release -p cjc-difffuzz -- archive --profile all --count 12000 --out cells.cjcl
+python fuzz/difffuzz/coverage.py --target DIR --out coverage.md
+```
+
+`archive` sorts programs into cells: main kind of operation, highest rank, broadcasting, depth and largest
+tensor. It does not steer the generator.
+
+## Memory errors
+
+AddressSanitizer works on Windows with the nightly toolchain and the MSVC build tools. Put the folder with
+`clang_rt.asan_dynamic-x86_64.dll` on `PATH` first:
+
+```
+RUSTFLAGS=-Zsanitizer=address cargo +nightly run --release --target x86_64-pc-windows-msvc -p cjc-difffuzz -- run
+```
 
 This is a separate tool from the cargo-fuzz targets in `fuzz/` and the bolero targets in
 `tests/bolero_fuzz/`, which feed bytes to single components.

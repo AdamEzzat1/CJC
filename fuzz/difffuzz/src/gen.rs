@@ -570,7 +570,7 @@ impl Gen {
         let (m, n) = (2 + self.rng.below(2), 2 + self.rng.below(3));
         let a = self.expr(&Ty::Tensor(vec![m, n]), d);
         let b = self.expr(&Ty::Tensor(vec![m, n + 1]), d);
-        Expr::new(Op::Bin(self.rng.pick(&["+", "*"])), vec![a, b], ty.clone())
+        Expr::new(Op::Bin(self.rng.pick::<&str>(&["+", "*"])), vec![a, b], ty.clone())
     }
 
     fn bin(&mut self, ops: &[&'static str], operand: &Ty, ty: Ty, d: usize) -> Expr {

@@ -426,3 +426,15 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
   `cross_entropy` with targets that do not sum to 1, `pow(x, 0)` at 0, `batch_norm`, and lost digits in
   tails such as `1 - tanh^2` (Scholium job 0001).
 - **Scope:** small tensors. Not at kinks such as `relu(0)`. No second derivatives.
+
+### C-43 "CJC's unsafe code makes no bad memory access"
+- **Verdict:** QUALIFIED · ENFORCED (bounds tests) · TESTED (AddressSanitizer, by hand)
+- **As tested:** clean after four fixes (journal 0014): 1,972 tests of the crates with unsafe numeric
+  code, 5,060 fuzzer programs and 3,984 gradient graphs. The code before the fixes is the control, and all four errors were reported.
+- **Scope:** Windows, AVX2 and AVX-512 paths of this machine. Not aliasing, not data races, not
+  `cjc-cli` or `polytrace`.
+
+### C-44 "The fuzzer reaches most of CJC"
+- **Verdict:** REFUTED
+- **As tested:** it reaches 9% of the lines of `cjc-runtime`, 26% of `cjc-mir-exec`, and none of
+  `cjc-quantum` or the type checker (journal 0014). A clean campaign says nothing about the rest.

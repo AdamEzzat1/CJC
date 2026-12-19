@@ -20,3 +20,4 @@ not copied, and an interview version that serves as the answer key for the learn
 | [0011](0011-teachers.md) | NumPy, Julia and R judge what CJC computes; `df.view()` keeps integers in MIR | 2026-12-19 | C-40, C-41, program Phase 2 step 3 |
 | [0012](0012-power-sort-join.md) | Integer power is exact, NaN sorts last, joins invent no category | 2026-12-19 | C-40, C-41 |
 | [0013](0013-gradients.md) | PyTorch, JAX, exact arithmetic and Scholium judge the gradients; three wrong gradients fixed | 2026-12-19 | C-42, program Phase 2 step 4 |
+| [0014](0014-coverage-archive-memory.md) | Coverage, an archive of program kinds, AddressSanitizer; four memory errors fixed | 2026-12-19 | C-43, C-44, program Phase 2 step 5 |

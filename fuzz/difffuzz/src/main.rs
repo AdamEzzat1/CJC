@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
 
-use cjc_difffuzz::{ast::Program, gen, grad, run, shrink, teach, tidy};
+use cjc_difffuzz::{archive, ast::Program, gen, grad, run, shrink, teach, tidy};
 
 const USAGE: &str = "\
 usage:
@@ -16,6 +16,7 @@ usage:
   cjc-difffuzz probe FILE
   cjc-difffuzz cases --profile teacher|tidy --out FILE [--seed N] [--count N]
   cjc-difffuzz grad --out FILE [--seed N] [--count N]
+  cjc-difffuzz archive --profile P|all --out FILE [--seed N] [--count N]
 
 run    check seeds N, N+1, ... and print one minimized program per bug
 show   print the program for a seed
@@ -23,6 +24,8 @@ probe  run one .cjcl file in every executor, side by side (tier A only)
 cases  write what CJC computed, one operation per line, for oracles/fuzz.py
 grad   check random gradient graphs against themselves, and write them for
        oracles/grad.py
+archive  count the kinds of programs a profile reaches, and write the
+       smallest program of each kind
 --with-gaps  also generate programs that hit known gaps
 --trace      write each program to FILE before running it (finds hard crashes)
 
@@ -76,6 +79,7 @@ fn main() -> ExitCode {
         }),
         Some("cases") => cases(&args[1..]),
         Some("grad") => gradients(&args[1..]),
+        Some("archive") => archive(&args[1..]),
         Some("probe") if args.len() == 2 => probe(Path::new(&args[1])),
         _ => Err(USAGE.into()),
     };
@@ -151,6 +155,50 @@ fn gradients(args: &[String]) -> Result<bool, String> {
         println!("\n## {what} ({kernel}), {n} graphs\n{shown}");
     }
     Ok(!found.is_empty())
+}
+
+/// Runs the same checks as `run`, so that its time and its cells belong together.
+/// `all` takes the profiles in turn, with few of the slow parallel programs.
+fn archive(args: &[String]) -> Result<bool, String> {
+    let mut args = args.to_vec();
+    let all = args.iter().position(|a| a == "all");
+    if let Some(i) = all {
+        args[i] = gen::PROFILES[0].name.into();
+    }
+    let a = parse(&args)?;
+    let out = a.out.as_ref().ok_or("archive needs --out FILE")?;
+    std::panic::set_hook(Box::new(|_| {}));
+    let (start, mut ran, mut bad) = (Instant::now(), 0, 0);
+    let mut kept = archive::Archive::default();
+    println!("| Programs | Seconds | Cells |\n|---|---|---|");
+    let mut next = 100.min(a.count);
+    for i in 0..a.count {
+        let profile = match all {
+            None => &a.profile,
+            Some(_) if i % 50 == 49 => &gen::PARALLEL,
+            Some(_) => &gen::PROFILES[i as usize % gen::PROFILES.len()],
+        };
+        let program = gen::generate(a.seed + i, profile, a.avoid_gaps);
+        let report = run::check(&program, a.avoid_gaps)?;
+        bad += usize::from(report.found.is_some());
+        if report.ran && report.found.is_none() {
+            ran += 1;
+            kept.add(program);
+        }
+        if i + 1 == next {
+            println!("| {next} | {:.1} | {} |", start.elapsed().as_secs_f64(), kept.cells.len());
+            next = if next == a.count { 0 } else { (next * 2).min(a.count) };
+        }
+    }
+    let once = kept.cells.values().filter(|e| e.count == 1).count();
+    println!(
+        "\nprofile {}, {ran} programs ran, {bad} disagreements, {} cells of at most {}, {once} seen only once",
+        if all.is_some() { "all" } else { a.profile.name },
+        kept.cells.len(),
+        archive::CELLS
+    );
+    std::fs::write(out, kept.corpus()).map_err(|e| format!("{}: {e}", out.display()))?;
+    Ok(bad > 0)
 }
 
 fn cases(args: &[String]) -> Result<bool, String> {
