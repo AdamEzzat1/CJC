@@ -460,7 +460,7 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **As tested:** 14 functions on 6,000 random inputs with ties and both zeros, no difference (journals 0027 to
   0029, `oracles/ranks.py`). Before, -0 and 0 were not tied, `auc_roc` ignored all ties, and the p-values of the
   three rank tests were not corrected for them.
-- **Scope:** up to 11 values, no NaN. The p-values are the large-sample approximations, without continuity correction.
+- **Scope:** up to 11 values. For NaN see C-50. The p-values are the large-sample approximations, without continuity correction.
 
 ### C-48 "A LazyView gives the same result as its steps run one by one"
 - **Verdict:** QUALIFIED · ENFORCED (8 tests) · TESTED (random chains)
@@ -474,3 +474,9 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **As tested:** 100,000 random groups, 41,898 with a NaN, no difference and no effect of the order of rows
   (journal 0031, `oracles/medians.py`). Before, 27,863 panicked and 10,450 were wrong.
 - **Scope:** up to 60 finite values or NaN per group. Not infinities. Rust only.
+
+### C-50 "The sign of a NaN changes no sort, rank or statistic"
+- **Verdict:** QUALIFIED · ENFORCED (5 tests) · TESTED (SciPy and NumPy campaign)
+- **As tested:** 166,744 calls of 26 kinds on arrays with NaN of both signs, no difference (journal 0032, `oracles/ranks.py --nan`).
+  NaN is the largest value in sorts and ranks, and a statistic of data with a NaN is NaN. Before, 65,364 differed.
+- **Scope:** the functions listed in journal 0032. Not charts, not `cjc-abng`.

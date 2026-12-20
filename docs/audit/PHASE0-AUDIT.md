@@ -91,6 +91,8 @@ builtins.** `oracles/` (Phase 0 step 6b) is the start of that oracle.
 
 ### A-02 [S0] `sort` with NaN returns unsorted, input-order-dependent output
 
+*Status 2026-12-20:* fixed in the runtime and in data frames (journals 0031 and 0032). Open in `cjc-vizor` and `cjc-abng`.
+
 - **Where:** `crates/cjc-runtime/src/builtins.rs:852`
   (`fa.partial_cmp(&fb).unwrap_or(Ordering::Equal)`).
 - **Confidence:** Confirmed (`docs/audit/repros/a02_nan_sort.cjcl`, both executors).
@@ -289,7 +291,7 @@ Grouped as shipping units; acceptance criteria are tests, not intentions.
 | `i64::MIN / -1`, `% -1` | wraps / 0 | OPEN |
 | Integer `/`, `%` on negatives | truncation toward zero (`7 / -2 = -3`, `7 % -2 = 1`) | OPEN |
 | Float `%` | sign of dividend (`5.5 % -2 = 1.5`) | OPEN |
-| NaN ordering in sort/argmax/median | inconsistent (see A-02/A-03) | OPEN |
+| NaN ordering in sort/argmax/median | NaN is the largest value; statistics give NaN (journal 0032) | DECIDED |
 | String length unit | UTF-8 bytes | OPEN |
 | Float literal overflow (`1e400`) | `inf` | OPEN |
 | `mean` of empty tensor | `0.0` (Scholium records as a choice) | OPEN |

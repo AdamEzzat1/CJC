@@ -301,7 +301,7 @@ pub fn accuracy(cm: &ConfusionMatrix) -> f64 {
 }
 
 /// AUC-ROC via trapezoidal rule. Equal scores are one step of the curve, so a positive and
-/// a negative with the same score count as half a win. -0 and 0 are equal.
+/// a negative with the same score count as half a win. -0 and 0 are equal. NaN if a score is NaN.
 pub fn auc_roc(scores: &[f64], labels: &[bool]) -> Result<f64, String> {
     if scores.len() != labels.len() {
         return Err("auc_roc: scores and labels must have same length".into());
@@ -311,13 +311,16 @@ pub fn auc_roc(scores: &[f64], labels: &[bool]) -> Result<f64, String> {
         return Err("auc_roc: empty data".into());
     }
     let mut sorted: Vec<(f64, bool)> =
-        scores.iter().zip(labels).map(|(&s, &l)| (crate::stats::one_zero(s), l)).collect();
+        scores.iter().zip(labels).map(|(&s, &l)| (crate::stats::one_value(s), l)).collect();
     sorted.sort_by(|a, b| b.0.total_cmp(&a.0));
 
     let pos_count = labels.iter().filter(|&&l| l).count();
     let neg_count = n - pos_count;
     if pos_count == 0 || neg_count == 0 {
         return Err("auc_roc: need both positive and negative labels".into());
+    }
+    if crate::stats::has_nan(scores) {
+        return Ok(f64::NAN);
     }
 
     let mut auc = 0.0;
@@ -391,6 +394,9 @@ pub fn bootstrap(data: &[f64], n_resamples: usize, stat_fn: usize, seed: u64) ->
 
     // Compute the statistic on original data
     let point = compute_stat(data, stat_fn)?;
+    if point.is_nan() {
+        return Ok((point, f64::NAN, f64::NAN, f64::NAN));
+    }
 
     // Bootstrap resampling
     let mut rng = cjc_repro::Rng::seeded(seed);
@@ -435,17 +441,7 @@ fn compute_stat(data: &[f64], stat_fn: usize) -> Result<f64, String> {
             for &x in data { acc.add(x); }
             Ok(acc.finalize() / data.len() as f64)
         }
-        1 => {
-            // Median
-            let mut sorted = data.to_vec();
-            sorted.sort_by(|a, b| a.total_cmp(b));
-            let n = sorted.len();
-            if n % 2 == 0 {
-                Ok((sorted[n/2 - 1] + sorted[n/2]) / 2.0)
-            } else {
-                Ok(sorted[n/2])
-            }
-        }
+        1 => crate::stats::median(data),
         _ => Err(format!("bootstrap: unknown stat_fn {}", stat_fn)),
     }
 }

@@ -49,6 +49,7 @@ use crate::buffer::Buffer;
 use crate::dispatch;
 use crate::error::RuntimeError;
 use crate::kernel as kernel_fns;
+use crate::stats::order;
 use crate::tensor_simd::{self, BinOp, UnaryOp};
 
 // ---------------------------------------------------------------------------
@@ -1421,7 +1422,7 @@ impl Tensor {
         Tensor::from_vec(result, &out_shape)
     }
 
-    /// Top-k values and indices (largest k values from flat data).
+    /// Top-k values and indices (largest k values from flat data). NaN is the largest value.
     pub fn topk(&self, k: usize) -> Result<(Tensor, Vec<usize>), RuntimeError> {
         let data = self.to_vec();
         let n = data.len();
@@ -1431,7 +1432,7 @@ impl Tensor {
             ));
         }
         let mut indexed: Vec<(usize, f64)> = data.into_iter().enumerate().collect();
-        indexed.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+        indexed.sort_by(|a, b| order(&b.1, &a.1).then(a.0.cmp(&b.0)));
         let top_k: Vec<(usize, f64)> = indexed[..k].to_vec();
         let values: Vec<f64> = top_k.iter().map(|&(_, v)| v).collect();
         let indices: Vec<usize> = top_k.iter().map(|&(i, _)| i).collect();
@@ -1962,11 +1963,11 @@ impl Tensor {
     // -----------------------------------------------------------------------
 
     /// Returns indices that would sort the flattened tensor in ascending order.
-    /// Uses f64::total_cmp for deterministic ordering of NaN.
+    /// NaN comes last, and equal values keep their order.
     pub fn argsort(&self) -> Tensor {
         let data = self.to_vec();
         let mut indices: Vec<usize> = (0..data.len()).collect();
-        indices.sort_by(|&a, &b| data[a].total_cmp(&data[b]));
+        indices.sort_by(|&a, &b| order(&data[a], &data[b]));
         let result: Vec<f64> = indices.iter().map(|&i| i as f64).collect();
         Tensor::from_vec_unchecked(result, &[data.len()])
     }
@@ -2414,8 +2415,8 @@ impl Tensor {
     /// Sort along an axis (stable sort). Return the sorted tensor.
     ///
     /// For N-D tensors, independently sorts each 1-D slice along the specified
-    /// axis. Uses `f64::partial_cmp` with deterministic tie-breaking by
-    /// original index position.
+    /// axis. Equal values keep their order. NaN is the largest value: last in
+    /// ascending order, first in descending order.
     pub fn sort_axis(&self, axis: usize, descending: bool) -> Result<Tensor, RuntimeError> {
         let ndim = self.ndim();
         if axis >= ndim {
@@ -2481,10 +2482,10 @@ impl Tensor {
 
             // Stable sort with deterministic tie-breaking by original index
             if descending {
-                vals.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal)
+                vals.sort_by(|a, b| order(&b.0, &a.0)
                     .then(a.1.cmp(&b.1)));
             } else {
-                vals.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal)
+                vals.sort_by(|a, b| order(&a.0, &b.0)
                     .then(a.1.cmp(&b.1)));
             }
 
@@ -2567,10 +2568,10 @@ impl Tensor {
             }
 
             if descending {
-                vals.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal)
+                vals.sort_by(|a, b| order(&b.0, &a.0)
                     .then(a.1.cmp(&b.1)));
             } else {
-                vals.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal)
+                vals.sort_by(|a, b| order(&a.0, &b.0)
                     .then(a.1.cmp(&b.1)));
             }
 

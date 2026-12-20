@@ -7,7 +7,8 @@
 //!   bit-identical results regardless of input order.
 //! - Cumulative (ordered) operations use `KahanAccumulatorF64` where the
 //!   addition order IS the semantics.
-//! - Sorting uses `f64::total_cmp` for deterministic NaN handling.
+//! - Functions that order values use [`order`]: NaN is the largest value, whatever its sign.
+//! - A statistic of data with a NaN is NaN.
 //! - No `HashMap`, no `par_iter`, no OS randomness.
 //! - Same input => bit-identical output.
 
@@ -39,13 +40,25 @@ fn mean_square(data: &[f64], less: usize) -> f64 {
     acc.finalize() / (data.len() - less) as f64
 }
 
-/// `x`, but -0 becomes 0. `total_cmp` and `to_bits` tell the two apart, so every function
-/// that ranks or counts equal values calls this first.
-pub fn one_zero(x: f64) -> f64 {
-    if x == 0.0 { 0.0 } else { x }
+/// `x` with one form per value: -0 becomes 0, and every NaN the same NaN, which `total_cmp`
+/// puts last. `total_cmp` and `to_bits` tell these forms apart, so every function that ranks
+/// or counts equal values calls this first.
+pub fn one_value(x: f64) -> f64 {
+    if x == 0.0 { 0.0 } else if x.is_nan() { f64::NAN } else { x }
 }
 
-/// Clone and sort using total_cmp for deterministic NaN ordering.
+/// The order of every sort: NaN is larger than all numbers, two NaN are equal, and so are -0
+/// and 0. The sign of a NaN says nothing: on x86 `0.0 / 0.0` has the sign bit set.
+pub fn order(a: &f64, b: &f64) -> std::cmp::Ordering {
+    one_value(*a).total_cmp(&one_value(*b))
+}
+
+/// Whether the data holds a NaN. Statistics are then NaN.
+pub(crate) fn has_nan(data: &[f64]) -> bool {
+    data.iter().any(|x| x.is_nan())
+}
+
+/// Clone and sort numbers. The callers have checked for NaN.
 fn sorted_copy(data: &[f64]) -> Vec<f64> {
     let mut v = data.to_vec();
     v.sort_by(f64::total_cmp);
@@ -111,9 +124,9 @@ pub fn se(data: &[f64]) -> Result<f64, String> {
 
 /// Median: middle value of sorted data.
 /// For even n, average of two middle values.
-/// Clones and sorts internally — never mutates input.
+/// Clones and sorts internally — never mutates input. NaN if the data holds a NaN.
 pub fn median(data: &[f64]) -> Result<f64, String> {
-    if data.is_empty() {
+    if data.is_empty() || has_nan(data) {
         return Ok(f64::NAN);
     }
     let sorted = sorted_copy(data);
@@ -127,12 +140,16 @@ pub fn median(data: &[f64]) -> Result<f64, String> {
 
 /// Quantile at probability p (0.0 to 1.0).
 /// Linear interpolation between adjacent ranks (R type 7 / NumPy default).
+/// NaN if the data holds a NaN.
 pub fn quantile(data: &[f64], p: f64) -> Result<f64, String> {
     if data.is_empty() {
         return Err("quantile: empty data".into());
     }
     if !(0.0..=1.0).contains(&p) {
         return Err(format!("quantile: p must be in [0, 1], got {p}"));
+    }
+    if has_nan(data) {
+        return Ok(f64::NAN);
     }
     let sorted = sorted_copy(data);
     let n = sorted.len();
@@ -437,7 +454,7 @@ pub fn lead(data: &[f64], n: usize) -> Vec<f64> {
 /// DETERMINISM: uses stable sort with index tracking.
 pub fn rank(data: &[f64]) -> Vec<f64> {
     let n = data.len();
-    let mut indexed: Vec<(usize, f64)> = data.iter().copied().map(one_zero).enumerate().collect();
+    let mut indexed: Vec<(usize, f64)> = data.iter().copied().map(one_value).enumerate().collect();
     indexed.sort_by(|a, b| a.1.total_cmp(&b.1));
     let mut ranks = vec![0.0; n];
     let mut i = 0;
@@ -459,7 +476,7 @@ pub fn rank(data: &[f64]) -> Vec<f64> {
 /// Dense rank (no gaps for ties). Returns 1-based ranks.
 pub fn dense_rank(data: &[f64]) -> Vec<f64> {
     let n = data.len();
-    let mut indexed: Vec<(usize, f64)> = data.iter().copied().map(one_zero).enumerate().collect();
+    let mut indexed: Vec<(usize, f64)> = data.iter().copied().map(one_value).enumerate().collect();
     indexed.sort_by(|a, b| a.1.total_cmp(&b.1));
     let mut ranks = vec![0.0; n];
     let mut current_rank = 1.0;
@@ -475,7 +492,7 @@ pub fn dense_rank(data: &[f64]) -> Vec<f64> {
 /// Row number (sequential, tie-broken by original position — stable).
 pub fn row_number(data: &[f64]) -> Vec<f64> {
     let n = data.len();
-    let mut indexed: Vec<(usize, f64)> = data.iter().copied().map(one_zero).enumerate().collect();
+    let mut indexed: Vec<(usize, f64)> = data.iter().copied().map(one_value).enumerate().collect();
     indexed.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)));
     let mut ranks = vec![0.0; n];
     for (rank, &(orig_idx, _)) in indexed.iter().enumerate() {
@@ -577,6 +594,9 @@ pub fn trimmed_mean(data: &[f64], proportion: f64) -> Result<f64, String> {
     if proportion < 0.0 || proportion >= 0.5 {
         return Err("trimmed_mean: proportion must be in [0, 0.5)".into());
     }
+    if has_nan(data) {
+        return Ok(f64::NAN);
+    }
     let sorted = sorted_copy(data);
     let n = sorted.len();
     let trim = (n as f64 * proportion).floor() as usize;
@@ -589,6 +609,7 @@ pub fn trimmed_mean(data: &[f64], proportion: f64) -> Result<f64, String> {
 
 /// Winsorize: replace values below the `proportion` quantile with the lower
 /// boundary, and values above the `(1-proportion)` quantile with the upper boundary.
+/// With a NaN in the data there are no boundaries, and every value becomes NaN.
 pub fn winsorize(data: &[f64], proportion: f64) -> Result<Vec<f64>, String> {
     if data.is_empty() {
         return Err("winsorize: empty data".into());
@@ -598,6 +619,9 @@ pub fn winsorize(data: &[f64], proportion: f64) -> Result<Vec<f64>, String> {
     }
     if proportion == 0.0 {
         return Ok(data.to_vec());
+    }
+    if has_nan(data) {
+        return Ok(vec![f64::NAN; data.len()]);
     }
     let lo = quantile(data, proportion)?;
     let hi = quantile(data, 1.0 - proportion)?;
@@ -618,12 +642,12 @@ pub fn mad(data: &[f64]) -> Result<f64, String> {
 }
 
 /// Mode: most frequent value. Ties broken by smallest value.
-/// -0 and 0 are one value, reported as 0.
+/// -0 and 0 are one value, reported as 0. All NaN are one value too, the largest.
 pub fn mode(data: &[f64]) -> Result<f64, String> {
     if data.is_empty() {
         return Err("mode: empty data".into());
     }
-    let sorted = sorted_copy(&data.iter().copied().map(one_zero).collect::<Vec<_>>());
+    let sorted = sorted_copy(&data.iter().copied().map(one_value).collect::<Vec<_>>());
     let mut best_val = sorted[0];
     let mut best_count = 1usize;
     let mut cur_val = sorted[0];
@@ -652,11 +676,14 @@ pub fn percentile_rank(data: &[f64], value: f64) -> Result<f64, String> {
     if data.is_empty() {
         return Err("percentile_rank: empty data".into());
     }
+    if has_nan(data) || value.is_nan() {
+        return Ok(f64::NAN);
+    }
     let n = data.len() as f64;
     let mut below = 0usize;
     let mut equal = 0usize;
     for &x in data {
-        match one_zero(x).total_cmp(&one_zero(value)) {
+        match one_value(x).total_cmp(&one_value(value)) {
             std::cmp::Ordering::Less => below += 1,
             std::cmp::Ordering::Equal => equal += 1,
             std::cmp::Ordering::Greater => {}
@@ -677,6 +704,9 @@ pub fn spearman_cor(x: &[f64], y: &[f64]) -> Result<f64, String> {
     if x.len() < 2 {
         return Err("spearman_cor: need at least 2 elements".into());
     }
+    if has_nan(x) || has_nan(y) {
+        return Ok(f64::NAN);
+    }
     let rx = rank(x);
     let ry = rank(y);
     cor(&rx, &ry)
@@ -692,14 +722,17 @@ pub fn kendall_cor(x: &[f64], y: &[f64]) -> Result<f64, String> {
     if n < 2 {
         return Err("kendall_cor: need at least 2 elements".into());
     }
+    if has_nan(x) || has_nan(y) {
+        return Ok(f64::NAN);
+    }
     let mut concordant: i64 = 0;
     let mut discordant: i64 = 0;
     let mut ties_x: i64 = 0;
     let mut ties_y: i64 = 0;
     for i in 0..n {
         for j in (i + 1)..n {
-            let dx = one_zero(x[i]).total_cmp(&one_zero(x[j]));
-            let dy = one_zero(y[i]).total_cmp(&one_zero(y[j]));
+            let dx = one_value(x[i]).total_cmp(&one_value(x[j]));
+            let dy = one_value(y[i]).total_cmp(&one_value(y[j]));
             match (dx, dy) {
                 (std::cmp::Ordering::Equal, std::cmp::Ordering::Equal) => {
                     ties_x += 1;
@@ -771,7 +804,7 @@ pub fn ntile(data: &[f64], n: usize) -> Result<Vec<f64>, String> {
     }
     let len = data.len();
     // Sort by value with stable index tie-breaking
-    let mut indexed: Vec<(usize, f64)> = data.iter().copied().map(one_zero).enumerate().collect();
+    let mut indexed: Vec<(usize, f64)> = data.iter().copied().map(one_value).enumerate().collect();
     indexed.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)));
     let mut result = vec![0.0; len];
     for (rank, &(orig_idx, _)) in indexed.iter().enumerate() {
@@ -802,7 +835,7 @@ pub fn cume_dist(data: &[f64]) -> Result<Vec<f64>, String> {
     }
     let n = data.len();
     // Sort with indices
-    let mut indexed: Vec<(usize, f64)> = data.iter().copied().map(one_zero).enumerate().collect();
+    let mut indexed: Vec<(usize, f64)> = data.iter().copied().map(one_value).enumerate().collect();
     indexed.sort_by(|a, b| a.1.total_cmp(&b.1));
     let mut result = vec![0.0; n];
     let mut i = 0;
@@ -829,17 +862,16 @@ pub fn cume_dist(data: &[f64]) -> Result<Vec<f64>, String> {
 /// `data[k]` holds the k-th smallest value (0-indexed), all elements
 /// `data[..k]` are <= data[k], and all `data[k+1..]` are >= data[k].
 ///
-/// Uses Rust's `select_nth_unstable_by` with `total_cmp` for deterministic
-/// NaN handling (NaN sorts as greater-than everything).
+/// Uses Rust's `select_nth_unstable_by` with [`order`]: NaN sorts as greater than
+/// everything, and -0 before 0.
 ///
 /// # Determinism Contract
 /// Same input slice + same k => identical partial reorder and return value.
-/// NaN-safe via total_cmp.
 ///
 /// # Panics
 /// Panics if k >= data.len().
 pub fn nth_element(data: &mut [f64], k: usize) -> f64 {
-    data.select_nth_unstable_by(k, f64::total_cmp);
+    data.select_nth_unstable_by(k, |a, b| order(a, b).then(a.total_cmp(b)));
     data[k]
 }
 
@@ -859,7 +891,7 @@ pub fn nth_element_copy(data: &[f64], k: usize) -> Result<f64, String> {
 /// O(n) median using introselect instead of O(n log n) sort.
 /// For even n, selects both middle elements via two partial sorts.
 pub fn median_fast(data: &[f64]) -> Result<f64, String> {
-    if data.is_empty() {
+    if data.is_empty() || has_nan(data) {
         return Ok(f64::NAN);
     }
     let n = data.len();
@@ -884,6 +916,9 @@ pub fn quantile_fast(data: &[f64], p: f64) -> Result<f64, String> {
     }
     if !(0.0..=1.0).contains(&p) {
         return Err(format!("quantile_fast: p must be in [0, 1], got {p}"));
+    }
+    if has_nan(data) {
+        return Ok(f64::NAN);
     }
     let n = data.len();
     if n == 1 {

@@ -838,7 +838,7 @@ fn format_describe(df: &DataFrame) -> String {
                     continue;
                 }
                 let mut sorted = v.clone();
-                sorted.sort_by(|a, b| a.total_cmp(b));
+                sorted.sort_by(cjc_runtime::stats::order);
                 let mut acc = KahanAccumulatorF64::new();
                 for &x in v { acc.add(x); }
                 let mean = acc.finalize() / nrows as f64;

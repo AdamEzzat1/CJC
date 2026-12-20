@@ -1601,7 +1601,7 @@ fn describe_output(line: &str) {
     }
     let n = nums.len();
     let mut sorted = nums.clone();
-    sorted.sort_by(|a, b| a.total_cmp(b));
+    sorted.sort_by(cjc_runtime::stats::order);
 
     let mean = {
         let mut acc = cjc_repro::KahanAccumulatorF64::new();

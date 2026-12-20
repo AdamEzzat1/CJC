@@ -6,7 +6,7 @@
 //! Uses Kahan summation for all reductions.
 
 use cjc_repro::dmath::DetMath;
-use crate::stats::one_zero;
+use crate::stats::{has_nan, median, one_value, order};
 use cjc_repro::KahanAccumulatorF64;
 use crate::distributions::{t_cdf, chi2_cdf, f_cdf, normal_cdf};
 use crate::stats;
@@ -520,14 +520,17 @@ pub fn mann_whitney(x: &[f64], y: &[f64]) -> Result<MannWhitneyResult, String> {
     let n1 = x.len();
     let n2 = y.len();
     let n = n1 + n2;
+    if has_nan(x) || has_nan(y) {
+        return Ok(MannWhitneyResult { u_statistic: f64::NAN, z_score: f64::NAN, p_value: f64::NAN });
+    }
 
     // Combine and rank with stable index tie-breaking
     let mut combined: Vec<(f64, usize, usize)> = Vec::with_capacity(n);
     for (i, &v) in x.iter().enumerate() {
-        combined.push((one_zero(v), 0, i)); // group 0
+        combined.push((one_value(v), 0, i)); // group 0
     }
     for (i, &v) in y.iter().enumerate() {
-        combined.push((one_zero(v), 1, i)); // group 1
+        combined.push((one_value(v), 1, i)); // group 1
     }
     combined.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
 
@@ -573,10 +576,13 @@ pub fn kruskal_wallis(groups: &[&[f64]]) -> Result<KruskalWallisResult, String> 
         if g.is_empty() { return Err("kruskal_wallis: empty group".into()); }
         group_sizes.push(g.len());
         for (i, &v) in g.iter().enumerate() {
-            all.push((one_zero(v), gi, i));
+            all.push((one_value(v), gi, i));
         }
     }
     let n = all.len();
+    if all.iter().any(|v| v.0.is_nan()) {
+        return Ok(KruskalWallisResult { h_statistic: f64::NAN, p_value: f64::NAN, df: (k - 1) as f64 });
+    }
     all.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
 
     let (ranks, ties) = ranks_and_ties(all.iter().map(|r| r.0));
@@ -626,6 +632,9 @@ pub fn wilcoxon_signed_rank(x: &[f64], y: &[f64]) -> Result<WilcoxonResult, Stri
     let mut signs: Vec<f64> = Vec::new();
     for (i, (&xi, &yi)) in x.iter().zip(y.iter()).enumerate() {
         let d = xi - yi;
+        if d.is_nan() {
+            return Ok(WilcoxonResult { w_statistic: f64::NAN, z_score: f64::NAN, p_value: f64::NAN });
+        }
         if d.abs() > 1e-15 {
             diffs.push((d.abs(), i));
             signs.push(if d > 0.0 { 1.0 } else { -1.0 });
@@ -677,7 +686,7 @@ pub fn fdr_bh(p_values: &[f64]) -> Vec<f64> {
 
     // Sort p-values keeping track of original index
     let mut indexed: Vec<(usize, f64)> = p_values.iter().copied().enumerate().collect();
-    indexed.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)));
+    indexed.sort_by(|a, b| order(&a.1, &b.1).then(a.0.cmp(&b.0)));
 
     // Adjust: p_adj[i] = p[i] * m / rank
     let mut adjusted_sorted = vec![0.0; m];
@@ -970,6 +979,7 @@ pub fn anderson_darling(data: &[f64]) -> Result<NormalityResult, String> {
     for &x in data { let d = x - mean; var_acc.add(d * d); }
     let std = (var_acc.finalize() / (nf - 1.0)).sqrt();
     if std == 0.0 { return Err("anderson_darling: zero standard deviation".into()); }
+    if std.is_nan() { return Ok(NormalityResult { statistic: f64::NAN, p_value: f64::NAN }); }
 
     // Sort and standardize
     let mut sorted = data.to_vec();
@@ -1021,6 +1031,7 @@ pub fn ks_test_normal(data: &[f64]) -> Result<NormalityResult, String> {
     for &x in data { let d = x - mean; var_acc.add(d * d); }
     let std = (var_acc.finalize() / (nf - 1.0)).sqrt();
     if std == 0.0 { return Err("ks_test: zero standard deviation".into()); }
+    if std.is_nan() { return Ok(NormalityResult { statistic: f64::NAN, p_value: f64::NAN }); }
 
     let mut sorted = data.to_vec();
     sorted.sort_by(|a, b| a.total_cmp(b));
@@ -1158,13 +1169,7 @@ pub fn levene_test(groups: &[&[f64]]) -> Result<(f64, f64), String> {
     let mut z_groups: Vec<Vec<f64>> = Vec::with_capacity(k);
     for g in groups {
         if g.is_empty() { return Err("levene_test: empty group".into()); }
-        let mut sorted = g.to_vec();
-        sorted.sort_by(|a, b| a.total_cmp(b));
-        let med = if sorted.len() % 2 == 0 {
-            (sorted[sorted.len()/2 - 1] + sorted[sorted.len()/2]) / 2.0
-        } else {
-            sorted[sorted.len()/2]
-        };
+        let med = median(g)?;
         let z: Vec<f64> = g.iter().map(|&x| (x - med).abs()).collect();
         total_n += z.len();
         z_groups.push(z);

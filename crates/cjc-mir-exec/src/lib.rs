@@ -3954,7 +3954,7 @@ impl MirExecutor {
                 }
                 keyed.sort_by(|(a, _), (b, _)| match (a, b) {
                     (Value::Int(x), Value::Int(y)) => x.cmp(y),
-                    (Value::Float(x), Value::Float(y)) => x.total_cmp(y),
+                    (Value::Float(x), Value::Float(y)) => cjc_runtime::stats::order(x, y),
                     (Value::String(x), Value::String(y)) => x.cmp(y),
                     _ => std::cmp::Ordering::Equal,
                 });

@@ -858,7 +858,7 @@ pub fn dispatch_builtin(name: &str, args: &[Value]) -> Result<Option<Value>, Str
                             Value::Int(i) => *i as f64,
                             _ => f64::NAN,
                         };
-                        fa.partial_cmp(&fb).unwrap_or(std::cmp::Ordering::Equal)
+                        crate::stats::order(&fa, &fb)
                     });
                     Ok(Some(Value::Array(Rc::new(sorted))))
                 }
@@ -5109,7 +5109,7 @@ pub fn dispatch_builtin(name: &str, args: &[Value]) -> Result<Option<Value>, Str
                 return Err("cut: breaks array must not be empty".into());
             }
             let mut sorted_breaks = breaks.clone();
-            sorted_breaks.sort_by(f64::total_cmp);
+            sorted_breaks.sort_by(crate::stats::order);
             let labels: Vec<Value> = data.iter().map(|&x| {
                 // Find the bin
                 let label = if x <= sorted_breaks[0] {
@@ -5143,6 +5143,9 @@ pub fn dispatch_builtin(name: &str, args: &[Value]) -> Result<Option<Value>, Str
             if n == 0 {
                 return Err("qcut: n_bins must be > 0".into());
             }
+            if crate::stats::has_nan(&data) {
+                return Err("qcut: the data holds a NaN, so it has no quantiles".into());
+            }
             // Compute quantile break points
             let mut breaks = Vec::with_capacity(n - 1);
             for i in 1..n {
@@ -5155,7 +5158,7 @@ pub fn dispatch_builtin(name: &str, args: &[Value]) -> Result<Option<Value>, Str
 
             // Re-dispatch to cut logic
             let mut sorted_breaks = breaks.clone();
-            sorted_breaks.sort_by(f64::total_cmp);
+            sorted_breaks.sort_by(crate::stats::order);
             let labels: Vec<Value> = data.iter().map(|&x| {
                 let label = if sorted_breaks.is_empty() || x <= sorted_breaks[0] {
                     format!("(-inf,{}]", sorted_breaks.first().copied().unwrap_or(x))

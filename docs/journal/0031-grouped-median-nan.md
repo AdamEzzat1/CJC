@@ -49,7 +49,7 @@ Evidence: `bench_results/phase2_group_median/`.
 ## Limits
 
 - The script functions `median`, `quantile` and `iqr` are other code (`cjc-runtime`). They don't panic, but the sign of a NaN still decides
-  whether it counts as the smallest or the largest value (audit A-02, open): with n = 0.0 / 0.0, `median([n, 1.0, 2.0])` is 1 and
+  whether it counts as the smallest or the largest value (audit A-02, fixed in journal 0032): with n = 0.0 / 0.0, `median([n, 1.0, 2.0])` is 1 and
   `median([-n, 1.0, 2.0])` is 2.
 - `Quantile` with an infinity next to the position can give NaN: at 0.5 of `[-inf, 1]` NumPy and R give -inf. Not changed.
 - `Quantile` does not check that p is between 0 and 1.

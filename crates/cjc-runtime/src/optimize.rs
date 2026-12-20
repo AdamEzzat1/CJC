@@ -630,9 +630,9 @@ pub fn minimize_nelder_mead(
     let mut fvals: Vec<f64> = simplex.iter().map(|v| f(v)).collect();
 
     for iter in 0..max_iter {
-        // Sort simplex by function value (deterministic: uses total_cmp for ties).
+        // Sort simplex by function value (a NaN is the worst value).
         let mut indices: Vec<usize> = (0..=n).collect();
-        indices.sort_by(|&a, &b| fvals[a].total_cmp(&fvals[b]));
+        indices.sort_by(|&a, &b| crate::stats::order(&fvals[a], &fvals[b]));
         simplex = indices.iter().map(|&i| simplex[i].clone()).collect();
         fvals = indices.iter().map(|&i| fvals[i]).collect();
 
