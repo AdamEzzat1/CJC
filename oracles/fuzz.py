@@ -281,7 +281,6 @@ class Judge:
         self.ops = defaultdict(lambda: defaultdict(float))
         self.found = {}
         self.teacher_errors = {}
-        self.text_keys = 0
 
     def find(self, case, verdict, detail):
         key = (case["kernel"] if case["op"] != "tidy" else "data frames", verdict)
@@ -369,15 +368,6 @@ class Judge:
             if len(xs) != len(ys):
                 return self.find(case, "CJC differs", f"{verbs}: {len(xs)} rows, R {len(ys)}")
             for r, (x, y) in enumerate(zip(xs, ys)):
-                # `summarise` writes a Float key as text. It must read as R's number.
-                if isinstance(x, str) and isinstance(y, float) and "summarise" in verbs:
-                    self.text_keys += r == 0
-                    try:
-                        x = float(x)
-                    except ValueError:
-                        pass
-                    if x == y or (x != x and y != y):
-                        continue
                 if (x != y) if isinstance(x, str) else not (abs(x - y) <= slack or (x != x and y != y)):
                     return self.find(case, "CJC differs", f"{verbs}: column {c['name']}, row {r}: CJC {x!r}, R {y!r}")
 
@@ -438,8 +428,6 @@ def main():
         wrong = lambda t: f" ({int(r[t + ' wrong'])} wrong)" if r.get(t + " wrong") else ""
         text.append(f"| `{k}` | {int(r['cases'])} | {int(r['judged exactly']) or ''} | {cell('cjc')} | "
                     f"{cell('numpy')}{wrong('numpy')} | {cell('julia')}{wrong('julia')} |")
-    if judge.text_keys:
-        text += ["", f"In {judge.text_keys} cases `summarise` wrote a Float key as text (a CJC rule)."]
     new = 0
     for (kernel, verdict), (n, _, case, detail) in sorted(judge.found.items()):
         known = KNOWN.get((kernel, verdict)) or KNOWN.get(("*", verdict))

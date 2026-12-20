@@ -202,8 +202,8 @@ Stability: equal rows under all keys preserve original relative order.
 
 - **Output**: one row per group, plus one row for the degenerate case of a 0-group
   input (returns empty frame, 0 rows).
-- **Key columns first**: first K output columns are the group key values, as `Column::Str`
-  (stringified from group key). Aggregate output columns follow.
+- **Key columns first**: first K output columns are the group key values, in the type of the
+  key column (journal 0025). Categorical keys become `Column::Str`. Aggregate output columns follow.
 - **Duplicate output name**: `TidyError::DuplicateColumn`.
 - **Unknown aggregate column**: `TidyError::ColumnNotFound`.
 - **Kahan sum**: deterministic float accumulation — same result regardless of instruction

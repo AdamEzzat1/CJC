@@ -419,7 +419,8 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **Verdict:** QUALIFIED · ENFORCED (executors only, 600 chains) · TESTED (dplyr campaign)
 - **As tested:** 8,000 chains of 11 verbs, no difference after applying CJC's rules for group order and NaN in a
   filter. NaN in a descending sort now follows dplyr (journal 0012), and so does a missing cell of a left join:
-  NaN, no longer 0 (journal 0023). 10,000 more chains since then: one differs, because `distinct` tells -0 from 0.
+  NaN, no longer 0 (journal 0023). Group keys keep the type of their column (journal 0025). 10,000 more chains
+  since then: two differ, because `group_by` and `distinct` tell -0 from 0.
 - **Scope:** CSV frames without missing values; one join key. Categorical columns are covered
   by Rust tests only (T6, fixed in journal 0012).
 

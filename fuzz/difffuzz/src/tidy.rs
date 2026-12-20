@@ -151,7 +151,7 @@ pub fn generate(seed: u64) -> Chain {
         verbs.push(verb);
     }
     if verbs.is_empty() || rng.chance(50) {
-        let key = pick(rng, &cols, |k| k != Kind::Float);
+        let key = pick(rng, &cols, |_| true);
         let mut cjc = vec!["\"n\", tidy_count()".to_string()];
         let mut json = Vec::new();
         for i in 0..1 + rng.below(3) {

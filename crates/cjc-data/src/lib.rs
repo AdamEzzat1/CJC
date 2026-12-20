@@ -1533,6 +1533,21 @@ fn build_left_join_result(
     Ok(DataFrame { columns })
 }
 
+/// Group keys, which are kept as text, as a column of the type they came from. The text of
+/// a number is exact, so this loses nothing. Categorical keys stay text.
+fn key_column<'a>(from: &Column, keys: impl Iterator<Item = &'a String>) -> Column {
+    const EXACT: &str = "the key was printed from this type";
+    match from {
+        Column::Int(_) => Column::Int(keys.map(|k| k.parse().expect(EXACT)).collect()),
+        Column::Float(_) => Column::Float(keys.map(|k| k.parse().expect(EXACT)).collect()),
+        Column::Bool(_) => Column::Bool(keys.map(|k| k == "true").collect()),
+        Column::DateTime(_) => {
+            Column::DateTime(keys.map(|k| k.trim_end_matches("ms").parse().expect(EXACT)).collect())
+        }
+        _ => Column::Str(keys.cloned().collect()),
+    }
+}
+
 fn gather_column(col: &Column, indices: &[usize]) -> Column {
     if matches!(col, Column::CategoricalAdaptive(_)) {
         return gather_column(&col.to_legacy_categorical(), indices);
@@ -3828,66 +3843,12 @@ impl GroupedTidyView {
         // Build key columns first (one value per group, repeated in type-matched form)
         let mut result_columns: Vec<(String, Column)> = Vec::new();
 
-        for key_name in &self.index.key_names {
+        for (ki, key_name) in self.index.key_names.iter().enumerate() {
             let base_col = base
                 .get_column(key_name)
                 .ok_or_else(|| TidyError::ColumnNotFound(key_name.clone()))?;
 
-            let col = match base_col {
-                Column::Int(_) => {
-                    let vals: Vec<i64> = self
-                        .index
-                        .groups
-                        .iter()
-                        .map(|g| {
-                            g.key_values[self
-                                .index
-                                .key_names
-                                .iter()
-                                .position(|k| k == key_name)
-                                .unwrap()]
-                                .parse::<i64>()
-                                .unwrap_or(0)
-                        })
-                        .collect();
-                    Column::Int(vals)
-                }
-                Column::Bool(_) => {
-                    let vals: Vec<bool> = self
-                        .index
-                        .groups
-                        .iter()
-                        .map(|g| {
-                            let s = &g.key_values[self
-                                .index
-                                .key_names
-                                .iter()
-                                .position(|k| k == key_name)
-                                .unwrap()];
-                            matches!(s.as_str(), "true" | "1")
-                        })
-                        .collect();
-                    Column::Bool(vals)
-                }
-                _ => {
-                    // Float and Str: store key as Str column for the summary
-                    let vals: Vec<String> = self
-                        .index
-                        .groups
-                        .iter()
-                        .map(|g| {
-                            g.key_values[self
-                                .index
-                                .key_names
-                                .iter()
-                                .position(|k| k == key_name)
-                                .unwrap()]
-                                .clone()
-                        })
-                        .collect();
-                    Column::Str(vals)
-                }
-            };
+            let col = key_column(base_col, self.index.groups.iter().map(|g| &g.key_values[ki]));
             result_columns.push((key_name.clone(), col));
         }
 
@@ -7065,12 +7026,12 @@ impl GroupedTidyView {
         let key_names = &self.index.key_names;
         let mut out_cols: Vec<(String, Column)> = Vec::new();
 
-        // Key columns (String typed â€" group key values)
+        // Key columns, in the type they came from
         for ki in 0..key_names.len() {
-            let col_vals: Vec<String> = self.index.groups.iter()
-                .map(|g| g.key_values[ki].clone())
-                .collect();
-            out_cols.push((key_names[ki].clone(), Column::Str(col_vals)));
+            let base_col = self.view.base.get_column(&key_names[ki])
+                .ok_or_else(|| TidyError::ColumnNotFound(key_names[ki].clone()))?;
+            let col = key_column(base_col, self.index.groups.iter().map(|g| &g.key_values[ki]));
+            out_cols.push((key_names[ki].clone(), col));
         }
 
         // For each spec column Ã— transform
@@ -7678,8 +7639,8 @@ impl TidyView {
             let state = str_state.as_ref().unwrap();
             for (ki, &key_col_idx) in key_col_indices.iter().enumerate() {
                 let key_name = self.base.columns[key_col_idx].0.clone();
-                let vals: Vec<String> = state.keys().map(|k| k[ki].clone()).collect();
-                result_columns.push((key_name, Column::Str(vals)));
+                let col = key_column(&self.base.columns[key_col_idx].1, state.keys().map(|k| &k[ki]));
+                result_columns.push((key_name, col));
             }
         }
 
