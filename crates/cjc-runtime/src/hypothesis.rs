@@ -8,7 +8,9 @@
 use cjc_repro::dmath::DetMath;
 use crate::stats::{has_nan, median, one_value, order};
 use cjc_repro::KahanAccumulatorF64;
-use crate::distributions::{t_cdf, chi2_cdf, f_cdf, normal_cdf};
+// A p-value is an upper tail, and `1.0 - cdf` has no digits left for a small one. By symmetry,
+// P(T > |t|) is `t_cdf(-|t|)`.
+use crate::distributions::{t_cdf, chi2_sf, f_cdf, f_sf, normal_cdf};
 use crate::stats;
 
 // ---------------------------------------------------------------------------
@@ -41,7 +43,7 @@ pub fn t_test(data: &[f64], mu: f64) -> Result<TTestResult, String> {
     let t = (mean - mu) / se;
     let df = n - 1.0;
     // Two-tailed p-value
-    let p = 2.0 * (1.0 - t_cdf(t.abs(), df));
+    let p = 2.0 * t_cdf(-t.abs(), df);
     Ok(TTestResult { t_statistic: t, p_value: p, df, mean, se })
 }
 
@@ -70,7 +72,7 @@ pub fn t_test_two_sample(x: &[f64], y: &[f64]) -> Result<TTestResult, String> {
     let num = (var_x / nx + var_y / ny).det_powi(2);
     let denom = (var_x / nx).det_powi(2) / (nx - 1.0) + (var_y / ny).det_powi(2) / (ny - 1.0);
     let df = num / denom;
-    let p = 2.0 * (1.0 - t_cdf(t.abs(), df));
+    let p = 2.0 * t_cdf(-t.abs(), df);
     Ok(TTestResult { t_statistic: t, p_value: p, df, mean: mean_x - mean_y, se })
 }
 
@@ -113,7 +115,7 @@ pub fn chi_squared_test(observed: &[f64], expected: &[f64]) -> Result<ChiSquared
     }
     let chi2 = acc.finalize();
     let df = (observed.len() - 1) as f64;
-    let p = 1.0 - chi2_cdf(chi2, df);
+    let p = chi2_sf(chi2, df);
     Ok(ChiSquaredResult { chi2, p_value: p, df })
 }
 
@@ -176,7 +178,7 @@ pub fn anova_oneway(groups: &[&[f64]]) -> Result<AnovaResult, String> {
     let ms_between = ss_between / df_between;
     let ms_within = ss_within / df_within;
     let f_stat = ms_between / ms_within;
-    let p = 1.0 - f_cdf(f_stat, df_between, df_within);
+    let p = f_sf(f_stat, df_between, df_within);
 
     Ok(AnovaResult {
         f_statistic: f_stat,
@@ -197,8 +199,8 @@ pub fn f_test(x: &[f64], y: &[f64]) -> Result<(f64, f64), String> {
     let df2 = (y.len() - 1) as f64;
     // Twice the smaller tail. `f > 1` does not tell which one it is: the median of F is 1 only for
     // equal degrees of freedom.
-    let below = f_cdf(f, df1, df2);
-    let p = 2.0 * below.min(1.0 - below);
+    // Rounding can make both tails a little more than 0.5. `clamp` keeps NaN.
+    let p = (2.0 * f_cdf(f, df1, df2).min(f_sf(f, df1, df2))).clamp(0.0, 1.0);
     Ok((f, p))
 }
 
@@ -364,7 +366,7 @@ pub fn lm(x_flat: &[f64], y: &[f64], n: usize, p: usize) -> Result<LmResult, Str
         std_errors.push(se);
         let t = if se == 0.0 { 0.0 } else { beta[i] / se };
         t_values.push(t);
-        let pv = 2.0 * (1.0 - t_cdf(t.abs(), df));
+        let pv = 2.0 * t_cdf(-t.abs(), df);
         p_values.push(pv);
     }
 
@@ -376,7 +378,7 @@ pub fn lm(x_flat: &[f64], y: &[f64], n: usize, p: usize) -> Result<LmResult, Str
     } else {
         (ss_reg / df_reg) / mse
     };
-    let f_p = 1.0 - f_cdf(f_stat, df_reg, df);
+    let f_p = f_sf(f_stat, df_reg, df);
 
     Ok(LmResult {
         coefficients: beta,
@@ -479,8 +481,8 @@ pub fn tukey_hsd(groups: &[&[f64]]) -> Result<Vec<TukeyHsdPair>, String> {
             let mean_diff = means[i] - means[j];
             let q = mean_diff.abs() / se;
             // Approximate p-value using normal approximation for studentized range
-            // p ≈ k * (k-1) * (1 - Φ(q / sqrt(2)))
-            let raw_p = (k as f64) * ((k - 1) as f64) * (1.0 - normal_cdf(q / 2.0_f64.sqrt()));
+            // p ≈ k * (k-1) * Φ(-q / sqrt(2))
+            let raw_p = (k as f64) * ((k - 1) as f64) * normal_cdf(-q / 2.0_f64.sqrt());
             let p = raw_p.clamp(0.0, 1.0); // keeps NaN, as `min` and `max` would not
             results.push(TukeyHsdPair { group_i: i, group_j: j, mean_diff, se, q_statistic: q, p_value: p });
         }
@@ -549,7 +551,7 @@ pub fn mann_whitney(x: &[f64], y: &[f64]) -> Result<MannWhitneyResult, String> {
     let (pairs, nf) = (n1 as f64 * n2 as f64, n as f64);
     let sigma = ((pairs * (nf + 1.0)) / 12.0 - pairs * ties / (12.0 * nf * (nf - 1.0))).sqrt();
     let z = if sigma > 0.0 { (u - mu) / sigma } else { 0.0 };
-    let p = 2.0 * (1.0 - normal_cdf(z.abs()));
+    let p = 2.0 * normal_cdf(-z.abs());
 
     Ok(MannWhitneyResult { u_statistic: u, z_score: z, p_value: p })
 }
@@ -603,7 +605,7 @@ pub fn kruskal_wallis(groups: &[&[f64]]) -> Result<KruskalWallisResult, String> 
     let spread = 1.0 - ties / (nf * nf * nf - nf);
     let h = if spread > 0.0 { h / spread } else { 0.0 };
     let df = (k - 1) as f64;
-    let p = 1.0 - chi2_cdf(h, df);
+    let p = chi2_sf(h, df);
 
     Ok(KruskalWallisResult { h_statistic: h, p_value: p, df })
 }
@@ -667,7 +669,7 @@ pub fn wilcoxon_signed_rank(x: &[f64], y: &[f64]) -> Result<WilcoxonResult, Stri
     let mu = nf * (nf + 1.0) / 4.0;
     let sigma = (nf * (nf + 1.0) * (2.0 * nf + 1.0) / 24.0 - ties / 48.0).sqrt();
     let z = if sigma > 0.0 { (w - mu) / sigma } else { 0.0 };
-    let p = 2.0 * (1.0 - normal_cdf(z.abs()));
+    let p = 2.0 * normal_cdf(-z.abs());
 
     Ok(WilcoxonResult { w_statistic: w, z_score: z, p_value: p })
 }
@@ -841,7 +843,7 @@ pub fn logistic_regression(
         std_errors.push(se);
         let z = if se == 0.0 { 0.0 } else { beta[j] / se };
         z_values.push(z);
-        let pv = 2.0 * (1.0 - normal_cdf(z.abs()));
+        let pv = 2.0 * normal_cdf(-z.abs());
         p_values.push(pv);
     }
 
@@ -988,12 +990,10 @@ pub fn anderson_darling(data: &[f64]) -> Result<NormalityResult, String> {
     // A² statistic
     let mut a2_acc = KahanAccumulatorF64::new();
     for i in 0..n {
-        let phi_zi = normal_cdf(z[i]);
-        let phi_zn = normal_cdf(z[n - 1 - i]);
-        // Clamp to avoid log(0)
-        let p1 = phi_zi.max(1e-15).min(1.0 - 1e-15);
-        let p2 = phi_zn.max(1e-15).min(1.0 - 1e-15);
-        let term = (2.0 * (i as f64) + 1.0) * (p1.det_ln() + (1.0 - p2).det_ln());
+        // Below z[i], and above z[n - 1 - i]. The limit avoids ln(0), 38 standard deviations out.
+        let below = normal_cdf(z[i]).max(f64::MIN_POSITIVE);
+        let above = normal_cdf(-z[n - 1 - i]).max(f64::MIN_POSITIVE);
+        let term = (2.0 * (i as f64) + 1.0) * (below.det_ln() + above.det_ln());
         a2_acc.add(term);
     }
     let a2 = -nf - a2_acc.finalize() / nf;
@@ -1225,7 +1225,7 @@ pub fn bartlett_test(groups: &[&[f64]]) -> Result<(f64, f64), String> {
     let c = 1.0 + (1.0 / (3.0 * (k as f64 - 1.0))) * (denom_acc.finalize() - 1.0 / nkf);
     let bartlett = t / c;
 
-    let p_value = 1.0 - chi2_cdf(bartlett, (k - 1) as f64);
+    let p_value = chi2_sf(bartlett, (k - 1) as f64);
 
     Ok((bartlett, p_value))
 }

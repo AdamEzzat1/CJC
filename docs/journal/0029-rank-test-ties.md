@@ -44,5 +44,6 @@ Evidence: `bench_results/phase2_rank_tests/`.
 - The p-values are approximations for large samples. SciPy computes exact ones for small samples without ties, and corrects Mann-Whitney
   for continuity by default. CJC does neither, as before. The judge switches both off.
 - Very small p-values lose digits, because they are computed as 1 minus a number close to 1. Below about 1e-16 they are 0.
+  Fixed in journal 0042.
 - The sign of a NaN decides whether it ranks first or last (audit A-02, open).
 - The speed was not measured.

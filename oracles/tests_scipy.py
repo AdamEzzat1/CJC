@@ -2,7 +2,7 @@
 
     python oracles/tests_scipy.py --cjcl target/release/cjcl --count 2000 --seed 1
 
-An error of 1e-10 in a p-value is accepted: CJC computes it as 1 - cdf.
+An absolute error of 1e-10 is accepted. Small p-values are judged by `small_p.py`.
 """
 import argparse
 import math

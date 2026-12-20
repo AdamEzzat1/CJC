@@ -528,3 +528,9 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **As tested:** 5,117 calls against 60 digits: relative errors up to 8.0e-16. Before, up to 1.1e-9 (journal 0040,
   `tests/normal_quantile.rs`, `oracles/normal.py`).
 - **Scope:** p from 1e-307 to 1 - 1e-16. Below, the error is up to 2e-9.
+
+### C-59 "Very small p-values keep their digits"
+- **Verdict:** VERIFIED · ENFORCED (8 tests, 1 unit test)
+- **As tested:** 5,437 p-values of 14 tests against 50 digits: relative errors up to 1.4e-12. Before, 1,398 were wrong by more than 1e-9, and
+  953 of them were 0 (journal 0042, `tests/small_p_values.rs`, `oracles/small_p.py`).
+- **Scope:** the step from the statistic to the p-value, down to 1e-300. `tukey_hsd` and `anderson_darling` still approximate.

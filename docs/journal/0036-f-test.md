@@ -37,4 +37,4 @@ Evidence: `bench_results/phase2_f_test/`. Judge: `oracles/tests_scipy.py`, now a
 ## Limits
 
 - `chi2_cdf` and `gamma_cdf` of infinity still give NaN. Fixed in journal 0037.
-- A very small p-value loses digits, as in the other tests.
+- A very small p-value loses digits, as in the other tests. Fixed in journal 0042.

@@ -658,6 +658,12 @@ pub fn chi2_cdf(x: f64, df: f64) -> f64 {
     regularized_gamma_p(df / 2.0, x / 2.0)
 }
 
+/// P(X > x) for the chi-squared distribution. `1.0 - chi2_cdf(x, df)` has no digits left for a small answer.
+pub fn chi2_sf(x: f64, df: f64) -> f64 {
+    if x <= 0.0 { return 1.0; }
+    regularized_gamma_q(df / 2.0, x / 2.0)
+}
+
 /// Chi-squared distribution PPF via bisection.
 pub fn chi2_ppf(p: f64, df: f64) -> Result<f64, String> {
     if p.is_nan() || df.is_nan() { return Ok(f64::NAN); }
@@ -693,6 +699,20 @@ pub fn f_cdf(x: f64, df1: f64, df2: f64) -> f64 {
     let ix = df1 * x / (df1 * x + df2);
     let iy = if df1.max(df2) > 2.0 * LARGE { df2 / (df1 * x + df2) } else { 1.0 - ix };
     incomplete_beta_xy(df1 / 2.0, df2 / 2.0, ix, iy)
+}
+
+/// P(X > x) for the F-distribution. `1.0 - f_cdf(x, df1, df2)` has no digits left for a small answer.
+pub fn f_sf(x: f64, df1: f64, df2: f64) -> f64 {
+    if x <= 0.0 { return 1.0; }
+    match (df1 == f64::INFINITY, df2 == f64::INFINITY) {
+        (false, false) => {}
+        (false, true) => return chi2_sf(df1 * x, df1),
+        (true, false) => return chi2_cdf(df2 / x, df2),
+        (true, true) => return if x.is_nan() { x } else if x < 1.0 { 1.0 } else { 0.0 },
+    }
+    if df1 * x == f64::INFINITY && !df2.is_nan() { return 0.0; }
+    let sum = df1 * x + df2;
+    incomplete_beta_xy(df2 / 2.0, df1 / 2.0, df2 / sum, df1 * x / sum)
 }
 
 /// F-distribution PPF via bisection.
@@ -1862,6 +1882,26 @@ mod tests {
         // chi2(df=1) at x=3.841 should be ~0.95
         let r = chi2_cdf(3.841, 1.0);
         assert!((r - 0.95).abs() < 0.01, "chi2_cdf = {r}");
+    }
+
+    #[test]
+    fn test_upper_tails() {
+        let inf = f64::INFINITY;
+        for x in [0.1, 1.0, 2.5, 9.0] {
+            for df in [1.0, 4.0, 60.0, 5000.0] {
+                assert!((chi2_sf(x * df, df) + chi2_cdf(x * df, df) - 1.0).abs() < 1e-13);
+                for df2 in [1.0, 7.0, 3000.0, inf] {
+                    assert!((f_sf(x, df, df2) + f_cdf(x, df, df2) - 1.0).abs() < 1e-13);
+                    assert!((f_sf(x, df2, df) + f_cdf(x, df2, df) - 1.0).abs() < 1e-13);
+                }
+            }
+        }
+        assert_eq!([chi2_sf(0.0, 3.0), chi2_sf(-1.0, 3.0), chi2_sf(inf, 3.0)], [1.0, 1.0, 0.0]);
+        assert_eq!([f_sf(0.0, 3.0, 4.0), f_sf(inf, 3.0, 4.0), f_sf(0.5, inf, inf), f_sf(2.0, inf, inf)], [1.0, 0.0, 1.0, 0.0]);
+        let nan = f64::NAN;
+        for v in [chi2_sf(nan, 3.0), chi2_sf(1.0, nan), f_sf(nan, 3.0, 4.0), f_sf(1.0, nan, 4.0), f_sf(1.0, 3.0, nan), f_sf(nan, inf, inf)] {
+            assert!(v.is_nan());
+        }
     }
 
     #[test]
