@@ -43,3 +43,4 @@ not copied, and an interview version that serves as the answer key for the learn
 | [0034](0034-nan-p-values.md) | an unknown p-value stays NaN | 2026-12-20 | C-52 |
 | [0035](0035-bartlett.md) | Bartlett's test | 2026-12-20 | C-53 |
 | [0036](0036-f-test.md) | the F-test picks the right tail | 2026-12-20 | C-54 |
+| [0037](0037-distribution-edges.md) | distribution functions at their edges | 2026-12-20 | C-55 |

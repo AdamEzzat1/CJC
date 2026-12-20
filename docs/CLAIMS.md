@@ -504,3 +504,9 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **As tested:** 4,000 random calls against SciPy to 1e-10, four answers of R to 1e-12, and 5,000 random pairs in both orders (journal 0036,
   `tests/f_test.rs`, `oracles/tests_scipy.py`). Before, 185 of the 4,000 p-values were above 1.
 - **Scope:** `f_test`, also for a group without variance.
+
+### C-55 "Distribution functions are right at infinity, NaN and 0"
+- **Verdict:** QUALIFIED · ENFORCED (4 tests)
+- **As tested:** 680 edge calls of 21 functions against SciPy (journal 0037, `tests/distribution_edges.rs`, `oracles/distributions.py`).
+- **Scope:** the edges only. For ordinary input, `chi2_cdf`, `gamma_cdf` and `chi2_ppf` are wrong for large parameters, and `t_ppf` and
+  `f_ppf` stop at 1000.

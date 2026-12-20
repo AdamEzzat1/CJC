@@ -45,6 +45,11 @@ pub fn ln_gamma(x: f64) -> f64 {
     0.5 * (2.0 * PI).det_ln() + (t.det_ln() * (xx + 0.5)) - t + sum.det_ln()
 }
 
+/// a * ln(x), which is 0 for a = 0 and x = 0: x^0 is 1 there too.
+fn times_ln(a: f64, x: f64) -> f64 {
+    if a == 0.0 && x == 0.0 { 0.0 } else { a * x.det_ln() }
+}
+
 // ---------------------------------------------------------------------------
 // Helper: regularized incomplete beta function (Lentz continued fraction)
 // ---------------------------------------------------------------------------
@@ -114,6 +119,7 @@ fn regularized_incomplete_beta(a: f64, b: f64, x: f64) -> f64 {
 fn regularized_gamma_p(a: f64, x: f64) -> f64 {
     if x < 0.0 { return 0.0; }
     if x == 0.0 { return 0.0; }
+    if x == f64::INFINITY && !a.is_nan() { return 1.0; }
 
     if x < a + 1.0 {
         // Series expansion
@@ -482,6 +488,7 @@ pub fn t_cdf(x: f64, df: f64) -> f64 {
 
 /// Student's t-distribution PPF via bisection.
 pub fn t_ppf(p: f64, df: f64) -> Result<f64, String> {
+    if p.is_nan() || df.is_nan() { return Ok(f64::NAN); }
     if p <= 0.0 || p >= 1.0 {
         return Err(format!("t_ppf: p must be in (0,1), got {p}"));
     }
@@ -512,6 +519,7 @@ pub fn chi2_cdf(x: f64, df: f64) -> f64 {
 
 /// Chi-squared distribution PPF via bisection.
 pub fn chi2_ppf(p: f64, df: f64) -> Result<f64, String> {
+    if p.is_nan() || df.is_nan() { return Ok(f64::NAN); }
     if p <= 0.0 || p >= 1.0 {
         return Err(format!("chi2_ppf: p must be in (0,1), got {p}"));
     }
@@ -536,13 +544,14 @@ pub fn chi2_ppf(p: f64, df: f64) -> Result<f64, String> {
 /// Uses regularized incomplete beta function.
 pub fn f_cdf(x: f64, df1: f64, df2: f64) -> f64 {
     if x <= 0.0 { return 0.0; }
-    if df1 * x == f64::INFINITY { return 1.0; }
+    if df1 * x == f64::INFINITY && !df2.is_nan() { return 1.0; }
     let ix = df1 * x / (df1 * x + df2);
     regularized_incomplete_beta(df1 / 2.0, df2 / 2.0, ix)
 }
 
 /// F-distribution PPF via bisection.
 pub fn f_ppf(p: f64, df1: f64, df2: f64) -> Result<f64, String> {
+    if p.is_nan() || df1.is_nan() || df2.is_nan() { return Ok(f64::NAN); }
     if p <= 0.0 || p >= 1.0 {
         return Err(format!("f_ppf: p must be in (0,1), got {p}"));
     }
@@ -565,9 +574,10 @@ pub fn f_ppf(p: f64, df1: f64, df2: f64) -> Result<f64, String> {
 
 /// Binomial PMF: C(n,k) * p^k * (1-p)^(n-k).
 pub fn binomial_pmf(k: u64, n: u64, p: f64) -> f64 {
+    if p.is_nan() { return f64::NAN; }
     if k > n { return 0.0; }
     let log_coeff = ln_gamma(n as f64 + 1.0) - ln_gamma(k as f64 + 1.0) - ln_gamma((n - k) as f64 + 1.0);
-    let log_prob = k as f64 * p.det_ln() + (n - k) as f64 * (1.0 - p).det_ln();
+    let log_prob = times_ln(k as f64, p) + times_ln((n - k) as f64, 1.0 - p);
     (log_coeff + log_prob).det_exp()
 }
 
@@ -586,7 +596,7 @@ pub fn binomial_cdf(k: u64, n: u64, p: f64) -> f64 {
 
 /// Poisson PMF: (lambda^k * e^-lambda) / k!
 pub fn poisson_pmf(k: u64, lambda: f64) -> f64 {
-    let log_prob = k as f64 * lambda.det_ln() - lambda - ln_gamma(k as f64 + 1.0);
+    let log_prob = times_ln(k as f64, lambda) - lambda - ln_gamma(k as f64 + 1.0);
     log_prob.det_exp()
 }
 
@@ -610,7 +620,7 @@ pub fn beta_pdf(x: f64, a: f64, b: f64) -> f64 {
     if x == 0.0 && a < 1.0 { return f64::INFINITY; }
     if x == 1.0 && b < 1.0 { return f64::INFINITY; }
     let log_beta = ln_gamma(a) + ln_gamma(b) - ln_gamma(a + b);
-    ((a - 1.0) * x.det_ln() + (b - 1.0) * (1.0 - x).det_ln() - log_beta).det_exp()
+    (times_ln(a - 1.0, x) + times_ln(b - 1.0, 1.0 - x) - log_beta).det_exp()
 }
 
 /// Beta distribution CDF via regularized incomplete beta function.
@@ -629,6 +639,7 @@ pub fn gamma_pdf(x: f64, k: f64, theta: f64) -> f64 {
         if k == 1.0 { return 1.0 / theta; }
         return 0.0;
     }
+    if x == f64::INFINITY && !k.is_nan() && !theta.is_nan() { return 0.0; }
     let log_pdf = (k - 1.0) * x.det_ln() - x / theta - k * theta.det_ln() - ln_gamma(k);
     log_pdf.det_exp()
 }
@@ -661,7 +672,9 @@ pub fn weibull_pdf(x: f64, k: f64, lambda: f64) -> f64 {
         if k == 1.0 { return 1.0 / lambda; }
         return 0.0;
     }
-    (k / lambda) * (x / lambda).det_powf(k - 1.0) * (-(x / lambda).det_powf(k)).det_exp()
+    let tail = (-(x / lambda).det_powf(k)).det_exp();
+    if tail == 0.0 { return 0.0; } // the power before it may be infinite
+    (k / lambda) * (x / lambda).det_powf(k - 1.0) * tail
 }
 
 /// Weibull distribution CDF: 1 - exp(-(x/lambda)^k).
