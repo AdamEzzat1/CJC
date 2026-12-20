@@ -42,3 +42,4 @@ not copied, and an interview version that serves as the answer key for the learn
 | [0033](0033-charts-missing-values.md) | charts leave out missing values | 2026-12-20 | C-51 |
 | [0034](0034-nan-p-values.md) | an unknown p-value stays NaN | 2026-12-20 | C-52 |
 | [0035](0035-bartlett.md) | Bartlett's test | 2026-12-20 | C-53 |
+| [0036](0036-f-test.md) | the F-test picks the right tail | 2026-12-20 | C-54 |

@@ -536,6 +536,7 @@ pub fn chi2_ppf(p: f64, df: f64) -> Result<f64, String> {
 /// Uses regularized incomplete beta function.
 pub fn f_cdf(x: f64, df1: f64, df2: f64) -> f64 {
     if x <= 0.0 { return 0.0; }
+    if df1 * x == f64::INFINITY { return 1.0; }
     let ix = df1 * x / (df1 * x + df2);
     regularized_incomplete_beta(df1 / 2.0, df2 / 2.0, ix)
 }

@@ -43,6 +43,6 @@ Evidence: `bench_results/phase2_bartlett/scipy.txt`. Judge: `oracles/tests_scipy
 ## Limits
 
 - `f_test` gives a p-value above 1 in some cases (14 of 2,000, for example 1.0077 for 0.9923). It picks the tail by `f > 1`, but the median
-  of F is not 1 for groups of different size. Found here, not changed.
+  of F is not 1 for groups of different size. Fixed in journal 0036.
 - `chi2_cdf` and `gamma_cdf` of infinity give NaN. The answer is 1. Not changed.
 - The p-value is `1 - cdf`, so a very small one loses digits, as in the other tests.

@@ -1,0 +1,31 @@
+# old code (e996795)
+SciPy 1.16.1, seed 1
+  bartlett_test: 2000 calls, all agree
+  levene_test: 2000 calls, all agree
+  anova_oneway: 2000 calls, all agree
+  t_test: 2000 calls, all agree
+  t_test_two_sample: 2000 calls, all agree
+  t_test_paired: 2000 calls, all agree
+  f_test: 4000 calls, wrong: p_value 185
+  jarque_bera: 2000 calls, all agree
+  ks_test: 2000 calls, all agree
+  chi_squared_test: 2000 calls, all agree
+  cramers_v: 2000 calls, all agree
+  cohens_d: 2000 calls, all agree
+  eta_squared: 2000 calls, all agree
+    CJC 1.0359955643236727, SciPy 0.9640044356763252: f_test([0.5300809679640099, -1.7394892301300602, -1.3939170852803826], [0.18001194099899462, -1.1326403794777966, 0.9999527382650443, 1.88730636088387
+# new code
+SciPy 1.16.1, seed 1
+  bartlett_test: 2000 calls, all agree
+  levene_test: 2000 calls, all agree
+  anova_oneway: 2000 calls, all agree
+  t_test: 2000 calls, all agree
+  t_test_two_sample: 2000 calls, all agree
+  t_test_paired: 2000 calls, all agree
+  f_test: 4000 calls, all agree
+  jarque_bera: 2000 calls, all agree
+  ks_test: 2000 calls, all agree
+  chi_squared_test: 2000 calls, all agree
+  cramers_v: 2000 calls, all agree
+  cohens_d: 2000 calls, all agree
+  eta_squared: 2000 calls, all agree

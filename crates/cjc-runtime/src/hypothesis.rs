@@ -195,11 +195,10 @@ pub fn f_test(x: &[f64], y: &[f64]) -> Result<(f64, f64), String> {
     let f = var_x / var_y;
     let df1 = (x.len() - 1) as f64;
     let df2 = (y.len() - 1) as f64;
-    let p = if f > 1.0 {
-        2.0 * (1.0 - f_cdf(f, df1, df2))
-    } else {
-        2.0 * f_cdf(f, df1, df2)
-    };
+    // Twice the smaller tail. `f > 1` does not tell which one it is: the median of F is 1 only for
+    // equal degrees of freedom.
+    let below = f_cdf(f, df1, df2);
+    let p = 2.0 * below.min(1.0 - below);
     Ok((f, p))
 }
 

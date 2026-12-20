@@ -64,6 +64,7 @@ def main():
             ("t_test_two_sample", text(a, b), ("t_statistic", "p_value"), pair(st.ttest_ind(a, b, equal_var=False))),
             ("t_test_paired", text(a, c), ("t_statistic", "p_value"), pair(st.ttest_rel(a, c))),
             ("f_test", text(a, b), ("f_statistic", "p_value"), f_test(a, b)),
+            ("f_test", text(a[:3], b), ("f_statistic", "p_value"), f_test(a[:3], b)),
             ("jarque_bera", text(a), ("statistic", "p_value"), pair(st.jarque_bera(a))),
             ("ks_test", text(a), ("statistic",), (normal_distance(a),)),
             ("chi_squared_test", text(table[:6], [sum(table[:6]) / 6] * 6), ("chi2", "p_value"), pair(st.chisquare(table[:6]))),

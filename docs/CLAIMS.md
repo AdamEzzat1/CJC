@@ -497,4 +497,10 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **Verdict:** VERIFIED · ENFORCED (4 tests)
 - **As tested:** 2,000 random calls against SciPy to 1e-10, two answers of R to 1e-12, and the same bits in three units of the data
   (journal 0035, `tests/bartlett.rs`, `oracles/tests_scipy.py`). Before, every call was wrong.
-- **Scope:** `bartlett_test`. `f_test` can give a p-value above 1.
+- **Scope:** `bartlett_test`.
+
+### C-54 "The F-test agrees with R and SciPy"
+- **Verdict:** VERIFIED · ENFORCED (4 tests)
+- **As tested:** 4,000 random calls against SciPy to 1e-10, four answers of R to 1e-12, and 5,000 random pairs in both orders (journal 0036,
+  `tests/f_test.rs`, `oracles/tests_scipy.py`). Before, 185 of the 4,000 p-values were above 1.
+- **Scope:** `f_test`, also for a group without variance.

@@ -1,0 +1,6 @@
+13500 calls without NaN, old against new: 21 print another result
+  f_test: 21 of 1350
+    f_test([2.0, 1.0, 1.0, 1.0, 1.0, 2.0, 0.0, 1.0, 1.0, 2.0], [1.0, 1.0, 2.0, 0.0, 2.0, 1.0, 2.0, 1.0, 1.0, 1.0])
+    old FTestResult { f_statistic: 1, p_value: 1.0000000000000013 }
+    new FTestResult { f_statistic: 1, p_value: 0.9999999999999987 }
+f_test: 21 of 1500 p-values moved; before: 11 above 1, 10 NaN; now in 0..1: 21
