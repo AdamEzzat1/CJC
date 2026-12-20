@@ -456,7 +456,8 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **Scope:** columns of 1 to 6 cells. `NA` is text in CJC. Not `StreamingCsvProcessor`, not `cjcl locke`.
 
 ### C-47 "Ranks and the statistics built on them agree with SciPy"
-- **Verdict:** QUALIFIED · ENFORCED (8 tests) · TESTED (SciPy campaign)
-- **As tested:** 14 functions on 6,000 random inputs with ties and both zeros, no difference (journals 0027 and
-  0028, `oracles/ranks.py`). Before, -0 and 0 were not tied, and `auc_roc` ignored all ties.
-- **Scope:** up to 11 values, no NaN. The U and H statistics, not the p-values, which lack a correction for ties.
+- **Verdict:** QUALIFIED · ENFORCED (11 tests) · TESTED (SciPy campaign)
+- **As tested:** 14 functions on 6,000 random inputs with ties and both zeros, no difference (journals 0027 to
+  0029, `oracles/ranks.py`). Before, -0 and 0 were not tied, `auc_roc` ignored all ties, and the p-values of the
+  three rank tests were not corrected for them.
+- **Scope:** up to 11 values, no NaN. The p-values are the large-sample approximations, without continuity correction.

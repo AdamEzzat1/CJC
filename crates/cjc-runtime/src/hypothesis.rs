@@ -497,7 +497,22 @@ pub struct MannWhitneyResult {
     pub p_value: f64,
 }
 
-/// Mann-Whitney U test (Wilcoxon rank-sum test).
+/// Average ranks (from 1) of sorted values, and the sum of t^3 - t over all groups of t tied
+/// values. Ties make ranks vary less, and the tests below correct for that with this sum.
+fn ranks_and_ties(sorted: impl Iterator<Item = f64>) -> (Vec<f64>, f64) {
+    let sorted: Vec<f64> = sorted.collect();
+    let (mut ranks, mut ties) = (Vec::with_capacity(sorted.len()), 0.0);
+    for tied in sorted.chunk_by(|a, b| a.to_bits() == b.to_bits()) {
+        let (before, t) = (ranks.len(), tied.len());
+        ranks.resize(before + t, (2 * before + 1 + t) as f64 / 2.0);
+        let t = t as f64;
+        ties += t * t * t - t;
+    }
+    (ranks, ties)
+}
+
+/// Mann-Whitney U test (Wilcoxon rank-sum test). The p-value is the normal approximation,
+/// corrected for ties, without a continuity correction.
 pub fn mann_whitney(x: &[f64], y: &[f64]) -> Result<MannWhitneyResult, String> {
     if x.is_empty() || y.is_empty() {
         return Err("mann_whitney: both groups must be non-empty".into());
@@ -516,20 +531,7 @@ pub fn mann_whitney(x: &[f64], y: &[f64]) -> Result<MannWhitneyResult, String> {
     }
     combined.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
 
-    // Assign average ranks
-    let mut ranks = vec![0.0; n];
-    let mut i = 0;
-    while i < n {
-        let mut j = i;
-        while j < n && combined[j].0.to_bits() == combined[i].0.to_bits() {
-            j += 1;
-        }
-        let avg_rank = (i + 1 + j) as f64 / 2.0;
-        for k in i..j {
-            ranks[k] = avg_rank;
-        }
-        i = j;
-    }
+    let (ranks, ties) = ranks_and_ties(combined.iter().map(|r| r.0));
 
     // R1 = sum of ranks for group 0
     let mut r1 = KahanAccumulatorF64::new();
@@ -542,7 +544,8 @@ pub fn mann_whitney(x: &[f64], y: &[f64]) -> Result<MannWhitneyResult, String> {
     let u = u1.min(u2);
 
     let mu = (n1 as f64 * n2 as f64) / 2.0;
-    let sigma = ((n1 as f64 * n2 as f64 * (n as f64 + 1.0)) / 12.0).sqrt();
+    let (pairs, nf) = (n1 as f64 * n2 as f64, n as f64);
+    let sigma = ((pairs * (nf + 1.0)) / 12.0 - pairs * ties / (12.0 * nf * (nf - 1.0))).sqrt();
     let z = if sigma > 0.0 { (u - mu) / sigma } else { 0.0 };
     let p = 2.0 * (1.0 - normal_cdf(z.abs()));
 
@@ -557,7 +560,8 @@ pub struct KruskalWallisResult {
     pub df: f64,
 }
 
-/// Kruskal-Wallis H test: non-parametric one-way ANOVA on ranks.
+/// Kruskal-Wallis H test: non-parametric one-way ANOVA on ranks. H is corrected for ties.
+/// If all values are equal, H is 0.
 pub fn kruskal_wallis(groups: &[&[f64]]) -> Result<KruskalWallisResult, String> {
     if groups.len() < 2 {
         return Err("kruskal_wallis: need at least 2 groups".into());
@@ -575,16 +579,7 @@ pub fn kruskal_wallis(groups: &[&[f64]]) -> Result<KruskalWallisResult, String> 
     let n = all.len();
     all.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
 
-    // Assign average ranks
-    let mut ranks = vec![0.0; n];
-    let mut i = 0;
-    while i < n {
-        let mut j = i;
-        while j < n && all[j].0.to_bits() == all[i].0.to_bits() { j += 1; }
-        let avg = (i + 1 + j) as f64 / 2.0;
-        for idx in i..j { ranks[idx] = avg; }
-        i = j;
-    }
+    let (ranks, ties) = ranks_and_ties(all.iter().map(|r| r.0));
 
     // Sum of ranks per group
     let mut rank_sums = vec![KahanAccumulatorF64::new(); k];
@@ -600,6 +595,8 @@ pub fn kruskal_wallis(groups: &[&[f64]]) -> Result<KruskalWallisResult, String> 
         h_acc.add(ri * ri / ni);
     }
     let h = (12.0 / (nf * (nf + 1.0))) * h_acc.finalize() - 3.0 * (nf + 1.0);
+    let spread = 1.0 - ties / (nf * nf * nf - nf);
+    let h = if spread > 0.0 { h / spread } else { 0.0 };
     let df = (k - 1) as f64;
     let p = 1.0 - chi2_cdf(h, df);
 
@@ -614,7 +611,8 @@ pub struct WilcoxonResult {
     pub p_value: f64,
 }
 
-/// Wilcoxon signed-rank test for paired data.
+/// Wilcoxon signed-rank test for paired data. Pairs without a difference are left out. The
+/// p-value is the normal approximation, corrected for ties.
 pub fn wilcoxon_signed_rank(x: &[f64], y: &[f64]) -> Result<WilcoxonResult, String> {
     if x.len() != y.len() {
         return Err("wilcoxon_signed_rank: x and y must have same length".into());
@@ -642,15 +640,10 @@ pub fn wilcoxon_signed_rank(x: &[f64], y: &[f64]) -> Result<WilcoxonResult, Stri
     let mut indexed: Vec<(usize, f64)> = diffs.iter().enumerate().map(|(i, &(v, _))| (i, v)).collect();
     indexed.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)));
 
-    // Average ranks
+    let (sorted_ranks, ties) = ranks_and_ties(indexed.iter().map(|d| d.1));
     let mut ranks = vec![0.0; nr];
-    let mut i = 0;
-    while i < nr {
-        let mut j = i;
-        while j < nr && indexed[j].1.to_bits() == indexed[i].1.to_bits() { j += 1; }
-        let avg = (i + 1 + j) as f64 / 2.0;
-        for k in i..j { ranks[indexed[k].0] = avg; }
-        i = j;
+    for (&(i, _), r) in indexed.iter().zip(sorted_ranks) {
+        ranks[i] = r;
     }
 
     let mut w_plus = KahanAccumulatorF64::new();
@@ -664,7 +657,7 @@ pub fn wilcoxon_signed_rank(x: &[f64], y: &[f64]) -> Result<WilcoxonResult, Stri
 
     let nf = nr as f64;
     let mu = nf * (nf + 1.0) / 4.0;
-    let sigma = (nf * (nf + 1.0) * (2.0 * nf + 1.0) / 24.0).sqrt();
+    let sigma = (nf * (nf + 1.0) * (2.0 * nf + 1.0) / 24.0 - ties / 48.0).sqrt();
     let z = if sigma > 0.0 { (w - mu) / sigma } else { 0.0 };
     let p = 2.0 * (1.0 - normal_cdf(z.abs()));
 

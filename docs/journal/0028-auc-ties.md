@@ -38,5 +38,5 @@ Evidence: `bench_results/phase2_auc/`.
 
 - All NaN scores of one sign are tied, and the sign decides whether they come first or last (audit A-02, open). scikit-learn
   refuses NaN.
-- The p-values of Mann-Whitney and Kruskal-Wallis still have no correction for ties.
+- The p-values of Mann-Whitney and Kruskal-Wallis still have no correction for ties. (Fixed in journal 0029.)
 - The speed was not measured.

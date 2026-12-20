@@ -4,8 +4,8 @@ and both zeros.
 
   python oracles/ranks.py CJCL [--count N] [--seed N]
 
-Kruskal-Wallis: CJC does not correct H for ties, so neither does the judge. The p-values
-are not compared, because SciPy corrects them for ties and continuity.
+The p-values are the normal and chi-squared approximations, corrected for ties, without
+SciPy's default continuity correction.
 
 Exit code: 0 all equal, 1 a difference.
 """
@@ -21,14 +21,6 @@ import scipy
 from scipy import stats
 
 POOL = [0.0, -0.0, 0.0, -0.0, 1.0, -2.5]
-
-
-def uncorrected_h(groups):
-    r, n, total, at = stats.rankdata(np.concatenate(groups)), sum(map(len, groups)), 0.0, 0
-    for g in groups:
-        total += r[at:at + len(g)].sum() ** 2 / len(g)
-        at += len(g)
-    return 12 / (n * (n + 1)) * total - 3 * (n + 1)
 
 
 def main():
@@ -58,14 +50,21 @@ def main():
             ("mode", f"mode(a{k})", [stats.mode(x).mode]),
             ("mann_whitney", f"mann_whitney(a{k}, b{k}).u_statistic",
              [min(u := stats.mannwhitneyu(x, y).statistic, n * n - u)]),
-            ("kruskal_wallis", f"kruskal_wallis(a{k}, b{k}).h_statistic", [uncorrected_h([x, y])]),
         ]
+        if len({*x, *y}) > 1:
+            m = stats.mannwhitneyu(x, y, use_continuity=False, method="asymptotic")
+            two, three = stats.kruskal(x, y), stats.kruskal(x, y, rank)
+            calls += [("mann_whitney p", f"mann_whitney(a{k}, b{k}).p_value", [m.pvalue])]
+            for args_, r in ((f"a{k}, b{k}", two), (f"a{k}, b{k}, rank(a{k})", three)):
+                calls += [("kruskal_wallis", f"kruskal_wallis({args_}).h_statistic", [r.statistic]),
+                          ("kruskal_wallis p", f"kruskal_wallis({args_}).p_value", [r.pvalue])]
         if len(set(x)) > 1 and len(set(y)) > 1:
             calls += [("spearman_cor", f"spearman_cor(a{k}, b{k})", [stats.spearmanr(x, y).statistic]),
                       ("kendall_cor", f"kendall_cor(a{k}, b{k})", [stats.kendalltau(x, y).statistic])]
         if np.any(x != y):
-            calls.append(("wilcoxon", f"wilcoxon_signed_rank(a{k}, b{k}).w_statistic",
-                          [stats.wilcoxon(x, y, zero_method="wilcox", method="asymptotic").statistic]))
+            w = stats.wilcoxon(x, y, zero_method="wilcox", correction=False, method="asymptotic")
+            calls += [("wilcoxon", f"wilcoxon_signed_rank(a{k}, b{k}).w_statistic", [w.statistic]),
+                      ("wilcoxon p", f"wilcoxon_signed_rank(a{k}, b{k}).p_value", [w.pvalue])]
         labels = rng.integers(0, 2, n)
         if 0 < labels.sum() < n:
             # The share of pairs that the positive one wins, with a tie as half.

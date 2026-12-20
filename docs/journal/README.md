@@ -35,3 +35,4 @@ not copied, and an interview version that serves as the answer key for the learn
 | [0026](0026-zero-keys.md) | -0 and 0 are one key | 2026-12-19 | C-41 |
 | [0027](0027-zero-ranks.md) | -0 and 0 are tied in ranks | 2026-12-19 | C-47 |
 | [0028](0028-auc-ties.md) | `auc_roc` counts a tie as half a win | 2026-12-19 | C-47 |
+| [0029](0029-rank-test-ties.md) | p-values of the rank tests are corrected for ties | 2026-12-19 | C-47 |
