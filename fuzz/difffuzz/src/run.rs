@@ -94,15 +94,22 @@ fn runtime_kind(e: &RuntimeError) -> ErrorKind {
     }
 }
 
-/// The rule for tier A: do two executors agree on a program?
+/// The rule for tiers A, B and C: do two runs of a program agree? `false` is reported as a bug.
 ///
-/// STAND-IN, written so the harness can be validated. This is Adam's piece for
-/// Phase 2 (`docs/program/PHASE2-DESIGN.md` §4 and Q5); the unit tests below
-/// state what it must do.
+/// Settled (the unit tests below check it):
+/// - values agree only bit for bit; [`Canon`] has already made every NaN the same
+/// - errors agree by kind, whatever their wording (Q3, `docs/program/PHASE2-DESIGN.md`)
+/// - a value, an error and a panic never agree with each other, and a panic not even with a panic
+///
+/// - two errors of [`ErrorKind::Other`], which holds every error that fits no other kind,
+///   agree only with the same text: the kind says nothing about why they failed (owner
+///   decision 2026-12-20; 20,000 programs gave no false alarm, journal 0045)
 pub fn same_outcome(a: &Outcome, b: &Outcome) -> bool {
     match (a, b) {
         (Outcome::Value(x), Outcome::Value(y)) => x == y,
+        (Outcome::Error(ErrorKind::Other, m), Outcome::Error(ErrorKind::Other, n)) => m == n,
         (Outcome::Error(x, _), Outcome::Error(y, _)) => x == y,
+        // A panic is always a bug, even against a panic.
         _ => false,
     }
 }
@@ -289,6 +296,14 @@ mod tests {
         let a = error(ErrorKind::Shape, "shape mismatch");
         assert!(same_outcome(&a, &error(ErrorKind::Shape, "cannot broadcast")));
         assert!(!same_outcome(&a, &error(ErrorKind::Index, "shape mismatch")));
+    }
+
+    #[test]
+    fn other_errors_agree_only_with_the_same_text() {
+        let a = error(ErrorKind::Other, "t_ppf: p must be in (0,1), got 2");
+        assert!(same_outcome(&a, &a.clone()));
+        assert!(!same_outcome(&a, &error(ErrorKind::Other, "kurtosis: need at least 4 values")));
+        assert!(!same_outcome(&a, &error(ErrorKind::Shape, "t_ppf: p must be in (0,1), got 2")));
     }
 
     #[test]

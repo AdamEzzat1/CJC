@@ -382,6 +382,8 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
   `match` or gradients. Accepted exception (owner decision 2026-12-19): the optimizer may delete or
   move a type or shape error, but not a division by zero (journal 0008, B6). Agreement does not show that a kernel
   shared by the executors is right.
+- **Rule (journal 0045):** values by bits, errors by kind, errors of kind `Other` by their text, panics never.
+  41,000 more programs with that rule, from seed 980,000,000: no disagreement.
 
 ### C-37 "The fuzzer finds planted optimizer bugs"
 - **Verdict:** QUALIFIED · CHECKED

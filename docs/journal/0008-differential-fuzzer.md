@@ -22,7 +22,7 @@ five methods worked in only one of them.
   generator, shrinker, `run` / `show` / `probe`. See its README.
 - Each program runs in `cjc-eval`, MIR, `--mir-opt` and `--mir-mono`, and results compare by bits.
 - `run::same_outcome` is a **stand-in**: Adam writes the comparison rule (Q5). Four unit tests
-  state what it must do.
+  state what it must do. Written in journal 0045, by Claude at Adam's request.
 
 ## Bugs found
 

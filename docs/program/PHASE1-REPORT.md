@@ -140,6 +140,8 @@ schedule, unprompted.
 - Two `--mir-opt` miscompiles were found in step 4; the optimizer may hide more (Phase 2's
   differential fuzzer is the right tool).
 
+**Owner decision (2026-12-20):** Phase 1 merges into `master` without waiting for the learning gates (journal 0045).
+
 **Proposed next step:** finish the learning gates, then merge Phase 1 (with your approval), then
 Phase 2: the differential fuzzer (eval vs MIR vs `--mir-opt`, schedule sensitivity via
 `cjc-detcheck`), with your evolutionary agent's second iteration measured against it at an

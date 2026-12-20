@@ -154,16 +154,19 @@ New: C-36 (executors agree), C-37 (the fuzzer finds planted optimizer faults), C
 
 ## 5. Journal entries
 
-`docs/journal/0008` to `0044`.
+`docs/journal/0008` to `0045`.
 
 ## 6. Learning gate
 
 | Step | Gate | Result |
 |---|---|---|
-| 1 | Adam writes `same_outcome` (Q5): when do two results count as equal? | **open**: Claude's stand-in is in place, with four tests |
+| 1 | Adam writes `same_outcome` (Q5): when do two results count as equal? | **waived by Adam** (2026-12-20): Claude wrote it, journal 0045 |
 | 1 to 6 | explain-back, quiz | not run |
 
 The gates of Phase 1 are also still open (side session "Phase 1 learning gates").
+
+**Owner decision (2026-12-20):** Phase 1 and Phase 2 merge into `master` without waiting for these gates (journal 0045). The
+gate sessions go on as learning only.
 
 ## 7. Open risks and next step
 
@@ -180,7 +183,7 @@ were G2 and G3 (`ln` and `silu`, last bit): journal 0017, G4 (`pow(x, 0)`): jour
 (`batch_norm`): journal 0019. T3 (NaN in `max`, `min` and `relu`): journal 0020. T4 (overflow in `var` and `std`): journal 0021.
 `left_join` (missing integers, booleans and dates): journal 0023.
 
-**Next step:** write `same_outcome`. Then close the learning gates, merge Phase 1, then Phase 2.
+**Next step:** done in journal 0045: `same_outcome` written, Phase 1 and then Phase 2 merged into `master` before the gates.
 Phase 3 (autodiff through Scholium) is next in the program; Scholium job 0001 belongs there. The
 evolution experiment can start from this baseline at any time after `same_outcome` is fixed, because that rule
 defines what counts as a find.
