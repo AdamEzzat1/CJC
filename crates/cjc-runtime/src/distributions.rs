@@ -216,6 +216,11 @@ fn regularized_gamma_p(a: f64, x: f64) -> f64 {
     }
 }
 
+/// 1 - P(a, x), without the loss of digits when P is near 1.
+fn regularized_gamma_q(a: f64, x: f64) -> f64 {
+    if x < a + 1.0 || x == f64::INFINITY { 1.0 - regularized_gamma_p(a, x) } else { gamma_cf(a, x) }
+}
+
 fn gamma_series(a: f64, x: f64) -> f64 {
     let eps = 1e-14;
     let mut sum = 1.0 / a;
@@ -581,24 +586,62 @@ pub fn t_cdf(x: f64, df: f64) -> f64 {
     }
 }
 
+/// Above this, a quantile is searched from the upper tail, because `1 - p` has more digits than `p`.
+const UPPER_TAIL: f64 = 0.999;
+
+/// The x where the increasing function `cdf` reaches `p`, by bisection. The range grows if x is outside.
+/// NaN if `cdf` gives NaN on the way.
+fn quantile(p: f64, mut lo: f64, mut hi: f64, cdf: impl Fn(f64) -> f64) -> f64 {
+    while hi < f64::INFINITY && cdf(hi) < p {
+        lo = hi;
+        hi *= 2.0;
+    }
+    while lo < 0.0 && lo > f64::NEG_INFINITY && cdf(lo) >= p {
+        hi = lo;
+        lo *= 2.0;
+    }
+    if lo.is_infinite() || hi.is_infinite() {
+        return lo + hi;
+    }
+    loop {
+        // The sum of two huge numbers can overflow.
+        let mid = if (lo + hi).is_finite() { (lo + hi) / 2.0 } else { lo / 2.0 + hi / 2.0 };
+        if mid <= lo || mid >= hi {
+            return mid;
+        }
+        let at_mid = cdf(mid);
+        if at_mid.is_nan() {
+            return at_mid;
+        }
+        if at_mid < p {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+}
+
 /// Student's t-distribution PPF via bisection.
 pub fn t_ppf(p: f64, df: f64) -> Result<f64, String> {
     if p.is_nan() || df.is_nan() { return Ok(f64::NAN); }
     if p <= 0.0 || p >= 1.0 {
         return Err(format!("t_ppf: p must be in (0,1), got {p}"));
     }
-    // Bisection search
-    let mut lo = -1000.0;
-    let mut hi = 1000.0;
-    for _ in 0..100 {
-        let mid = (lo + hi) / 2.0;
-        if t_cdf(mid, df) < p {
-            lo = mid;
-        } else {
-            hi = mid;
-        }
+    if df <= 0.0 { return Ok(f64::NAN); }
+    if p == 0.5 { return Ok(0.0); }
+    if p > UPPER_TAIL { return Ok(-t_ppf(1.0 - p, df)?); }
+    if (p - 0.5).abs() < 0.01 && df < f64::INFINITY {
+        // Near 0 the cdf is 0.5 plus a small number. Search with the small number, P(-x < T < x).
+        let middle = |x: f64| incomplete_beta_xy(0.5, df / 2.0, x * x / (df + x * x), df / (df + x * x));
+        let x = quantile((2.0 * p - 1.0).abs(), 0.0, 1.0, middle);
+        return Ok(if p < 0.5 { -x } else { x });
     }
-    Ok((lo + hi) / 2.0)
+    // The square of x overflows soon after this. Out here the tail is proportional to |x|^-df.
+    let far = t_cdf(-1e100, df);
+    if far > p {
+        return Ok(-1e100 * ((far.det_ln() - p.det_ln()) / df).det_exp());
+    }
+    Ok(quantile(p, -1000.0, 1000.0, |x| t_cdf(x, df)))
 }
 
 // ---------------------------------------------------------------------------
@@ -618,17 +661,14 @@ pub fn chi2_ppf(p: f64, df: f64) -> Result<f64, String> {
     if p <= 0.0 || p >= 1.0 {
         return Err(format!("chi2_ppf: p must be in (0,1), got {p}"));
     }
-    let mut lo = 0.0;
-    let mut hi = df + 10.0 * (2.0 * df).sqrt().max(10.0);
-    for _ in 0..100 {
-        let mid = (lo + hi) / 2.0;
-        if chi2_cdf(mid, df) < p {
-            lo = mid;
-        } else {
-            hi = mid;
-        }
+    if df <= 0.0 { return Ok(f64::NAN); }
+    // Search for x / 2, so that the smallest x does not become 0 in the cdf.
+    let a = df / 2.0;
+    let hi = (df + 10.0 * (2.0 * df).sqrt().max(10.0)) / 2.0;
+    if p > UPPER_TAIL {
+        return Ok(2.0 * quantile(p - 1.0, 0.0, hi, |x| -regularized_gamma_q(a, x)));
     }
-    Ok((lo + hi) / 2.0)
+    Ok(2.0 * quantile(p, 0.0, hi, |x| regularized_gamma_p(a, x)))
 }
 
 // ---------------------------------------------------------------------------
@@ -658,17 +698,17 @@ pub fn f_ppf(p: f64, df1: f64, df2: f64) -> Result<f64, String> {
     if p <= 0.0 || p >= 1.0 {
         return Err(format!("f_ppf: p must be in (0,1), got {p}"));
     }
-    let mut lo = 0.0;
-    let mut hi = 1000.0;
-    for _ in 0..100 {
-        let mid = (lo + hi) / 2.0;
-        if f_cdf(mid, df1, df2) < p {
-            lo = mid;
-        } else {
-            hi = mid;
-        }
+    if df1 <= 0.0 || df2 <= 0.0 { return Ok(f64::NAN); }
+    // For a large x, f_cdf loses digits too.
+    if p > UPPER_TAIL || p > 0.5 && f_cdf(1000.0, df1, df2) < p {
+        return Ok(1.0 / f_ppf(1.0 - p, df2, df1)?);
     }
-    Ok((lo + hi) / 2.0)
+    // The product df1 * x underflows soon after this. Down here the cdf is proportional to x^(df1 / 2).
+    let near = f_cdf(1e-200, df1, df2);
+    if near > p {
+        return Ok(1e-200 * ((p.det_ln() - near.det_ln()) * 2.0 / df1).det_exp());
+    }
+    Ok(quantile(p, 0.0, 1000.0, |x| f_cdf(x, df1, df2)))
 }
 
 // ---------------------------------------------------------------------------

@@ -508,7 +508,7 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 ### C-55 "Distribution functions are right at infinity, NaN and 0"
 - **Verdict:** QUALIFIED · ENFORCED (4 tests)
 - **As tested:** 680 edge calls of 21 functions against SciPy (journal 0037, `tests/distribution_edges.rs`, `oracles/distributions.py`).
-- **Scope:** the edges only. Large parameters: see C-56. `t_ppf` and `f_ppf` stop at 1000.
+- **Scope:** the edges only. Large parameters: see C-56. Quantiles: see C-57.
 
 ### C-56 "Chi-squared, t and F are accurate up to 1e12 degrees of freedom"
 - **Verdict:** VERIFIED · ENFORCED (6 tests)
@@ -516,3 +516,9 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
   (journal 0038, `tests/large_parameters.rs`, `oracles/large_parameters.py`). Before, up to 0.5, 6e-4 and 96.
 - **Scope:** absolute error of the cdf from 3,000 to 1e12 degrees of freedom. `gamma_cdf` and `beta_cdf` use the same code, and agree with
   SciPy for parameters up to 200,000.
+
+### C-57 "Quantiles of t, chi-squared and F are accurate for any p"
+- **Verdict:** VERIFIED · ENFORCED (6 tests)
+- **As tested:** 1,080 calls for p from 1e-300 to 1 - 1e-15, checked with 50-digit tail probabilities: relative errors up to 1e-12. Before,
+  357 were wrong by more than 1e-9 (journal 0039, `tests/quantiles.rs`, `oracles/quantiles.py`).
+- **Scope:** 0.5 to 5,000 degrees of freedom. Not `normal_ppf`, which has a relative error near 1e-9.

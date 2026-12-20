@@ -45,3 +45,4 @@ not copied, and an interview version that serves as the answer key for the learn
 | [0036](0036-f-test.md) | the F-test picks the right tail | 2026-12-20 | C-54 |
 | [0037](0037-distribution-edges.md) | distribution functions at their edges | 2026-12-20 | C-55 |
 | [0038](0038-large-parameters.md) | distribution functions for large parameters | 2026-12-20 | C-56 |
+| [0039](0039-quantiles.md) | quantiles far out and near the middle | 2026-12-20 | C-57 |

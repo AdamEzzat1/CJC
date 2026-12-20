@@ -68,5 +68,5 @@ Evidence: `bench_results/phase2_large_parameters/`. Judges: `oracles/large_param
 - `chi2_cdf` near the middle gives NaN if the steps are not enough: it still has an answer at 5e12 degrees of freedom, and none at 1e13.
   It also gives NaN for infinite degrees of freedom.
 - `chi2_ppf` calls `chi2_cdf` 100 times, so it takes about 0.06 s at 1e9.
-- `t_ppf` and `f_ppf` still search only up to 1000. Not changed.
+- `t_ppf` and `f_ppf` still search only up to 1000. Fixed in journal 0039.
 - The p-value is `1 - cdf`, so a very small one loses digits.

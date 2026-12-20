@@ -43,7 +43,7 @@ Evidence: `bench_results/phase2_distributions/`. Judge: `oracles/distributions.p
 ## Limits
 
 The same comparison found wrong answers for ordinary input. They are not changed here, because results of ordinary input would move.
-The large parameters are fixed in journal 0038:
+The large parameters are fixed in journal 0038, and the quantiles in journal 0039, except `normal_ppf`:
 
 - **Large parameters.** `chi2_cdf` and `gamma_cdf` stop after 200 steps, which is too early. `chi2_cdf` was wrong in 51 of 100 calls with 500 to
   1,000,000 degrees of freedom, for example 0.094 for 0.318. The error is below 1e-9 up to 2,000 degrees of freedom, 4e-5 at
