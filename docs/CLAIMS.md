@@ -508,5 +508,11 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 ### C-55 "Distribution functions are right at infinity, NaN and 0"
 - **Verdict:** QUALIFIED · ENFORCED (4 tests)
 - **As tested:** 680 edge calls of 21 functions against SciPy (journal 0037, `tests/distribution_edges.rs`, `oracles/distributions.py`).
-- **Scope:** the edges only. For ordinary input, `chi2_cdf`, `gamma_cdf` and `chi2_ppf` are wrong for large parameters, and `t_ppf` and
-  `f_ppf` stop at 1000.
+- **Scope:** the edges only. Large parameters: see C-56. `t_ppf` and `f_ppf` stop at 1000.
+
+### C-56 "Chi-squared, t and F are accurate up to 1e12 degrees of freedom"
+- **Verdict:** VERIFIED · ENFORCED (6 tests)
+- **As tested:** 280 calls against integrals in 40 digits: errors up to 6e-10 for `chi2_cdf`, 7e-16 for `t_cdf` and 4e-11 for `f_cdf`
+  (journal 0038, `tests/large_parameters.rs`, `oracles/large_parameters.py`). Before, up to 0.5, 6e-4 and 96.
+- **Scope:** absolute error of the cdf from 3,000 to 1e12 degrees of freedom. `gamma_cdf` and `beta_cdf` use the same code, and agree with
+  SciPy for parameters up to 200,000.

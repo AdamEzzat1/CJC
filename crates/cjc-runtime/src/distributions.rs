@@ -51,18 +51,70 @@ fn times_ln(a: f64, x: f64) -> f64 {
 }
 
 // ---------------------------------------------------------------------------
+// Helpers for large parameters
+// ---------------------------------------------------------------------------
+
+/// Above this, the terms of `x^a e^-x / Gamma(a)` and of `x^a (1-x)^b / B(a, b)` are so large that their
+/// logarithms lose digits when they cancel. The forms with [`deviance`] and [`stirling_error`] do not.
+const LARGE: f64 = 1000.0;
+
+/// The series and continued fractions below need about 10 sqrt(a) steps. At this limit, which is enough
+/// for parameters up to about 1e12, the answer is NaN and not a wrong number.
+const MAX_STEPS: usize = 10_000_000;
+
+/// `ratio - 1 - ln(ratio)`, given `ratio` and `u = ratio - 1`. It is accurate near 1.
+fn deviance(ratio: f64, u: f64) -> f64 {
+    if !(u.abs() < 0.1) {
+        return u - ratio.det_ln();
+    }
+    // ln(1 + u) = 2 (s + s^3/3 + s^5/5 + ...) with s = u / (2 + u), and u - 2 s = u s.
+    let s = u / (2.0 + u);
+    let mut sum = u * s;
+    let mut power = s;
+    let mut k = 1.0;
+    loop {
+        power *= s * s;
+        k += 2.0;
+        let next = sum - 2.0 * power / k;
+        if next == sum {
+            return sum;
+        }
+        sum = next;
+    }
+}
+
+/// The error of Stirling's formula: `ln Gamma(z) - ((z - 1/2) ln z - z + ln(2 pi) / 2)`.
+fn stirling_error(z: f64) -> f64 {
+    if z < 10.0 {
+        return ln_gamma(z) - ((z - 0.5) * z.det_ln() - z + 0.5 * (2.0 * PI).det_ln());
+    }
+    let w = 1.0 / (z * z);
+    (1.0 / 12.0 - w * (1.0 / 360.0 - w * (1.0 / 1260.0 - w * (1.0 / 1680.0 - w * (1.0 / 1188.0 - w * (691.0 / 360360.0)))))) / z
+}
+
+// ---------------------------------------------------------------------------
 // Helper: regularized incomplete beta function (Lentz continued fraction)
 // ---------------------------------------------------------------------------
 
 /// Regularized incomplete beta function I_x(a, b).
 /// Uses continued fraction (Lentz's method) for numerical stability.
 fn regularized_incomplete_beta(a: f64, b: f64, x: f64) -> f64 {
+    incomplete_beta_xy(a, b, x, 1.0 - x)
+}
+
+/// I_x(a, b) with `y = 1 - x`. A caller that knows `y` better than `1.0 - x` passes it.
+fn incomplete_beta_xy(a: f64, b: f64, x: f64, y: f64) -> f64 {
     if x <= 0.0 { return 0.0; }
-    if x >= 1.0 { return 1.0; }
+    if y <= 0.0 { return 1.0; }
+    let large = a.max(b) > LARGE;
 
     // Use symmetry if x > (a+1)/(a+b+2) for better convergence
     if x > (a + 1.0) / (a + b + 2.0) {
-        return 1.0 - regularized_incomplete_beta(b, a, 1.0 - x);
+        return 1.0 - incomplete_beta_xy(b, a, y, if large { x } else { 1.0 - y });
+    }
+
+    if large {
+        return large_incomplete_beta(a, b, x, y);
     }
 
     let lbeta = ln_gamma(a) + ln_gamma(b) - ln_gamma(a + b);
@@ -71,7 +123,6 @@ fn regularized_incomplete_beta(a: f64, b: f64, x: f64) -> f64 {
     // Lentz continued fraction
     let eps = 1e-14;
     let tiny = 1e-30;
-    let max_iter = 200;
 
     let mut f = 1.0;
     let mut c = 1.0;
@@ -80,7 +131,7 @@ fn regularized_incomplete_beta(a: f64, b: f64, x: f64) -> f64 {
     d = 1.0 / d;
     f = d;
 
-    for m in 1..=max_iter {
+    for m in 1..=MAX_STEPS {
         let m_f = m as f64;
         // Even step
         let num_even = m_f * (b - m_f) * x / ((a + 2.0 * m_f - 1.0) * (a + 2.0 * m_f));
@@ -102,12 +153,47 @@ fn regularized_incomplete_beta(a: f64, b: f64, x: f64) -> f64 {
         let delta = c * d;
         f *= delta;
 
-        if (delta - 1.0).abs() < eps {
-            break;
+        // Also stops at NaN.
+        if !((delta - 1.0).abs() >= eps) {
+            return front * f;
         }
     }
+    f64::NAN
+}
 
-    front * f
+/// I_x(a, b) for large parameters and x below the mean, with the continued fraction of Didonato and Morris
+/// (1992). It uses `a y - b x`, where the one above subtracts two numbers near 1.
+fn large_incomplete_beta(a: f64, b: f64, x: f64, y: f64) -> f64 {
+    let n = a + b;
+    let exponent = -a * deviance(x * n / a, (x * n - a) / a) - b * deviance(y * n / b, (y * n - b) / b);
+    let error = stirling_error(n) - stirling_error(a) - stirling_error(b);
+    let front = (a / n * b / (2.0 * PI)).sqrt() * (exponent + error).det_exp();
+
+    let eps = 1e-15;
+    let tiny = 1e-30;
+    let lambda = a * y - b * x;
+    let mut f = a * (lambda + 1.0) / (a + 1.0);
+    if f.abs() < tiny { f = tiny; }
+    let mut c = f;
+    let mut d = 0.0;
+    for m in 1..=MAX_STEPS {
+        let m = m as f64;
+        let a2m = a + 2.0 * m;
+        let num = (a + m - 1.0) / (a2m - 1.0) * ((n + m - 1.0) / (a2m - 1.0)) * m * (b - m) * x * x;
+        let den = m + m * (b - m) * x / (a2m - 1.0) + (a + m) * (lambda + 1.0 + m * (1.0 + y)) / (a2m + 1.0);
+        d = den + num * d;
+        if d.abs() < tiny { d = tiny; }
+        c = den + num / c;
+        if c.abs() < tiny { c = tiny; }
+        d = 1.0 / d;
+        let delta = c * d;
+        f *= delta;
+        // Also stops at NaN.
+        if !((delta - 1.0).abs() >= eps) {
+            return front / f;
+        }
+    }
+    f64::NAN
 }
 
 // ---------------------------------------------------------------------------
@@ -131,24 +217,31 @@ fn regularized_gamma_p(a: f64, x: f64) -> f64 {
 }
 
 fn gamma_series(a: f64, x: f64) -> f64 {
-    let max_iter = 200;
     let eps = 1e-14;
     let mut sum = 1.0 / a;
     let mut term = 1.0 / a;
-    for n in 1..=max_iter {
+    for n in 1..=MAX_STEPS {
         term *= x / (a + n as f64);
         sum += term;
-        if term.abs() < sum.abs() * eps {
-            break;
+        // Also stops at NaN.
+        if !(term.abs() > sum.abs() * eps) {
+            return sum * gamma_front(a, x);
         }
     }
-    sum * (-x + a * x.det_ln() - ln_gamma(a)).det_exp()
+    f64::NAN
+}
+
+/// x^a e^-x / Gamma(a)
+fn gamma_front(a: f64, x: f64) -> f64 {
+    if a > LARGE {
+        return (a / (2.0 * PI)).sqrt() * (-a * deviance(x / a, (x - a) / a) - stirling_error(a)).det_exp();
+    }
+    (-x + a * x.det_ln() - ln_gamma(a)).det_exp()
 }
 
 fn gamma_cf(a: f64, x: f64) -> f64 {
     // Lentz continued fraction for upper incomplete gamma Q(a,x)
     // CF: 1/(x+1-a+ K_{n=1}^{inf} n*(n-a)/(x+2n+1-a))
-    let max_iter = 200;
     let eps = 1e-14;
     let tiny = 1e-30;
 
@@ -157,7 +250,7 @@ fn gamma_cf(a: f64, x: f64) -> f64 {
     let mut d = 1.0 / b;
     let mut f = d;
 
-    for i in 1..=max_iter {
+    for i in 1..=MAX_STEPS {
         let an = -(i as f64) * (i as f64 - a);
         b += 2.0;
         d = an * d + b;
@@ -167,12 +260,11 @@ fn gamma_cf(a: f64, x: f64) -> f64 {
         d = 1.0 / d;
         let delta = d * c;
         f *= delta;
-        if (delta - 1.0).abs() < eps {
-            break;
+        if !((delta - 1.0).abs() >= eps) {
+            return gamma_front(a, x) * f;
         }
     }
-
-    (-x + a * x.det_ln() - ln_gamma(a)).det_exp() * f
+    f64::NAN
 }
 
 // ---------------------------------------------------------------------------
@@ -476,9 +568,12 @@ pub fn normal_ppf(p: f64) -> Result<f64, String> {
 /// Student's t-distribution CDF.
 /// Uses regularized incomplete beta function.
 pub fn t_cdf(x: f64, df: f64) -> f64 {
+    if df == f64::INFINITY { return normal_cdf(x); }
     let t2 = x * x;
     let ix = df / (df + t2);
-    let beta = 0.5 * regularized_incomplete_beta(df / 2.0, 0.5, ix);
+    // For a large df, 1 - ix loses the digits of t2.
+    let iy = if df > 2.0 * LARGE { t2 / (df + t2) } else { 1.0 - ix };
+    let beta = 0.5 * incomplete_beta_xy(df / 2.0, 0.5, ix, iy);
     if x >= 0.0 {
         1.0 - beta
     } else {
@@ -544,9 +639,17 @@ pub fn chi2_ppf(p: f64, df: f64) -> Result<f64, String> {
 /// Uses regularized incomplete beta function.
 pub fn f_cdf(x: f64, df1: f64, df2: f64) -> f64 {
     if x <= 0.0 { return 0.0; }
+    // The limits for infinite degrees of freedom. With both infinite, F is 1.
+    match (df1 == f64::INFINITY, df2 == f64::INFINITY) {
+        (false, false) => {}
+        (false, true) => return chi2_cdf(df1 * x, df1),
+        (true, false) => return 1.0 - chi2_cdf(df2 / x, df2),
+        (true, true) => return if x.is_nan() { x } else if x < 1.0 { 0.0 } else { 1.0 },
+    }
     if df1 * x == f64::INFINITY && !df2.is_nan() { return 1.0; }
     let ix = df1 * x / (df1 * x + df2);
-    regularized_incomplete_beta(df1 / 2.0, df2 / 2.0, ix)
+    let iy = if df1.max(df2) > 2.0 * LARGE { df2 / (df1 * x + df2) } else { 1.0 - ix };
+    incomplete_beta_xy(df1 / 2.0, df2 / 2.0, ix, iy)
 }
 
 /// F-distribution PPF via bisection.
