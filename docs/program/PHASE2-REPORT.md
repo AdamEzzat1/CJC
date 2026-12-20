@@ -154,7 +154,7 @@ New: C-36 (executors agree), C-37 (the fuzzer finds planted optimizer faults), C
 
 ## 5. Journal entries
 
-`docs/journal/0008` to `0039`.
+`docs/journal/0008` to `0040`.
 
 ## 6. Learning gate
 

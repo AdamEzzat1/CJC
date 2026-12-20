@@ -506,13 +506,16 @@ pub fn normal_pdf(x: f64) -> f64 {
 }
 
 /// Normal distribution PPF (inverse CDF / quantile function).
-/// Uses rational approximation (Beasley-Springer-Moro).
+/// Uses a rational approximation (Acklam) and one Newton step. The relative error is below 1e-15 for p from 1e-307.
 /// p must be in (0, 1).
 pub fn normal_ppf(p: f64) -> Result<f64, String> {
     if p <= 0.0 || p >= 1.0 {
         return Err(format!("normal_ppf: p must be in (0,1), got {p}"));
     }
-    // Rational approximation
+    if p > 0.75 {
+        return Ok(-normal_ppf(1.0 - p)?);
+    }
+    // Rational approximation, with a relative error near 1e-9
     let a = [
         -3.969683028665376e+01,
          2.209460984245205e+02,
@@ -544,26 +547,26 @@ pub fn normal_ppf(p: f64) -> Result<f64, String> {
     ];
 
     let p_low = 0.02425;
-    let p_high = 1.0 - p_low;
 
-    let result = if p < p_low {
+    let x = if p < p_low {
         // Lower tail
         let q = (-2.0 * p.det_ln()).sqrt();
         (((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5])
             / ((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1.0)
-    } else if p <= p_high {
+    } else {
         // Central region
         let q = p - 0.5;
         let r = q * q;
         (((((a[0]*r+a[1])*r+a[2])*r+a[3])*r+a[4])*r+a[5])*q
             / (((((b[0]*r+b[1])*r+b[2])*r+b[3])*r+b[4])*r+1.0)
-    } else {
-        // Upper tail
-        let q = (-2.0 * (1.0 - p).det_ln()).sqrt();
-        -(((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5])
-            / ((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1.0)
     };
-    Ok(result)
+    if p < 1e-307 {
+        // The cdf has too few digits here to improve x.
+        return Ok(x);
+    }
+    // One Newton step. Near p = 0.5, p - 0.5 is exact, and erf keeps the digits that the cdf loses.
+    let error = if p < 0.25 { normal_cdf(x) - p } else { 0.5 * erf(x / std::f64::consts::SQRT_2) - (p - 0.5) };
+    Ok(x - error / normal_pdf(x))
 }
 
 // ---------------------------------------------------------------------------

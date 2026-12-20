@@ -521,4 +521,10 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **Verdict:** VERIFIED · ENFORCED (6 tests)
 - **As tested:** 1,080 calls for p from 1e-300 to 1 - 1e-15, checked with 50-digit tail probabilities: relative errors up to 1e-12. Before,
   357 were wrong by more than 1e-9 (journal 0039, `tests/quantiles.rs`, `oracles/quantiles.py`).
-- **Scope:** 0.5 to 5,000 degrees of freedom. Not `normal_ppf`, which has a relative error near 1e-9.
+- **Scope:** 0.5 to 5,000 degrees of freedom. For `normal_ppf`, see C-58.
+
+### C-58 "The normal quantile is accurate to the last digits"
+- **Verdict:** VERIFIED · ENFORCED (6 tests)
+- **As tested:** 5,117 calls against 60 digits: relative errors up to 8.0e-16. Before, up to 1.1e-9 (journal 0040,
+  `tests/normal_quantile.rs`, `oracles/normal.py`).
+- **Scope:** p from 1e-307 to 1 - 1e-16. Below, the error is up to 2e-9.

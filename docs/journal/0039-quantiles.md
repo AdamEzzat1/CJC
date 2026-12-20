@@ -63,6 +63,6 @@ Evidence: `bench_results/phase2_quantiles/`. Judges: `oracles/quantiles.py` (mpm
 
 ## Limits
 
-- `normal_ppf` is still an approximation with a relative error near 1e-9. Not changed.
+- `normal_ppf` is still an approximation with a relative error near 1e-9. Fixed in journal 0040.
 - `t_cdf`, `chi2_cdf` and `f_cdf` still accept 0 or negative degrees of freedom, and return a number for some of them.
 - `chi2_ppf` near the middle has no answer from 1e13 degrees of freedom, like `chi2_cdf` (journal 0038).

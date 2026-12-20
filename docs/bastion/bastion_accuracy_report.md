@@ -55,9 +55,9 @@ x = -3, -2, -1, 0, 1, 2, 3.
 
 ### normal_ppf(p)
 
-**Algorithm:** Beasley-Springer-Moro rational approximation
+**Algorithm:** rational approximation (Acklam), then one Newton step with `erf` or `normal_cdf`
 
-**Precision:** ~1e-9 for p in (0.01, 0.99). Degrades gracefully near p=0 and p=1.
+**Precision:** relative error below 1e-15 for p from 1e-307 to 1 - 1e-16, and below 2e-9 for smaller p (`docs/journal/0040-normal-ppf.md`).
 
 ---
 
