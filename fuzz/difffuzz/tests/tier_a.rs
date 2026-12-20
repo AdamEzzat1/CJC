@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use cjc_difffuzz::ast::{Expr, Op, Program, Stmt};
 use cjc_difffuzz::run::{self, Outcome};
-use cjc_difffuzz::{gen, shrink};
+use cjc_difffuzz::{gen, shrink, stats};
 
 const SEEDS: u64 = 1500;
 
@@ -48,6 +48,71 @@ fn every_operation_is_generated_and_most_programs_run() {
         "index", "if-expression", "helper call",
     ] {
         assert!(seen.get(name).copied().unwrap_or(0) >= 5, "{name} is hardly ever generated: {seen:?}");
+    }
+    assert!(ran * 10 >= SEEDS as usize * 7, "only {ran} of {SEEDS} programs ran to a value");
+}
+
+/// Every statistics function in the tables exists in both executors, takes what the table says and
+/// gives numbers: a wrong entry would only add programs that fail.
+#[test]
+fn the_table_of_statistics_functions_is_right() {
+    use cjc_difffuzz::run::Canon;
+    use stats::Arg;
+    let number = |c: &Canon| matches!(c, Canon::Float(_));
+    for (s, array) in stats::NUMBERS.iter().map(|s| (s, false)).chain(stats::ARRAYS.iter().map(|s| (s, true))) {
+        for n in stats::LENGTHS.into_iter().filter(|&n| n >= s.min) {
+            let list = |f: &dyn Fn(usize) -> f64| format!("{:?}", (0..n).map(f).collect::<Vec<_>>());
+            let mut shift = 0.0;
+            let args: Vec<String> = s
+                .args
+                .iter()
+                .map(|a| {
+                    shift += 0.75;
+                    match a {
+                        Arg::X | Arg::Size => "2.5".into(),
+                        Arg::P => "0.3".into(),
+                        Arg::K => "2".into(),
+                        Arg::Trim => "0.25".into(),
+                        Arg::Data | Arg::Positive => list(&|i| (i * i % 7) as f64 * shift + 1.0),
+                        Arg::Other => "[2.0, 5.0, 4.5, 1.0, 9.0]".into(),
+                        Arg::Labels => list(&|i| (i % 2) as f64),
+                        Arg::Len => n.to_string(),
+                        Arg::Int(v) => v.to_string(),
+                    }
+                })
+                .collect();
+            for part in s.parts {
+                let src = format!("fn main() -> Any {{ {}({}){part} }}", s.name, args.join(", "));
+                let outcomes = run::run_all(&src).expect("it parses");
+                assert_eq!(run::disagreement(&outcomes), None, "{src}");
+                let ok = match &outcomes[0] {
+                    Outcome::Value(Canon::Array(v)) => array && v.len() == n && v.iter().all(number),
+                    Outcome::Value(v) => !array && number(v),
+                    _ => false,
+                };
+                assert!(ok, "{src}\n{:?}", outcomes[0]);
+            }
+        }
+    }
+}
+
+#[test]
+fn every_statistics_function_is_generated() {
+    let mut seen: BTreeMap<String, usize> = BTreeMap::new();
+    let mut ran = 0;
+    for seed in 0..SEEDS {
+        let p = gen::generate(seed, &gen::STATS, true);
+        p.visit(&mut |e| {
+            if let Op::Stat(f, _) = e.op {
+                *seen.entry(f.into()).or_default() += 1;
+            }
+        });
+        let outcomes = run::run_all(&p.source()).expect("generated programs parse");
+        assert_eq!(run::disagreement(&outcomes), None, "seed {seed}:\n{}", p.source());
+        ran += usize::from(matches!(outcomes[0], Outcome::Value(_)));
+    }
+    for s in stats::NUMBERS.iter().chain(stats::ARRAYS) {
+        assert!(seen.get(s.name).copied().unwrap_or(0) >= 20, "{} is hardly ever generated: {seen:?}", s.name);
     }
     assert!(ran * 10 >= SEEDS as usize * 7, "only {ran} of {SEEDS} programs ran to a value");
 }

@@ -5,11 +5,11 @@ use std::collections::BTreeMap;
 
 use cjc_difffuzz::ast::{Expr, Func, Op, Program, Ty};
 use cjc_difffuzz::meta::{self, Relation};
-use cjc_difffuzz::{gen, run};
+use cjc_difffuzz::{gen, run, stats};
 
 #[test]
 fn rewrites_agree_on_the_fixed_corpus() {
-    for profile in &gen::PROFILES {
+    for profile in gen::PROFILES.iter().chain([&gen::STATS]) {
         let mut rewrites = 0;
         for seed in 0..400 {
             let p = gen::generate(seed, profile, true);
@@ -17,7 +17,7 @@ fn rewrites_agree_on_the_fixed_corpus() {
             assert_eq!(r.found, None, "profile {}, seed {seed}:\n{}", profile.name, p.source());
             rewrites += r.rewrites;
         }
-        assert!(profile.name == "scalar" || rewrites > 400, "{}: only {rewrites} rewrites", profile.name);
+        assert!(profile.name == "scalar" || rewrites > if profile.name == "stats" { 150 } else { 400 }, "{}: only {rewrites} rewrites", profile.name);
     }
 }
 
@@ -57,6 +57,12 @@ fn every_rewrite_still_applies() {
     }
     for name in [".transpose", "tensor_slice()"] {
         assert!(applies(Relation::Copy, name) >= 3, "Copy no longer applies to {name}");
+    }
+    let all: Vec<Program> = (0..600).map(|s| gen::generate(s, &gen::STATS, false)).collect();
+    let applies = |r, name: &str| all.iter().filter(|p| meta::rewrite(p, r, Some(name), false).is_some()).count();
+    for s in stats::NUMBERS {
+        let n = applies(Relation::Reorder, &format!("{}()", s.name));
+        assert!(if s.order_free { n >= 3 } else { n == 0 }, "Reorder applies {n} times to {}", s.name);
     }
 }
 

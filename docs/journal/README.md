@@ -49,3 +49,4 @@ not copied, and an interview version that serves as the answer key for the learn
 | [0040](0040-normal-ppf.md) | the normal quantile to the last digits | 2026-12-20 | C-58 |
 | [0041](0041-fuzzer-rerun.md) | the fuzzer and Scholium again, after 0033 to 0040 | 2026-12-20 | |
 | [0042](0042-small-p-values.md) | very small p-values keep their digits | 2026-12-20 | C-59 |
+| [0043](0043-fuzzer-statistics.md) | the fuzzer generates statistics functions | 2026-12-20 | C-60 |

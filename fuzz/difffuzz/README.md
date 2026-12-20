@@ -6,7 +6,7 @@ Generates well-typed CJC-Lang programs and checks each one, to the bit. Design:
 - **A:** `cjc-eval`, MIR, `--mir-opt` and `--mir-mono` agree.
 - **B:** thread counts, throttling and unit order change nothing (`--profile parallel` only).
 - **C:** rewriting tensor operations as scalar code, copies or single rows changes nothing (small
-  tensors).
+  tensors). Data in another order changes no statistic that sorts or ranks (`--profile stats`).
 - **D:** NumPy, Julia and R compute the same operations. Written by `cases`, judged by
   `oracles/fuzz.py`.
 - **E:** both backward passes, `reforward` and the script builtins give one gradient. PyTorch, JAX, a
@@ -26,6 +26,7 @@ the profile and `--with-gaps`, so `show` with the same three reproduces it.
 |---|---|
 | `src/ast.rs` | Typed programs and their source form. Array lengths and tensor shapes are in the types |
 | `src/gen.rs` | Generator, profiles, the list of known gaps |
+| `src/stats.rs` | The statistics functions, their arguments and results. A new one needs a line here |
 | `src/run.rs` | Runs the executors and schedules, decides whether they agree, names the failure |
 | `src/meta.rs` | The rewrites of tier C and their known gaps |
 | `src/teach.rs` | One case per operation, with its exact inputs, for the teachers |

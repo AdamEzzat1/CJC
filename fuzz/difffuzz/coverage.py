@@ -25,6 +25,7 @@ RUNS = [
     ("scalar", ["run", "--profile", "scalar"], 1),
     ("tensor", ["run", "--profile", "tensor"], 1),
     ("parallel", ["run", "--profile", "parallel"], 0.05),
+    ("stats", ["run", "--profile", "stats"], 1),
     ("teacher", ["cases", "--profile", "teacher", "--out", os.devnull], 1),
     ("tidy", ["cases", "--profile", "tidy", "--out", os.devnull], 1),
     ("grad", ["grad", "--out", os.devnull], 1),

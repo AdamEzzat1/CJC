@@ -10,7 +10,7 @@ use cjc_difffuzz::{archive, ast::Program, gen, grad, run, shrink, teach, tidy};
 
 const USAGE: &str = "\
 usage:
-  cjc-difffuzz run [--seed N] [--count N] [--profile all|mixed|scalar|tensor|parallel]
+  cjc-difffuzz run [--seed N] [--count N] [--profile all|mixed|scalar|tensor|parallel|stats]
                    [--with-gaps] [--first] [--no-shrink] [--out DIR] [--trace FILE]
   cjc-difffuzz show --seed N [--profile P] [--with-gaps]
   cjc-difffuzz probe FILE
@@ -18,7 +18,8 @@ usage:
   cjc-difffuzz grad --out FILE [--seed N] [--count N]
   cjc-difffuzz archive --profile P|all --out FILE [--seed N] [--count N]
 
-run    check seeds N, N+1, ... and print one minimized program per bug
+run    check seeds N, N+1, ... and print one minimized program per bug.
+       `all` leaves out `stats`, so that its seeds keep their programs
 show   print the program for a seed
 probe  run one .cjcl file in every executor, side by side (tier A only)
 cases  write what CJC computed, one operation per line, for oracles/fuzz.py

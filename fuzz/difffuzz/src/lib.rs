@@ -16,5 +16,6 @@ pub mod meta;
 pub mod rng;
 pub mod run;
 pub mod shrink;
+pub mod stats;
 pub mod teach;
 pub mod tidy;

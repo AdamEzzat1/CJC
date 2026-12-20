@@ -6,6 +6,7 @@
 
 use crate::ast::{Expr, Form, Func, Op, Program, Stmt, Ty};
 use crate::rng::Rng;
+use crate::stats::{self, Arg, Stat};
 
 /// What a program is made of. Each has a weight in a profile, and each program
 /// rescales the weights (swarm testing), so rare mixes do occur.
@@ -27,9 +28,12 @@ pub enum Feature {
     Helper,
     /// Type-correct text that must fail at run time: bad index, bad shapes.
     Invalid,
+    /// Statistics functions. Only [`STATS`] has them, so the programs of every other profile stay as
+    /// they were before these existed.
+    Stats,
 }
 
-pub const FEATURES: usize = Feature::Invalid as usize + 1;
+pub const FEATURES: usize = Feature::Stats as usize + 1;
 
 #[derive(Debug, Clone)]
 pub struct Profile {
@@ -39,19 +43,23 @@ pub struct Profile {
 }
 
 pub const PROFILES: [Profile; 3] = [
-    Profile { name: "mixed", weights: [8, 4, 4, 3, 4, 8, 6, 6, 6, 6, 5, 4, 6, 3, 1] },
-    Profile { name: "scalar", weights: [10, 5, 6, 4, 5, 0, 0, 0, 0, 0, 0, 0, 10, 5, 1] },
-    Profile { name: "tensor", weights: [4, 2, 1, 0, 2, 10, 9, 9, 9, 9, 8, 7, 4, 2, 1] },
+    Profile { name: "mixed", weights: [8, 4, 4, 3, 4, 8, 6, 6, 6, 6, 5, 4, 6, 3, 1, 0] },
+    Profile { name: "scalar", weights: [10, 5, 6, 4, 5, 0, 0, 0, 0, 0, 0, 0, 10, 5, 1, 0] },
+    Profile { name: "tensor", weights: [4, 2, 1, 0, 2, 10, 9, 9, 9, 9, 8, 7, 4, 2, 1, 0] },
 ];
 
 /// Large tensors, for tier B: only these reach the parallel kernels. Built by
 /// [`Gen::large_program`], which ignores the weights. Far slower per program.
-pub const PARALLEL: Profile = Profile { name: "parallel", weights: [1; FEATURES] };
+pub const PARALLEL: Profile = Profile { name: "parallel", weights: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0] };
 
 /// For tier D: no control flow, which `teach::flatten` would drop, and nothing
 /// that fails on purpose, since one failure ends the program.
 pub const TEACHER: Profile =
-    Profile { name: "teacher", weights: [8, 8, 2, 3, 1, 8, 8, 8, 8, 9, 5, 7, 0, 2, 0] };
+    Profile { name: "teacher", weights: [8, 8, 2, 3, 1, 8, 8, 8, 8, 9, 5, 7, 0, 2, 0, 0] };
+
+/// Statistics functions on arrays and numbers, with control flow around them. Not part of [`ALL`].
+pub const STATS: Profile =
+    Profile { name: "stats", weights: [4, 2, 3, 1, 5, 0, 0, 0, 0, 0, 0, 0, 8, 4, 1, 10] };
 
 /// Placeholder for "every profile in turn"; [`generate`] resolves it by seed.
 /// One program in 50 is a slow parallel one.
@@ -66,7 +74,7 @@ fn of_seed(seed: u64) -> &'static Profile {
 }
 
 pub fn profile(name: &str) -> Option<Profile> {
-    PROFILES.iter().chain([&PARALLEL, &TEACHER, &ALL]).find(|p| p.name == name).cloned()
+    PROFILES.iter().chain([&PARALLEL, &TEACHER, &STATS, &ALL]).find(|p| p.name == name).cloned()
 }
 
 /// A known difference between the executors. The generator avoids it unless
@@ -140,7 +148,7 @@ pub fn generate(seed: u64, profile: &Profile, avoid_gaps: bool) -> Program {
     let mut rng = Rng::new(seed);
     // Swarm: scale every weight by 0, 1/2, 1, 2 or 4 for this program only.
     let mut weights = profile.weights;
-    for w in weights.iter_mut() {
+    for w in weights[..Feature::Stats as usize].iter_mut() {
         *w = (*w * *rng.pick(&[0, 1, 2, 2, 4, 8])).div_ceil(2);
     }
     let may_fail = rng.chance(MAY_FAIL_PCT) && profile.weights[Feature::Invalid as usize] > 0;
@@ -293,6 +301,9 @@ impl Gen {
             3 => Ty::Str,
             4 => {
                 let elem = self.rng.pick(&[Ty::Int, Ty::Float, Ty::Float, Ty::Str, Ty::Bool]).clone();
+                if elem == Ty::Float && self.w(Feature::Stats) > 0 {
+                    return array_of(&elem, *self.rng.pick(&stats::LENGTHS));
+                }
                 array_of(&elem, 1 + self.rng.below(4))
             }
             _ => Ty::Tensor(self.shape()),
@@ -648,6 +659,7 @@ impl Gen {
             3 * self.w(Feature::Reduce),
             self.w(Feature::Tensor),
             1,
+            3 * self.w(Feature::Stats),
         ];
         match self.rng.weighted(&w) {
             0 => self.bin(&["+", "-", "*", "/", "%"], &Ty::Float, Ty::Float, d),
@@ -667,8 +679,64 @@ impl Gen {
                 let at = s.iter().map(|&n| self.rng.below(n)).collect();
                 Expr::new(Op::Get(at), vec![self.expr(&Ty::Tensor(s), d)], Ty::Float)
             }
+            7 => {
+                let s = self.rng.pick(stats::NUMBERS);
+                let lengths: Vec<usize> = stats::LENGTHS.into_iter().filter(|&n| n >= s.min).collect();
+                let n = *self.rng.pick(&lengths);
+                let args = self.stat_args(s, n, d);
+                Expr::new(Op::Stat(s.name, *self.rng.pick(s.parts)), args, Ty::Float)
+            }
             _ => self.leaf(&Ty::Float),
         }
+    }
+
+    /// Arguments for `s` with data of length `n`. In a program that may fail, some are out of range.
+    fn stat_args(&mut self, s: &Stat, n: usize, d: usize) -> Vec<Expr> {
+        let float = |v: f64| leaf(Op::Float(v), Ty::Float);
+        let int = |v: i64| leaf(Op::Int(v), Ty::Int);
+        s.args
+            .iter()
+            .map(|a| match a {
+                Arg::X => self.expr(&Ty::Float, d),
+                Arg::P if self.may_fail && self.rng.chance(30) => self.expr(&Ty::Float, d),
+                Arg::P if self.rng.chance(40) => float(*self.rng.pick(&[0.5, 0.025, 0.975, 1e-12, 0.9999999])),
+                Arg::P => float((1 + self.rng.below(998)) as f64 / 999.0),
+                Arg::Size => float(*self.rng.pick(&[0.5, 1.0, 2.0, 3.5, 10.0, 47.0, 1200.0, 1e6])),
+                Arg::K if self.may_fail && self.rng.chance(20) => int(-1),
+                Arg::K => int(self.rng.below(13) as i64),
+                Arg::Trim => float(*self.rng.pick(&[0.0, 0.1, 0.25, 0.4])),
+                Arg::Data => self.data(n, d),
+                Arg::Other => {
+                    let n = *self.rng.pick(&stats::LENGTHS);
+                    self.data(n, d)
+                }
+                Arg::Positive => {
+                    let items = (0..n).map(|_| float((1 + self.rng.below(60)) as f64 / 8.0)).collect();
+                    Expr::new(Op::Array, items, array_of(&Ty::Float, n))
+                }
+                Arg::Labels => {
+                    let first = self.rng.below(n);
+                    let one = |i: usize, flip: bool| i == first || (i != (first + 1) % n && flip);
+                    let items = (0..n).map(|i| float(f64::from(one(i, self.rng.chance(50))))).collect();
+                    Expr::new(Op::Array, items, array_of(&Ty::Float, n))
+                }
+                Arg::Len => int(n as i64),
+                Arg::Int(v) => int(*v),
+            })
+            .collect()
+    }
+
+    /// Mostly plain samples, some with equal values. Computed arrays and variables otherwise.
+    fn data(&mut self, n: usize, d: usize) -> Expr {
+        let ty = array_of(&Ty::Float, n);
+        if self.rng.chance(50) {
+            return self.expr(&ty, d);
+        }
+        self.nodes += 1;
+        let ties = self.rng.chance(30);
+        let value = |g: &mut Self| if ties { g.rng.below(5) as f64 } else { (g.rng.below(1 << 20) as f64 - 524288.0) / 1e5 };
+        let items = (0..n).map(|_| leaf(Op::Float(value(self)), Ty::Float)).collect();
+        Expr::new(Op::Array, items, ty)
     }
 
     fn bool_expr(&mut self, d: usize) -> Expr {
@@ -685,6 +753,11 @@ impl Gen {
 
     fn array(&mut self, elem: &Ty, n: usize, d: usize) -> Expr {
         let ty = array_of(elem, n);
+        if *elem == Ty::Float && n >= 2 && self.w(Feature::Stats) > 0 && self.rng.chance(40) {
+            let s = self.rng.pick(stats::ARRAYS);
+            let args = self.stat_args(s, n, d);
+            return Expr::new(Op::Stat(s.name, ""), args, ty);
+        }
         if n > 1 && self.rng.chance(35) {
             return self.call("array_push", &[array_of(elem, n - 1), elem.clone()], ty, d);
         }

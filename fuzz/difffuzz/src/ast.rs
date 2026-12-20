@@ -59,6 +59,9 @@ pub enum Op {
     /// `tensor_slice(args[0], starts, ends)`, lengths from the node's type. The
     /// only operation that makes a view with an offset.
     Slice(Vec<usize>),
+    /// `name(args)part`: a number from the result of a statistics function, such as
+    /// `f_test(a, b).p_value`.
+    Stat(&'static str, &'static str),
 }
 
 /// Tensors with at least this many elements are never written as literals.
@@ -101,6 +104,8 @@ impl Expr {
             // Helpers are named f0, f1, ...
             Op::Call(f) if f[1..].chars().all(|c| c.is_ascii_digit()) => "helper call".into(),
             Op::Call(f) => format!("{f}()"),
+            // Without the part: a bug is in the function, and one per part would be noise.
+            Op::Stat(f, _) => format!("{f}()"),
             Op::Int(_) | Op::Float(_) | Op::Bool(_) | Op::Str(_) => return None,
             Op::Tensor(_) | Op::Randn | Op::Var(_) => return None,
         })
@@ -206,6 +211,11 @@ impl Expr {
                 write!(out, "{f}(").unwrap();
                 print_list(a, out);
                 out.push(')');
+            }
+            Op::Stat(f, part) => {
+                write!(out, "{f}(").unwrap();
+                print_list(a, out);
+                write!(out, "){part}").unwrap();
             }
             Op::Method(m) => {
                 a[0].print(out);

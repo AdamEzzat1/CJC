@@ -9,6 +9,7 @@ use std::collections::BTreeSet;
 
 use crate::ast::{Expr, Func, Op, Program, Ty};
 use crate::run::{run_mir, same_outcome, Outcome};
+use crate::stats;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Relation {
@@ -21,9 +22,11 @@ pub enum Relation {
     Scalar,
     /// A row equals that row computed alone (decision D-1, ADR-0059).
     Row,
+    /// A statistic that sorts or ranks its data gives the same for the data in another order.
+    Reorder,
 }
 
-pub const RELATIONS: [Relation; 3] = [Relation::Copy, Relation::Scalar, Relation::Row];
+pub const RELATIONS: [Relation; 4] = [Relation::Copy, Relation::Scalar, Relation::Row, Relation::Reorder];
 
 /// Accepted or undecided differences, skipped unless gaps are asked for:
 /// relation, operation, where it is recorded.
@@ -85,6 +88,7 @@ fn walk(e: &mut Expr, r: Relation, only: Option<&str>, avoid_gaps: bool, made: &
         Relation::Copy => copy(&q[0]),
         Relation::Scalar => scalar(e, &q),
         Relation::Row => row(e, &q),
+        Relation::Reorder => reorder(e, &q),
     }) else {
         return;
     };
@@ -135,6 +139,22 @@ fn copy(t: &Expr) -> Option<Expr> {
     let n = shape(t)?.iter().product();
     let elements = Expr::new(Op::Method("to_vec"), vec![t.clone()], Ty::Array(Box::new(Ty::Float), n));
     Some(Expr::new(Op::FromVec, vec![elements], t.ty.clone()))
+}
+
+/// The same call with every array in the order `n-3, .., 0, n-1, n-2`. Pairs stay pairs, since all
+/// arrays change alike. Plain reversal would keep the pair of the first and the last element, and so
+/// miss a fault in how that pair is treated.
+fn reorder(e: &Expr, q: &[Expr]) -> Option<Expr> {
+    let Op::Stat(name, _) = e.op else { return None };
+    if !stats::find(name)?.order_free {
+        return None;
+    }
+    let moved = |x: &Expr| {
+        let Ty::Array(t, n) = &x.ty else { return x.clone() };
+        let at = |i: usize| Expr::new(Op::Index, vec![x.clone(), leaf(Op::Int(i as i64), Ty::Int)], (**t).clone());
+        Expr::new(Op::Array, (0..*n).map(|k| at((2 * n - 3 - k) % n)).collect(), x.ty.clone())
+    };
+    Some(Expr::new(e.op.clone(), q.iter().map(moved).collect(), e.ty.clone()))
 }
 
 /// The element of operand `x` that meets output index `at` under broadcasting.

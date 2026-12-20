@@ -442,7 +442,8 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 ### C-44 "The fuzzer reaches most of CJC"
 - **Verdict:** REFUTED
 - **As tested:** it reaches 9% of the lines of `cjc-runtime`, 26% of `cjc-mir-exec`, and none of
-  `cjc-quantum` or the type checker (journal 0014). A clean campaign says nothing about the rest.
+  `cjc-quantum` or the type checker (journal 0014). A clean campaign says nothing about the rest. With the statistics
+  functions it is 21% of `cjc-runtime` (journal 0043).
 
 ### C-45 "Random search finds the planted faults within 4,000 programs"
 - **Verdict:** QUALIFIED · TESTED (20 starts per fault)
@@ -534,3 +535,10 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **As tested:** 5,437 p-values of 14 tests against 50 digits: relative errors up to 1.4e-12. Before, 1,398 were wrong by more than 1e-9, and
   953 of them were 0 (journal 0042, `tests/small_p_values.rs`, `oracles/small_p.py`).
 - **Scope:** the step from the statistic to the p-value, down to 1e-300. `tukey_hsd` and `anderson_darling` still approximate.
+
+### C-60 "The fuzzer tests the statistics functions"
+- **Verdict:** QUALIFIED · ENFORCED (4 of the fuzzer's tests)
+- **As tested:** 83 functions in 60,000 programs without a disagreement. Of six planted faults it found five, all within the first 254
+  programs (journal 0043, `bench_results/phase2_fuzz_stats/`).
+- **Scope:** differences between executors, and the effect of the order of the data on 11 functions. A formula that is wrong everywhere in the
+  same way is invisible to it.
