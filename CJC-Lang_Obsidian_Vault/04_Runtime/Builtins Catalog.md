@@ -40,7 +40,7 @@ From README and survey:
 |---|---|---|
 | Mathematics | 19+ | `sqrt`, `log`, `exp`, `sin`, `cos`, `tan`, `asin`, `atan2`, `abs`, `clamp`, `hypot`, `pow` |
 | Statistics | 35+ | `mean`, `sd`, `variance`, `median`, `quantile`, `rank`, `cor`, `cov`, `z_score`, `min`, `max` |
-| Distributions | 24 | `normal_pdf`, `normal_cdf`, `normal_ppf`, `t_cdf`, `chi2_cdf`, `beta_pdf`, `gamma_cdf`, `f_cdf`, `binomial_pmf`, `weibull_pdf`, ... |
+| Distributions | 26 | `normal_pdf`, `normal_cdf`, `normal_ppf`, `t_cdf`, `chi2_cdf`, `chi2_sf`, `beta_pdf`, `gamma_cdf`, `f_cdf`, `f_sf`, `binomial_pmf`, `weibull_pdf`, ... |
 | Hypothesis tests | 24 | `t_test`, `t_test_two_sample`, `t_test_paired`, `wilcoxon_signed_rank`, `anova_oneway`, `chi_squared_test`, `adf_test`, `tukey_hsd` |
 | Linear algebra | 9+ | `matmul`, `dot`, `cross`, `norm`, `det`, `solve`, `lstsq`, `eigh`, `svd`, `qr`, `cholesky`, `schur` |
 | ML primitives | 40+ | `relu`, `gelu`, `sigmoid`, `softmax`, `tanh`, `attention`, `conv2d`, `conv1d`, `batch_norm`, `dropout_mask`, `embedding`, `Adam.new`, `binary_cross_entropy` |

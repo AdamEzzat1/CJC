@@ -542,3 +542,9 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
   programs (journal 0043, `bench_results/phase2_fuzz_stats/`).
 - **Scope:** differences between executors, and the effect of the order of the data on 11 functions. A formula that is wrong everywhere in the
   same way is invisible to it.
+
+### C-61 "The p-value of `tukey_hsd` is exact, also when it is tiny"
+- **Verdict:** SUPPORTED · ENFORCED (`tests/open_findings_phase2.rs`)
+- **As tested:** relative error at most 4.9e-9 against the exact k = 2 identity on 120 cases down to p = 4e-272, 2.5e-15 against
+  mpmath on 7 cases with k = 3 to 20; 606 values of `oracles/small_p.py` within 6.1e-10 (journal 0044).
+- **Scope:** df >= 1. SciPy is reliable only for p > 1e-5 here and R's `ptukey` is wrong in heavy tails; neither is the judge.

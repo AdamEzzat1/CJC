@@ -41,7 +41,7 @@ Neither comes from the eight commits. A build from journal 0022 gives the same 3
    of 788 and softmax near 1, two numbers near 787 are subtracted, and the error is 1.0e-13 on 4.76. The judge calls it "CJC wrong", because
    its rule for lost digits looks at the incoming gradient only, not at the targets. In 2,000 similar cases the largest error is 2.6 units for
    CJC's formula and 3.8 for PyTorch (unit: total * 2^-53). Leaving the target's own term out of the sum gives 0.57, and a median 40 times
-   smaller. It belongs to Scholium job 0001 (Phase 3). The judge is not changed.
+   smaller. It belongs to Scholium job 0001 (Phase 3). The judge is not changed. Fixed in journal 0044 with that formula.
 2. **Scholium reports a wrong `clamp` gradient where CJC is right.** For `clamp(414.374, 415.263)` at x = 415.332, the gradient is 0. Scholium's
    finite difference uses a step of 0.001 * |x| = 0.415, but keeps a fixed distance from the edges, so the step crosses the edge 0.069 away.
    This is for the owner: the Scholium repository is read-only here.

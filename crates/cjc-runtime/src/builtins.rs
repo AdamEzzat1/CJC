@@ -2865,6 +2865,20 @@ pub fn dispatch_builtin(name: &str, args: &[Value]) -> Result<Option<Value>, Str
             let df2 = match &args[2] { Value::Float(f) => *f, Value::Int(i) => *i as f64, _ => return Err("f_cdf: df2 must be a number".into()) };
             Ok(Some(Value::Float(crate::distributions::f_cdf(x, df1, df2))))
         }
+        // Upper tails, accurate where `1.0 - chi2_cdf(..)` would round to 0 (journal 0042).
+        "chi2_sf" => {
+            if args.len() != 2 { return Err("chi2_sf requires 2 arguments (x, df)".into()); }
+            let x = match &args[0] { Value::Float(f) => *f, Value::Int(i) => *i as f64, _ => return Err("chi2_sf: x must be a number".into()) };
+            let df = match &args[1] { Value::Float(f) => *f, Value::Int(i) => *i as f64, _ => return Err("chi2_sf: df must be a number".into()) };
+            Ok(Some(Value::Float(crate::distributions::chi2_sf(x, df))))
+        }
+        "f_sf" => {
+            if args.len() != 3 { return Err("f_sf requires 3 arguments (x, df1, df2)".into()); }
+            let x = match &args[0] { Value::Float(f) => *f, Value::Int(i) => *i as f64, _ => return Err("f_sf: x must be a number".into()) };
+            let df1 = match &args[1] { Value::Float(f) => *f, Value::Int(i) => *i as f64, _ => return Err("f_sf: df1 must be a number".into()) };
+            let df2 = match &args[2] { Value::Float(f) => *f, Value::Int(i) => *i as f64, _ => return Err("f_sf: df2 must be a number".into()) };
+            Ok(Some(Value::Float(crate::distributions::f_sf(x, df1, df2))))
+        }
         // ── Hypothesis test builtins ─────────────────────────────────
         "t_test" => {
             if args.len() != 2 { return Err("t_test requires 2 arguments (data, mu)".into()); }
@@ -3319,11 +3333,13 @@ pub fn dispatch_builtin(name: &str, args: &[Value]) -> Result<Option<Value>, Str
         "argmax" => {
             if args.len() != 1 { return Err("argmax requires 1 argument".into()); }
             let t = value_to_tensor(&args[0])?;
+            if t.len() == 0 { return Err("argmax: the tensor is empty, so it has no largest element".into()); }
             Ok(Some(Value::Int(t.argmax() as i64)))
         }
         "argmin" => {
             if args.len() != 1 { return Err("argmin requires 1 argument".into()); }
             let t = value_to_tensor(&args[0])?;
+            if t.len() == 0 { return Err("argmin: the tensor is empty, so it has no smallest element".into()); }
             Ok(Some(Value::Int(t.argmin() as i64)))
         }
         "clamp" => {
@@ -5108,9 +5124,16 @@ pub fn dispatch_builtin(name: &str, args: &[Value]) -> Result<Option<Value>, Str
             if breaks.is_empty() {
                 return Err("cut: breaks array must not be empty".into());
             }
+            if crate::stats::has_nan(&breaks) {
+                return Err("cut: a break is NaN".into());
+            }
             let mut sorted_breaks = breaks.clone();
             sorted_breaks.sort_by(crate::stats::order);
             let labels: Vec<Value> = data.iter().map(|&x| {
+                // NaN belongs to no bin: it is missing, as in R and pandas.
+                if x.is_nan() {
+                    return Value::Na;
+                }
                 // Find the bin
                 let label = if x <= sorted_breaks[0] {
                     format!("(-inf,{}]", sorted_breaks[0])

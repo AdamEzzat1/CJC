@@ -49,6 +49,6 @@ Evidence: `bench_results/phase2_nan/`.
   also skips it. Changing documented behaviour is a decision for the owner.
 - `topk` sorts by `total_cmp`: a NaN with a positive sign comes first, one with a negative sign last. On x86 `0.0 / 0.0` gives
   the negative one.
-- `argmax` of an empty tensor is still 0 (Scholium job 0006).
+- `argmax` of an empty tensor is still 0 (Scholium job 0006). Fixed in journal 0044: an error.
 - NumPy does not judge the data-frame verbs, `clip_grad` and the gradient graph. Only the tests do.
 - The speed was not measured.

@@ -2211,6 +2211,8 @@ impl MirExecutor {
                 | "t_cdf"
                 | "chi2_cdf"
                 | "f_cdf"
+                | "chi2_sf"
+                | "f_sf"
                 | "t_test"
                 | "t_test_two_sample"
                 | "chi_squared_test"

@@ -19,6 +19,7 @@ import scipy
 from scipy import stats as st
 
 from quantiles import beta_area
+import tukey
 
 
 def area(a, b, x, y):
@@ -79,7 +80,7 @@ def program(rng, count):
             ("mann_whitney", text(a, b), ("z_score",), normal_tail),
             ("wilcoxon_signed_rank", text(a, pairs), ("z_score",), normal_tail),
             ("logistic_regression", f"{text(design, zero_one)}, 80, 1", ("z_values",), normal_tail),
-            ("tukey_hsd", text(*groups), ("q_statistic",), lambda q, k=k: min(k * (k - 1) * normal_tail(mp.mpf(q) / mp.sqrt(2)) / 2, 1)),
+            ("tukey_hsd", text(*groups), ("q_statistic",), lambda q, k=k, df=n - k: tukey.judge(q, k, df)),
         ]
     for _ in range(count):
         data = [rng.gauss(0, 1) for _ in range(rng.randint(8, 150))]
@@ -126,6 +127,9 @@ def main():
             if not got or len(cases) != len(got):
                 sys.exit(f"cannot read: {line[:300]}")
         for got, want in cases:
+            if want is None:
+                row["skipped"] = row.get("skipped", 0) + 1
+                continue
             row["n"] += 1
             row["least"] = min(row["least"], float(want))
             row["zero"] += got == 0 and want > 1e-300
@@ -140,6 +144,8 @@ def main():
     for name, r in rows.items():
         print(f"{name:22}{r['n']:7}{r['bad']:7}{r['zero']:14}{r['worst']:15.1e}{r['least']:16.1e}")
     for name, r in rows.items():
+        if r.get("skipped"):
+            print(f"  {name}: {r['skipped']} values not judged")
         if r["example"]:
             print(f"  {name}: {r['example']}")
     return 1 if any(r["bad"] for r in rows.values()) else 0

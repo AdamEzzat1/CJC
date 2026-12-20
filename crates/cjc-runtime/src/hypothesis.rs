@@ -10,7 +10,7 @@ use crate::stats::{has_nan, median, one_value, order};
 use cjc_repro::KahanAccumulatorF64;
 // A p-value is an upper tail, and `1.0 - cdf` has no digits left for a small one. By symmetry,
 // P(T > |t|) is `t_cdf(-|t|)`.
-use crate::distributions::{t_cdf, chi2_sf, f_cdf, f_sf, normal_cdf};
+use crate::distributions::{t_cdf, chi2_sf, f_cdf, f_sf, normal_cdf, normal_pdf, erf, ln_gamma};
 use crate::stats;
 
 // ---------------------------------------------------------------------------
@@ -480,14 +480,132 @@ pub fn tukey_hsd(groups: &[&[f64]]) -> Result<Vec<TukeyHsdPair>, String> {
             let se = (msw * 0.5 * (1.0 / ni + 1.0 / nj)).sqrt();
             let mean_diff = means[i] - means[j];
             let q = mean_diff.abs() / se;
-            // Approximate p-value using normal approximation for studentized range
-            // p ≈ k * (k-1) * Φ(-q / sqrt(2))
-            let raw_p = (k as f64) * ((k - 1) as f64) * normal_cdf(-q / 2.0_f64.sqrt());
-            let p = raw_p.clamp(0.0, 1.0); // keeps NaN, as `min` and `max` would not
+            let p = studentized_range_sf(q, k as f64, df_w);
             results.push(TukeyHsdPair { group_i: i, group_j: j, mean_diff, se, q_statistic: q, p_value: p });
         }
     }
     Ok(results)
+}
+
+/// The positive half of the 16-point Gauss-Legendre rule on [-1, 1]: (node, weight).
+const GAUSS_LEGENDRE_16: [(f64, f64); 8] = [
+    (0.09501250983763745, 0.18945061045506859),
+    (0.2816035507792589, 0.1826034150449236),
+    (0.45801677765722737, 0.16915651939500262),
+    (0.6178762444026438, 0.14959598881657676),
+    (0.755404408355003, 0.12462897125553403),
+    (0.8656312023878318, 0.09515851168249259),
+    (0.9445750230732326, 0.062253523938647706),
+    (0.9894009349916499, 0.027152459411754037),
+];
+
+/// The integral of `f` from `a` to `b`: 16-point Gauss-Legendre on `panels` equal panels,
+/// summed in a fixed order.
+fn gauss_legendre(a: f64, b: f64, panels: usize, f: impl Fn(f64) -> f64) -> f64 {
+    let half = 0.5 * (b - a) / panels as f64;
+    let mut sum = KahanAccumulatorF64::new();
+    for i in 0..panels {
+        let mid = a + (2 * i + 1) as f64 * half;
+        for &(x, w) in &GAUSS_LEGENDRE_16 {
+            sum.add(w * f(mid - half * x));
+            sum.add(w * f(mid + half * x));
+        }
+    }
+    sum.finalize() * half
+}
+
+/// Panels of the two integrals; journal 0044 measured how many are needed.
+const RANGE_PANELS: usize = 4;
+const CHI_PANELS: usize = 12;
+
+/// P(R > w) for the range R of k independent standard normal values. With c = 2Φ(t) - 1 and
+/// d = Φ(t) - Φ(t - w), this is 2k times the integral over t > w/2 of φ(t) (c^(k-1) - d^(k-1)).
+/// It is computed as an upper tail, so a small answer keeps its digits, which 1 - P(R <= w)
+/// would not.
+fn range_sf(w: f64, k: f64) -> f64 {
+    if w <= 0.0 {
+        return 1.0;
+    }
+    let m = k - 1.0;
+    let lo = 0.5 * w;
+    let integrand = |t: f64| {
+        let c = erf(t / std::f64::consts::SQRT_2);
+        let gap = (normal_cdf(t - w) - normal_cdf(-t)).max(0.0); // c - d
+        if c <= 0.0 {
+            return 0.0;
+        }
+        // c^m - d^m = c^m (1 - (1 - gap/c)^m), without the cancellation.
+        let diff = if gap >= c {
+            c.det_powf(m)
+        } else {
+            -c.det_powf(m) * (m * (-gap / c).det_ln_1p()).det_exp_m1()
+        };
+        normal_pdf(t) * diff
+    };
+    // Past t = w/2 + 9 the integrand is below e^-81 of its largest value. Just above w/2 it
+    // rises like 1 - e^(-w (t - w/2)), so that strip, 8/w wide, gets panels of its own.
+    let (end, strip) = (lo + 9.0, lo + (8.0 / w).min(9.0));
+    let mut integral = gauss_legendre(lo, strip, RANGE_PANELS, integrand);
+    if strip < end {
+        integral += gauss_legendre(strip, end, RANGE_PANELS, integrand);
+    }
+    (2.0 * k * integral).min(1.0)
+}
+
+/// P(Q > q) for the studentized range Q of k means with `df` degrees of freedom, as R's
+/// `ptukey(q, k, df, lower.tail = FALSE)` and SciPy's `studentized_range.sf`. It averages
+/// `range_sf(q s, k)` over s = sqrt(chi2(df) / df). NaN for df < 1 and k < 2.
+pub fn studentized_range_sf(q: f64, k: f64, df: f64) -> f64 {
+    if q.is_nan() || k.is_nan() || df.is_nan() || k < 2.0 || df < 1.0 {
+        return f64::NAN;
+    }
+    if q <= 0.0 {
+        return 1.0;
+    }
+    if q == f64::INFINITY {
+        return 0.0;
+    }
+    if df == f64::INFINITY {
+        return range_sf(q, k);
+    }
+    // The density of s is exp(ln_c + (df - 1) ln s - df s^2 / 2).
+    let half = 0.5 * df;
+    let ln_c = std::f64::consts::LN_2 + half * half.det_ln() - ln_gamma(half);
+    let ln_integrand = |s: f64| {
+        let power = if df == 1.0 { 0.0 } else { (df - 1.0) * s.det_ln() };
+        ln_c + power - half * s * s
+    };
+    // An upper bound of ln(integrand): range_sf(w, k) <= k (k - 1) Phi(-w / sqrt 2), the sum over
+    // all pairs. Both parts are concave in s, so the bound has one peak.
+    let pairs = k * (k - 1.0);
+    let bound = |s: f64| {
+        ln_integrand(s) + (pairs * normal_cdf(-q * s / std::f64::consts::SQRT_2)).min(1.0).det_ln()
+    };
+    // The integrand is at least 2/pairs times this bound, so where the bound is below its peak
+    // by `cut`, the integrand is below its own peak by e^-45.
+    let cut = 45.0 + (0.5 * pairs).det_ln();
+    let mut far = 1.0 + 16.0 / df.sqrt();
+    let (mut a, mut b) = (0.0, far);
+    for _ in 0..200 {
+        // Golden-section search for the peak.
+        let (c, d) = (b - 0.618_033_988_749_894_9 * (b - a), a + 0.618_033_988_749_894_9 * (b - a));
+        if bound(c) >= bound(d) { b = d } else { a = c }
+        if b - a <= 1e-12 * b { break; }
+    }
+    let peak = 0.5 * (a + b);
+    let top = bound(peak);
+    let edge = |mut inside: f64, mut outside: f64| {
+        for _ in 0..100 {
+            let mid = 0.5 * (inside + outside);
+            if bound(mid) > top - cut { inside = mid } else { outside = mid }
+        }
+        outside
+    };
+    let lo = if bound(0.0) > top - cut { 0.0 } else { edge(peak, 0.0) };
+    while bound(far) > top - cut { far *= 2.0; }
+    let hi = edge(peak, far);
+    let p = gauss_legendre(lo, hi, CHI_PANELS, |s| ln_integrand(s).det_exp() * range_sf(q * s, k));
+    p.min(1.0)
 }
 
 /// Mann-Whitney U test result.

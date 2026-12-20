@@ -73,9 +73,9 @@ No difference that can be measured. A call takes 3 to 5 us with its loop, and th
 
 ## Limits
 
-- `tukey_hsd` is still an approximation that uses the normal distribution. Only its arithmetic is better.
+- `tukey_hsd` is still an approximation that uses the normal distribution. Only its arithmetic is better. Fixed in journal 0044.
 - The p-value of `anderson_darling` comes from a short table and is 0 for anything below 0.005.
-- A script cannot call `chi2_sf` or `f_sf`. `1.0 - chi2_cdf(x, df)` in a script still loses digits.
+- A script cannot call `chi2_sf` or `f_sf`. `1.0 - chi2_cdf(x, df)` in a script still loses digits. Fixed in journal 0044: both are builtins.
 - Below about 1e-308 a p-value is 0 or has few digits, because a 64-bit number is.
 
 Evidence: `bench_results/phase2_small_p/`. Judge: `oracles/small_p.py`.

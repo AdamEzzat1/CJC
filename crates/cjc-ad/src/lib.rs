@@ -3309,6 +3309,11 @@ mod rowwise {
 
     /// `upstream * (softmax(x_i) * Σ_j t_ij - t_i)` per row. The shorter
     /// `softmax - targets` assumes that each row of targets sums to 1.
+    ///
+    /// With e = exp(x - max) and Z = Σ e, element j is computed as
+    /// `(e_j * Σ_{i≠j} t_i - t_j * Σ_{i≠j} e_i) / Z`. No term is added and then
+    /// taken away again, so `1 - softmax` keeps its digits when the softmax is
+    /// near 1, and a large sum of targets loses none (journal 0044).
     pub(super) fn cross_entropy_backward(
         logits: &[f64],
         targets: &[f64],
@@ -3316,13 +3321,37 @@ mod rowwise {
         upstream: f64,
     ) -> Vec<f64> {
         let mut out = Vec::with_capacity(logits.len());
-        for (s_row, t_row) in rows(&softmax(logits, inner), inner).zip(rows(targets, inner)) {
-            let mut total = KahanAccumulatorF64::new();
-            for &t in t_row {
-                total.add(t);
+        for (row, t_row) in rows(logits, inner).zip(rows(targets, inner)) {
+            let max_val = row.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+            let e: Vec<f64> = row.iter().map(|&v| (v - max_val).det_exp()).collect();
+            let mut z = KahanAccumulatorF64::new();
+            for &v in &e {
+                z.add(v);
             }
-            let total = total.finalize();
-            out.extend(s_row.iter().zip(t_row).map(|(&s, &t)| upstream * (s * total - t)));
+            let z = z.finalize();
+            let (e_others, t_others) = (sums_of_others(&e), sums_of_others(t_row));
+            for j in 0..e.len() {
+                let g = (e[j] * t_others[j] - t_row[j] * e_others[j]) / z;
+                out.push(upstream * g);
+            }
+        }
+        out
+    }
+
+    /// For each j, the sum of every element but `x[j]`: a prefix sum plus a
+    /// suffix sum, each in a fixed order.
+    fn sums_of_others(x: &[f64]) -> Vec<f64> {
+        let mut suffix = vec![0.0; x.len() + 1];
+        let mut acc = KahanAccumulatorF64::new();
+        for j in (0..x.len()).rev() {
+            acc.add(x[j]);
+            suffix[j] = acc.finalize();
+        }
+        let mut acc = KahanAccumulatorF64::new();
+        let mut out = Vec::with_capacity(x.len());
+        for j in 0..x.len() {
+            out.push(acc.finalize() + suffix[j + 1]);
+            acc.add(x[j]);
         }
         out
     }

@@ -115,20 +115,24 @@ fn cross_entropy_accepts_targets_with_any_sum() {
     assert_eq!(both(&mut g, loss, &t(&[1.0], &[1]), x), [want.clone(), want]);
 }
 
-/// One-hot targets are the common case. Their gradient keeps the bits of `softmax - targets`.
+/// One-hot targets are the common case. The other elements keep the bits of the softmax, and the
+/// hot one is `-(1 - softmax)` to the last digits: `softmax - 1` lost them for a confident
+/// prediction (journal 0044; before it, this test pinned the bits of `softmax - targets`).
 #[test]
-fn cross_entropy_with_one_hot_targets_keeps_its_bits() {
-    let logits = t(&[0.3, -1.7, 2.9, 1e-3, 40.0, -7.1], &[2, 3]);
-    let hot = [0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+fn cross_entropy_with_one_hot_targets_keeps_its_digits() {
     let mut g = GradGraph::new();
-    let x = g.parameter(logits);
-    let targets = g.input(t(&hot, &[2, 3]));
+    let x = g.parameter(t(&[30.0, 0.0, -1.5], &[1, 3]));
+    let targets = g.input(t(&[1.0, 0.0, 0.0], &[1, 3]));
     let loss = g.cross_entropy(x, targets);
     let s = g.softmax(x);
-    let want: Vec<u64> = g.tensor(s).to_vec().iter().zip(hot).map(|(s, t)| (s - t).to_bits()).collect();
+    let soft = g.tensor(s).to_vec();
     g.backward(loss);
-    let got: Vec<u64> = g.grad(x).unwrap().to_vec().iter().map(|v| v.to_bits()).collect();
-    assert_eq!(got, want);
+    let got = g.grad(x).unwrap().to_vec();
+    assert_eq!(bits(&got[1..]), bits(&soft[1..]));
+    // -(e^-30 + e^-31.5) / (1 + e^-30 + e^-31.5), from mpmath at 50 digits.
+    let exact = -1.1445590880484798e-13;
+    assert!(((got[0] - exact) / exact).abs() < 4.0 * f64::EPSILON, "{}", got[0]);
+    assert!(((soft[0] - 1.0 - exact) / exact).abs() > 1e-4, "the old rule lost these digits");
 }
 
 fn bits(v: &[f64]) -> Vec<u64> {
