@@ -54,7 +54,7 @@ The following invariants are tested and must not regress.
 | **Slice out-of-bounds** | `slice(start, end)` clamps to `[0, nrows]`. Never panics. |
 | **slice_sample output order** | Selected row indices are sorted ascending before materialisation. Output is deterministic for a given seed regardless of LCG internal traversal order. |
 | **Distinct order** | First-occurrence: first row with each distinct key tuple is retained, in the order rows appear. |
-| **Join key matching** | Keys are compared as strings (via `Display` on `Column`). Cross-type key matching (Int key on left, Str key on right with same printed value) is intentionally undefined — callers must use matching column types. |
+| **Join key matching** | Keys are compared as strings (as printed, but -0 and 0 are one key, journal 0026). Cross-type key matching (Int key on left, Str key on right with same printed value) is intentionally undefined — callers must use matching column types. |
 | **Join left-row order** | `inner_join` and `left_join` preserve the order of left rows. For each left row, matched right rows appear in their left-to-right order in the right frame. |
 | **Join right-lookup determinism** | The right-side lookup is built as a `Vec<(key_tuple, row_index)>` sorted by `(key, row_index)` before binary-search lookup. No HashMap. |
 | **Left join null fill** | Unmatched left rows yield the left columns unchanged, right columns get missing cells (see "Null / missing"). An integer that Float cannot hold exactly is then `TidyError::InexactInteger`. Without unmatched rows the types stay. |

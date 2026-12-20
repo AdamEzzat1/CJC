@@ -36,6 +36,7 @@ fn column(rng: &mut Rng, name: &'static str, kind: Kind, rows: usize) -> Col {
         .map(|_| match kind {
             Kind::Str => rng.pick(&["ant", "bee", "Cat", "dog", "\u{e9}l", "a b"]).to_string(),
             Kind::Int => (rng.below(9) as i64 - 3).to_string(),
+            Kind::Float if rng.chance(10) => rng.pick(&["0.0", "-0.0"]).to_string(),
             Kind::Float if rng.chance(60) => format!("{:?}", (rng.below(17) as f64 - 8.0) / 4.0),
             Kind::Float => format!("{:?}", ((rng.next() >> 11) as f64 / (1u64 << 53) as f64 - 0.5) * 20.0),
         })

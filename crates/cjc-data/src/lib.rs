@@ -114,6 +114,15 @@ impl Column {
         }
     }
 
+    /// The cell as text for comparing keys in groups, joins, `distinct` and pivots:
+    /// as printed, but -0 and 0 are one value.
+    pub(crate) fn key_text(&self, idx: usize) -> String {
+        match self {
+            Column::Float(v) => format!("{}", v[idx] + 0.0),
+            _ => self.get_display(idx),
+        }
+    }
+
     /// Construct a `Column::CategoricalAdaptive` from a `CategoricalColumn`.
     /// New-style categorical column with adaptive code widths.
     pub fn categorical_adaptive(cc: crate::byte_dict::CategoricalColumn) -> Self {
@@ -944,7 +953,7 @@ fn execute_aggregate(
             .iter()
             .map(|k| {
                 df.get_column(k)
-                    .map(|col| col.get_display(row))
+                    .map(|col| col.key_text(row))
                     .ok_or_else(|| DataError::ColumnNotFound(k.to_string()))
             })
             .collect::<Result<Vec<String>, DataError>>()?;
@@ -1371,7 +1380,7 @@ impl std::error::Error for DataError {}
 fn column_value_str(col: &Column, row: usize) -> String {
     match col {
         Column::Int(v) => v[row].to_string(),
-        Column::Float(v) => v[row].to_string(),
+        Column::Float(_) => col.key_text(row),
         Column::Str(v) => v[row].clone(),
         Column::Bool(v) => v[row].to_string(),
         Column::Categorical { levels, codes } => levels[codes[row] as usize].clone(),
@@ -3722,7 +3731,7 @@ impl GroupIndex {
         for &row in visible_rows {
             let key: Vec<String> = key_col_indices
                 .iter()
-                .map(|&ci| base.columns[ci].1.get_display(row))
+                .map(|&ci| base.columns[ci].1.key_text(row))
                 .collect();
 
             // Linear scan for existing key â€" preserves insertion order, no hash
@@ -3758,7 +3767,7 @@ impl GroupIndex {
         for &row in visible_rows {
             let key: Vec<String> = key_col_indices
                 .iter()
-                .map(|&ci| base.columns[ci].1.get_display(row))
+                .map(|&ci| base.columns[ci].1.key_text(row))
                 .collect();
             if let Some((_, slot)) = key_to_slot.iter().find(|(k, _)| k == &key) {
                 groups[*slot].row_indices.push(row);
@@ -4142,8 +4151,7 @@ fn agg_reduce_slice(agg: &TidyAgg, values: &mut [f64]) -> Result<f64, TidyError>
             }
         }
         TidyAgg::NDistinct(_) => {
-            let distinct: std::collections::BTreeSet<u64> = values.iter().map(|v| v.to_bits()).collect();
-            Ok(distinct.len() as f64)
+            Ok(cjc_runtime::stats::n_distinct(&values) as f64)
         }
         TidyAgg::Iqr(_) => {
             if values.is_empty() {
@@ -4292,9 +4300,7 @@ fn agg_reduce(
             }
         }
         TidyAgg::NDistinct(_) => {
-            use std::collections::BTreeSet;
-            let distinct: BTreeSet<u64> = values.iter().map(|v| v.to_bits()).collect();
-            Ok(distinct.len() as f64)
+            Ok(cjc_runtime::stats::n_distinct(&values) as f64)
         }
         TidyAgg::Iqr(_) => {
             if values.is_empty() {
@@ -4646,7 +4652,7 @@ impl TidyView {
             } else {
                 col_indices
                     .iter()
-                    .map(|&ci| self.base.columns[ci].1.get_display(row))
+                    .map(|&ci| self.base.columns[ci].1.key_text(row))
                     .collect()
             };
 
@@ -4766,7 +4772,7 @@ fn resolve_join_keys(
 fn row_key(base: &DataFrame, col_indices: &[usize], row: usize) -> Vec<String> {
     col_indices
         .iter()
-        .map(|&ci| base.columns[ci].1.get_display(row))
+        .map(|&ci| base.columns[ci].1.key_text(row))
         .collect()
 }
 
@@ -6225,7 +6231,7 @@ impl TidyView {
         // Collect unique key values in first-occurrence order
         let mut key_values: Vec<String> = Vec::new();
         for &r in &visible_rows {
-            let kv = self.base.get_column(names_from).unwrap().get_display(r);
+            let kv = self.base.get_column(names_from).unwrap().key_text(r);
             if !key_values.contains(&kv) {
                 key_values.push(kv);
             }
@@ -6242,7 +6248,7 @@ impl TidyView {
 
         for &r in &visible_rows {
             let id_key: Vec<String> = id_col_refs.iter()
-                .map(|col| col.get_display(r))
+                .map(|col| col.key_text(r))
                 .collect();
             if !id_to_slot.iter().any(|(k, _)| k == &id_key) {
                 let slot = id_order.len();
@@ -6260,11 +6266,11 @@ impl TidyView {
 
         for &r in &visible_rows {
             let id_key: Vec<String> = id_col_refs.iter()
-                .map(|col| col.get_display(r))
+                .map(|col| col.key_text(r))
                 .collect();
             let id_slot = id_to_slot.iter().find(|(k, _)| k == &id_key).unwrap().1;
 
-            let kv = self.base.get_column(names_from).unwrap().get_display(r);
+            let kv = self.base.get_column(names_from).unwrap().key_text(r);
             let key_slot = key_values.iter().position(|v| v == &kv).unwrap();
 
             if cell_map[id_slot][key_slot].is_some() {
@@ -6286,7 +6292,7 @@ impl TidyView {
                     // Find the first visible row that has this id tuple
                     *visible_rows.iter().find(|&&r| {
                         id_col_refs.iter().enumerate().all(|(i, col)| {
-                            col.get_display(r) == id_tup[i]
+                            col.key_text(r) == id_tup[i]
                         })
                     }).unwrap()
                 })
@@ -7163,7 +7169,7 @@ impl GroupIndex {
 
         for row in visible_rows {
             let key: Vec<String> = key_col_indices.iter()
-                .map(|&ci| base.columns[ci].1.get_display(row))
+                .map(|&ci| base.columns[ci].1.key_text(row))
                 .collect();
 
             if let Some(&slot) = key_to_slot.get(&key) {
@@ -7597,7 +7603,7 @@ impl TidyView {
             for row in self.mask.iter_indices() {
                 let key: Vec<String> = key_col_indices
                     .iter()
-                    .map(|&ci| self.base.columns[ci].1.get_display(row))
+                    .map(|&ci| self.base.columns[ci].1.key_text(row))
                     .collect();
                 let entry = state.entry(key).or_insert_with(&init_accs);
                 for (i, (_, agg)) in aggs.iter().enumerate() {
@@ -7799,7 +7805,7 @@ impl FctColumn {
         let col_data = &view.base.columns[base_idx].1;
         let visible: Vec<usize> = view.mask.iter_indices().collect();
         let strings: Vec<String> = visible.iter()
-            .map(|&r| col_data.get_display(r))
+            .map(|&r| col_data.key_text(r))
             .collect();
         Self::encode(&strings)
     }

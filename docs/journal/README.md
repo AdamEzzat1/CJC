@@ -32,3 +32,4 @@ not copied, and an interview version that serves as the answer key for the learn
 | [0023](0023-missing-cells-in-joins.md) | A join marks missing cells with NaN | 2026-12-19 | C-41 |
 | [0024](0024-csv-column-types.md) | The CSV reader decides a column's type from all its cells | 2026-12-19 | C-46 |
 | [0025](0025-group-keys-keep-their-type.md) | Group keys keep the type of their column | 2026-12-19 | C-41 |
+| [0026](0026-zero-keys.md) | -0 and 0 are one key | 2026-12-19 | C-41 |

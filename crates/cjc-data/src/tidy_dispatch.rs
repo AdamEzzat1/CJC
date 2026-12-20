@@ -1251,7 +1251,10 @@ pub fn dispatch_tidy_builtin(name: &str, args: &[Value]) -> Result<Option<Value>
                 Value::Array(arr) => {
                     let mut seen = std::collections::BTreeSet::new();
                     for v in arr.iter() {
-                        seen.insert(format!("{v}"));
+                        seen.insert(match v {
+                            Value::Float(x) => format!("{}", x + 0.0),
+                            _ => format!("{v}"),
+                        });
                     }
                     Ok(Some(Value::Int(seen.len() as i64)))
                 }

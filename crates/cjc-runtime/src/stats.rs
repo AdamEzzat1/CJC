@@ -229,20 +229,13 @@ pub fn standardize(data: &[f64]) -> Result<Vec<f64>, String> {
     Ok(data.iter().map(|&x| (x - min_val) / range).collect())
 }
 
-/// Number of distinct values in the data.
-/// Uses sorted unique comparison for determinism (no HashMap).
+/// Number of distinct values in the data. -0 and 0 are one value, and so are all NaN.
 pub fn n_distinct(data: &[f64]) -> usize {
-    if data.is_empty() {
-        return 0;
-    }
-    let sorted = sorted_copy(data);
-    let mut count = 1;
-    for i in 1..sorted.len() {
-        if sorted[i].to_bits() != sorted[i - 1].to_bits() {
-            count += 1;
-        }
-    }
-    count
+    let mut keys: Vec<u64> =
+        data.iter().map(|x| if x.is_nan() { f64::NAN } else { x + 0.0 }.to_bits()).collect();
+    keys.sort_unstable();
+    keys.dedup();
+    keys.len()
 }
 
 // ---------------------------------------------------------------------------
