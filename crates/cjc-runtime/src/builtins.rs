@@ -39,6 +39,15 @@ pub fn value_to_shape(val: &Value) -> Result<Vec<usize>, String> {
     }
 }
 
+/// A Philox key argument: an `Int` produced by `rng_key`, `rng_split` or
+/// `rng_fold_in` (any `Int` is a valid key).
+fn philox_key_arg(op: &str, val: &Value) -> Result<cjc_repro::philox::Key, String> {
+    match val {
+        Value::Int(i) => Ok(cjc_repro::philox::Key::from_i64(*i)),
+        v => Err(format!("{op}: key must be Int (from rng_key), got {}", v.type_name())),
+    }
+}
+
 /// Convert a `Value::Int` to `usize`, rejecting negatives.
 pub fn value_to_usize(val: &Value) -> Result<usize, String> {
     match val {
@@ -866,7 +875,7 @@ pub fn dispatch_builtin(name: &str, args: &[Value]) -> Result<Option<Value>, Str
                             Value::Int(i) => *i as f64,
                             _ => f64::NAN,
                         };
-                        fa.partial_cmp(&fb).unwrap_or(std::cmp::Ordering::Equal)
+                        crate::stats::order(&fa, &fb)
                     });
                     Ok(Some(Value::Array(Rc::new(sorted))))
                 }
@@ -1131,7 +1140,7 @@ pub fn dispatch_builtin(name: &str, args: &[Value]) -> Result<Option<Value>, Str
                 Value::Int(i) => *i as f64,
                 _ => return Err(format!("min requires numbers, got {}", args[1].type_name())),
             };
-            Ok(Some(Value::Float(a.min(b))))
+            Ok(Some(Value::Float(crate::extremum::min(a, b))))
         }
         "max" => {
             if args.len() != 2 { return Err("max requires exactly 2 arguments".into()); }
@@ -1145,7 +1154,7 @@ pub fn dispatch_builtin(name: &str, args: &[Value]) -> Result<Option<Value>, Str
                 Value::Int(i) => *i as f64,
                 _ => return Err(format!("max requires numbers, got {}", args[1].type_name())),
             };
-            Ok(Some(Value::Float(a.max(b))))
+            Ok(Some(Value::Float(crate::extremum::max(a, b))))
         }
         "sign" => {
             if args.len() != 1 { return Err("sign requires exactly 1 argument".into()); }
@@ -1210,8 +1219,7 @@ pub fn dispatch_builtin(name: &str, args: &[Value]) -> Result<Option<Value>, Str
             }
             let av = a.to_vec();
             let bv = b.to_vec();
-            let products: Vec<f64> = av.iter().zip(bv.iter()).map(|(x, y)| x * y).collect();
-            let sum = crate::accumulator::binned_sum_f64(&products);
+            let sum = crate::accumulator::binned_dot_f64(&av, &bv);
             Ok(Some(Value::Float(sum)))
         }
         // ---- CANA Phase 3.5a: fused matmul+dot ----
@@ -2782,6 +2790,51 @@ pub fn dispatch_builtin(name: &str, args: &[Value]) -> Result<Option<Value>, Str
             let y = value_to_f64_vec(&args[1])?;
             Ok(Some(Value::Float(crate::stats::cov(&x, &y)?)))
         }
+        // ── Philox keys (Phase 1 step 5) ────────────────────────────
+        // Counter-based randomness with explicit keys: every result is a
+        // pure function of the arguments, so these need no executor state
+        // and give the same bits in any order or on any worker. A key is
+        // an Int (two 32-bit words, see `cjc_repro::philox::Key::to_i64`).
+        "rng_key" => {
+            if args.len() != 1 { return Err("rng_key requires 1 argument: seed".into()); }
+            let seed = match &args[0] {
+                Value::Int(i) => *i as u64,
+                v => return Err(format!("rng_key: seed must be Int, got {}", v.type_name())),
+            };
+            Ok(Some(Value::Int(cjc_repro::philox::Key::from_seed(seed).to_i64())))
+        }
+        "rng_split" => {
+            if args.len() != 2 { return Err("rng_split requires 2 arguments: key, n".into()); }
+            let key = philox_key_arg("rng_split", &args[0])?;
+            let n = value_to_usize(&args[1])?;
+            let keys: Vec<Value> = key.split(n).into_iter().map(|k| Value::Int(k.to_i64())).collect();
+            Ok(Some(Value::Array(Rc::new(keys))))
+        }
+        "rng_fold_in" => {
+            if args.len() != 2 { return Err("rng_fold_in requires 2 arguments: key, data".into()); }
+            let key = philox_key_arg("rng_fold_in", &args[0])?;
+            let data = match &args[1] {
+                Value::Int(i) => *i as u64,
+                v => return Err(format!("rng_fold_in: data must be Int, got {}", v.type_name())),
+            };
+            Ok(Some(Value::Int(key.fold_in(data).to_i64())))
+        }
+        "rng_uniform" | "rng_normal" => {
+            if args.len() != 2 { return Err(format!("{name} requires 2 arguments: key, shape")); }
+            let key = philox_key_arg(name, &args[0])?;
+            let shape = value_to_shape(&args[1])?;
+            let total = shape
+                .iter()
+                .try_fold(1usize, |a, &d| a.checked_mul(d))
+                .ok_or_else(|| format!("{name}: shape {shape:?} overflows"))?;
+            let mut data = vec![0.0; total];
+            if name == "rng_uniform" {
+                key.fill_uniform_f64(0, &mut data);
+            } else {
+                key.fill_normal_f64(0, &mut data);
+            }
+            Ok(Some(Value::Tensor(Tensor::from_vec(data, &shape).map_err(|e| format!("{name}: {e}"))?)))
+        }
         // ── Distribution builtins ────────────────────────────────────
         "normal_cdf" => {
             if args.len() != 1 { return Err("normal_cdf requires 1 argument".into()); }
@@ -2828,6 +2881,20 @@ pub fn dispatch_builtin(name: &str, args: &[Value]) -> Result<Option<Value>, Str
             let df1 = match &args[1] { Value::Float(f) => *f, Value::Int(i) => *i as f64, _ => return Err("f_cdf: df1 must be a number".into()) };
             let df2 = match &args[2] { Value::Float(f) => *f, Value::Int(i) => *i as f64, _ => return Err("f_cdf: df2 must be a number".into()) };
             Ok(Some(Value::Float(crate::distributions::f_cdf(x, df1, df2))))
+        }
+        // Upper tails, accurate where `1.0 - chi2_cdf(..)` would round to 0 (journal 0042).
+        "chi2_sf" => {
+            if args.len() != 2 { return Err("chi2_sf requires 2 arguments (x, df)".into()); }
+            let x = match &args[0] { Value::Float(f) => *f, Value::Int(i) => *i as f64, _ => return Err("chi2_sf: x must be a number".into()) };
+            let df = match &args[1] { Value::Float(f) => *f, Value::Int(i) => *i as f64, _ => return Err("chi2_sf: df must be a number".into()) };
+            Ok(Some(Value::Float(crate::distributions::chi2_sf(x, df))))
+        }
+        "f_sf" => {
+            if args.len() != 3 { return Err("f_sf requires 3 arguments (x, df1, df2)".into()); }
+            let x = match &args[0] { Value::Float(f) => *f, Value::Int(i) => *i as f64, _ => return Err("f_sf: x must be a number".into()) };
+            let df1 = match &args[1] { Value::Float(f) => *f, Value::Int(i) => *i as f64, _ => return Err("f_sf: df1 must be a number".into()) };
+            let df2 = match &args[2] { Value::Float(f) => *f, Value::Int(i) => *i as f64, _ => return Err("f_sf: df2 must be a number".into()) };
+            Ok(Some(Value::Float(crate::distributions::f_sf(x, df1, df2))))
         }
         // ── Hypothesis test builtins ─────────────────────────────────
         "t_test" => {
@@ -3238,7 +3305,7 @@ pub fn dispatch_builtin(name: &str, args: &[Value]) -> Result<Option<Value>, Str
         "relu" => {
             if args.len() != 1 { return Err("relu requires 1 argument".into()); }
             match &args[0] {
-                Value::Float(f) => Ok(Some(Value::Float(f.max(0.0)))),
+                Value::Float(f) => Ok(Some(Value::Float(crate::extremum::relu(*f)))),
                 Value::Int(i) => Ok(Some(Value::Int((*i).max(0)))),
                 Value::Tensor(t) => Ok(Some(Value::Tensor(t.relu()))),
                 _ => Err(format!("relu requires a number or Tensor, got {}", args[0].type_name())),
@@ -3283,11 +3350,13 @@ pub fn dispatch_builtin(name: &str, args: &[Value]) -> Result<Option<Value>, Str
         "argmax" => {
             if args.len() != 1 { return Err("argmax requires 1 argument".into()); }
             let t = value_to_tensor(&args[0])?;
+            if t.len() == 0 { return Err("argmax: the tensor is empty, so it has no largest element".into()); }
             Ok(Some(Value::Int(t.argmax() as i64)))
         }
         "argmin" => {
             if args.len() != 1 { return Err("argmin requires 1 argument".into()); }
             let t = value_to_tensor(&args[0])?;
+            if t.len() == 0 { return Err("argmin: the tensor is empty, so it has no smallest element".into()); }
             Ok(Some(Value::Int(t.argmin() as i64)))
         }
         "clamp" => {
@@ -3982,7 +4051,7 @@ pub fn dispatch_builtin(name: &str, args: &[Value]) -> Result<Option<Value>, Str
             };
             let min_val = match &args[1] { Value::Float(f) => *f, Value::Int(i) => *i as f64, _ => return Err("clip_grad min must be numeric".into()) };
             let max_val = match &args[2] { Value::Float(f) => *f, Value::Int(i) => *i as f64, _ => return Err("clip_grad max must be numeric".into()) };
-            Ok(Some(Value::Float(val.max(min_val).min(max_val))))
+            Ok(Some(Value::Float(crate::extremum::clamp(val, min_val, max_val))))
         }
         // grad_scale: scales a gradient value by a scalar factor
         "grad_scale" => {
@@ -5106,9 +5175,16 @@ pub fn dispatch_builtin(name: &str, args: &[Value]) -> Result<Option<Value>, Str
             if breaks.is_empty() {
                 return Err("cut: breaks array must not be empty".into());
             }
+            if crate::stats::has_nan(&breaks) {
+                return Err("cut: a break is NaN".into());
+            }
             let mut sorted_breaks = breaks.clone();
-            sorted_breaks.sort_by(f64::total_cmp);
+            sorted_breaks.sort_by(crate::stats::order);
             let labels: Vec<Value> = data.iter().map(|&x| {
+                // NaN belongs to no bin: it is missing, as in R and pandas.
+                if x.is_nan() {
+                    return Value::Na;
+                }
                 // Find the bin
                 let label = if x <= sorted_breaks[0] {
                     format!("(-inf,{}]", sorted_breaks[0])
@@ -5141,6 +5217,9 @@ pub fn dispatch_builtin(name: &str, args: &[Value]) -> Result<Option<Value>, Str
             if n == 0 {
                 return Err("qcut: n_bins must be > 0".into());
             }
+            if crate::stats::has_nan(&data) {
+                return Err("qcut: the data holds a NaN, so it has no quantiles".into());
+            }
             // Compute quantile break points
             let mut breaks = Vec::with_capacity(n - 1);
             for i in 1..n {
@@ -5153,7 +5232,7 @@ pub fn dispatch_builtin(name: &str, args: &[Value]) -> Result<Option<Value>, Str
 
             // Re-dispatch to cut logic
             let mut sorted_breaks = breaks.clone();
-            sorted_breaks.sort_by(f64::total_cmp);
+            sorted_breaks.sort_by(crate::stats::order);
             let labels: Vec<Value> = data.iter().map(|&x| {
                 let label = if sorted_breaks.is_empty() || x <= sorted_breaks[0] {
                     format!("(-inf,{}]", sorted_breaks.first().copied().unwrap_or(x))

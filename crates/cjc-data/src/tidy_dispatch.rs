@@ -190,7 +190,7 @@ pub fn dispatch_tidy_method(
                 .pivot_wider(&id_refs, &names_from, &values_from)
                 .map_err(|e| format!("{e}"))?;
             // NullableFrame → fill nulls with defaults → TidyView
-            Ok(Some(wrap_view(nullable_frame.to_tidy_view_filled())))
+            Ok(Some(wrap_view(nullable_frame.try_to_tidy_view_filled().map_err(|e| format!("{e}"))?)))
         }
 
         // -- rename / relocate / drop_cols / bind ----------------------------
@@ -690,7 +690,7 @@ fn dispatch_join(
         "full_join" => {
             let suffix = crate::JoinSuffix::default();
             let nullable_frame = view.full_join(other, &on_pairs, &suffix).map_err(|e| format!("{e}"))?;
-            Ok(Some(wrap_view(nullable_frame.to_tidy_view_filled())))
+            Ok(Some(wrap_view(nullable_frame.try_to_tidy_view_filled().map_err(|e| format!("{e}"))?)))
         }
         _ => Ok(None),
     }
@@ -838,7 +838,7 @@ fn format_describe(df: &DataFrame) -> String {
                     continue;
                 }
                 let mut sorted = v.clone();
-                sorted.sort_by(|a, b| a.total_cmp(b));
+                sorted.sort_by(cjc_runtime::stats::order);
                 let mut acc = KahanAccumulatorF64::new();
                 for &x in v { acc.add(x); }
                 let mean = acc.finalize() / nrows as f64;
@@ -1206,12 +1206,10 @@ pub fn dispatch_tidy_builtin(name: &str, args: &[Value]) -> Result<Option<Value>
 
         "median" => {
             if args.len() != 1 { return Err("median requires 1 arg: numeric array".into()); }
-            let nums = value_to_f64_vec(&args[0])?;
-            if nums.is_empty() {
+            let mut sorted = value_to_f64_vec(&args[0])?;
+            if !crate::agg_kernels::sort_numbers(&mut sorted) {
                 return Ok(Some(Value::Float(f64::NAN)));
             }
-            let mut sorted = nums;
-            sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
             let mid = sorted.len() / 2;
             let med = if sorted.len() % 2 == 0 {
                 (sorted[mid - 1] + sorted[mid]) / 2.0
@@ -1251,7 +1249,10 @@ pub fn dispatch_tidy_builtin(name: &str, args: &[Value]) -> Result<Option<Value>
                 Value::Array(arr) => {
                     let mut seen = std::collections::BTreeSet::new();
                     for v in arr.iter() {
-                        seen.insert(format!("{v}"));
+                        seen.insert(match v {
+                            Value::Float(x) => format!("{}", x + 0.0),
+                            _ => format!("{v}"),
+                        });
                     }
                     Ok(Some(Value::Int(seen.len() as i64)))
                 }
@@ -1317,7 +1318,7 @@ pub fn dispatch_tidy_builtin(name: &str, args: &[Value]) -> Result<Option<Value>
             let nullable_frame = view
                 .pivot_wider(&id_refs, &names_from, &values_from)
                 .map_err(|e| format!("{e}"))?;
-            Ok(Some(wrap_view(nullable_frame.to_tidy_view_filled())))
+            Ok(Some(wrap_view(nullable_frame.try_to_tidy_view_filled().map_err(|e| format!("{e}"))?)))
         }
 
         // ------------------------------------------------------------------
@@ -1426,7 +1427,7 @@ pub fn dispatch_tidy_builtin(name: &str, args: &[Value]) -> Result<Option<Value>
                     let suffix = crate::JoinSuffix::default();
                     let nullable_frame = left.full_join(right, &on_pairs, &suffix)
                         .map_err(|e| format!("{e}"))?;
-                    Ok(Some(wrap_view(nullable_frame.to_tidy_view_filled())))
+                    Ok(Some(wrap_view(nullable_frame.try_to_tidy_view_filled().map_err(|e| format!("{e}"))?)))
                 }
                 _ => Ok(None),
             }
@@ -1452,10 +1453,8 @@ pub fn dispatch_tidy_builtin(name: &str, args: &[Value]) -> Result<Option<Value>
 
             let filled_col = match &df.columns[col_idx].1 {
                 Column::Int(v) => {
-                    // Int columns have no inline NA representation in the
-                    // dense storage; NullableColumn nulls are materialised as 0
-                    // by to_tidy_view_filled.  Accept the argument for API
-                    // consistency but leave the column unchanged.
+                    // An Int column has no missing cells: a join or a CSV file
+                    // with missing cells gives a Float column with NaN.
                     let _fill = match fill_val {
                         Value::Int(i) => *i,
                         Value::Float(f) => *f as i64,

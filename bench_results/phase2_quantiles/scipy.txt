@@ -1,0 +1,8 @@
+# new code
+SciPy 1.16.1, seed 1
+edge: 0 of 680 calls differ
+usual: 285 of 21000 calls differ
+  normal_ppf: 285 of 1000, for example normal_ppf(0.3910071053815094,) = -0.2766951308196327, SciPy -0.27669513113196703
+far quantile: 180 of 3000 calls differ
+  f_ppf: 180 of 1000, for example f_ppf(1e-12, 1.0, 1.0) = 2.4674011002723476e-24, SciPy 2.4672919351666766e-24
+large: 0 of 800 calls differ

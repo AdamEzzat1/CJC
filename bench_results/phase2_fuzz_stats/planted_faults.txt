@@ -1,0 +1,136 @@
+== none
+3000 programs, profile stats, seeds 0..3000: 2570 ran to a value in eval, 0 schedules, 1537 rewrites, 0 distinct disagreements, 16.7 s
+== missing
+3000 programs, profile stats, seeds 0..3000: 2570 ran to a value in eval, 0 schedules, 1438 rewrites, 5 distinct disagreements, 16.2 s
+
+#0 x4 first seed 324
+eval=DivisionByZero(runtime error [E#]: division by zero) | mir=Unsupported(runtime error: undefined function `bartlett_test`) | mir-opt=Unsupported(runtime error: undefined function `bartlett_test`) | mir-mono=Unsupported(runtime error: undefined function `bartlett_test`) | differ from eval: mir, mir-opt, mir-mono
+fn main() -> Any {
+    let v4 = len([bartlett_test([0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, (-0.75967)]).statistic, 0.0, 0.0]);
+    if (0 > (0 / 0)) {
+    }
+    []
+}
+
+
+#1 x4 first seed 1469
+eval=Index(runtime error [E#]: index # out of bounds for array of length #) | mir=Unsupported(runtime error: undefined function `bartlett_test`) | mir-opt=Unsupported(runtime error: undefined function `bartlett_test`) | mir-mono=Unsupported(runtime error: undefined function `bartlett_test`) | differ from eval: mir, mir-opt, mir-mono
+fn main() -> Any {
+    let mut v4 = bartlett_test([0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 2.45827]).statistic;
+    v4 = [0.0, 0.0][3];
+    []
+}
+
+
+#2 x1 first seed 2233
+eval=Other(runtime error: cor: zero variance in one or both arrays) | mir=Unsupported(runtime error: undefined function `bartlett_test`) | mir-opt=Unsupported(runtime error: undefined function `bartlett_test`) | mir-mono=Unsupported(runtime error: undefined function `bartlett_test`) | differ from eval: mir, mir-opt, mir-mono
+fn main() -> Any {
+    let v14 = bartlett_test([0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 2.20622]).p_value;
+    let mut v15 = 0.0;
+    v15 = cor([0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.0]);
+    []
+}
+
+
+#3 x1 first seed 1230
+eval=Other(runtime error: t_ppf: p must be in (#,#), got -#) | mir=Unsupported(runtime error: undefined function `bartlett_test`) | mir-opt=Unsupported(runtime error: undefined function `bartlett_test`) | mir-mono=Unsupported(runtime error: undefined function `bartlett_test`) | differ from eval: mir, mir-opt, mir-mono
+fn main() -> Any {
+    let o0 = [0.0, 0.0, bartlett_test([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 1.6010876121139561]).p_value, 0.0, 0.0, t_ppf((-1.0), 0.0), 0.0];
+    [o0]
+}
+
+
+#4 x135 first seed 16
+eval=value | mir=Unsupported(runtime error: undefined function `bartlett_test`) | mir-opt=Unsupported(runtime error: undefined function `bartlett_test`) | mir-mono=Unsupported(runtime error: undefined function `bartlett_test`) | differ from eval: mir, mir-opt, mir-mono
+fn main() -> Any {
+    let o0 = bartlett_test([0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 4.51847]).p_value;
+    [o0]
+}
+
+== cached
+3000 programs, profile stats, seeds 0..3000: 2570 ran to a value in eval, 0 schedules, 1535 rewrites, 1 distinct disagreements, 16.5 s
+
+#0 x2 first seed 102
+eval=value | mir=value | mir-opt=value | mir-mono=value | differ from eval: mir, mir-opt, mir-mono
+fn f1(p0: f64) -> f64 {
+    f_test([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.76366]).f_statistic
+}
+fn main() -> Any {
+    let o0 = f1(f1(0.0));
+    [o0]
+}
+
+== sort
+3000 programs, profile stats, seeds 0..3000: 2570 ran to a value in eval, 0 schedules, 1537 rewrites, 6 distinct disagreements, 16.5 s
+
+#0 x2 first seed 961
+rewrite Reorder of `iqr()` changes the result
+fn main() -> Any {
+    let o0 = iqr([0.0, 0.0, 3.0, 3.0, 2.0, 2.0, 0.0, 1.0]);
+    [o0]
+}
+
+
+#1 x5 first seed 201
+rewrite Reorder of `mad()` changes the result
+fn main() -> Any {
+    let mut v2 = 0.4;
+    v2 = mad([0.0, 0.0, v2, 0.0, 0.0, v2, 0.0, 9.89390052410833]);
+    let o0 = v2;
+    [o0]
+}
+
+
+#2 x5 first seed 318
+rewrite Reorder of `median()` changes the result
+fn main() -> Any {
+    let o0 = median([0.0, 0.0, 0.0, 0.0, 2.0, 4.0, 0.0, 2.0]);
+    [o0]
+}
+
+
+#3 x4 first seed 541
+rewrite Reorder of `mode()` changes the result
+fn main() -> Any {
+    let o0 = mode(ntile([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, (-0.13204)], 3));
+    [o0]
+}
+
+
+#4 x4 first seed 396
+rewrite Reorder of `quantile()` changes the result
+fn main() -> Any {
+    let o0 = quantile([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.39594], 0.8348348348348348);
+    [o0]
+}
+
+
+#5 x2 first seed 609
+rewrite Reorder of `trimmed_mean()` changes the result
+fn main() -> Any {
+    let o0 = trimmed_mean([0.0, 0.0, 0.0, 2.35228, 4.34034, 0.0, 4.31691, 0.0], 0.4);
+    [o0]
+}
+
+== pairs
+3000 programs, profile stats, seeds 0..3000: 2580 ran to a value in eval, 0 schedules, 1547 rewrites, 1 distinct disagreements, 13.4 s
+
+#0 x8 first seed 253
+rewrite Reorder of `kendall_cor()` changes the result
+fn main() -> Any {
+    let o0 = kendall_cor([0.0, 0.0, (-14.0)], [0.0, 0.0, 4.0]);
+    [o0]
+}
+
+== mode
+3000 programs, profile stats, seeds 0..3000: 2570 ran to a value in eval, 0 schedules, 1537 rewrites, 1 distinct disagreements, 13.3 s
+
+#0 x19 first seed 87
+rewrite Reorder of `mode()` changes the result
+fn main() -> Any {
+    let o0 = mode([0.0, 1.91542, 0.0, 2.82548, 0.0, (-4.39093), 0.0, (-0.55553)]);
+    [o0]
+}
+
+== formula
+3000 programs, profile stats, seeds 0..3000: 2570 ran to a value in eval, 0 schedules, 1537 rewrites, 0 distinct disagreements, 13.3 s

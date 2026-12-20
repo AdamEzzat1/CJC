@@ -83,6 +83,8 @@ members = [
     "bench/interp_micro",
     "bench/cana_pass_ordering",
     "demos/lendingclub",
+    "tools/cjc-detcheck",
+    "fuzz/difffuzz",
 ]
 exclude = ["fuzz", "python"]
 resolver = "2"
@@ -121,6 +123,9 @@ cjc-cli.workspace = true
 cjc-locke.workspace = true
 
 [dev-dependencies]
+# Determinism property checks shared with the cjc-detcheck binary (DAPP Phase 1
+# step 6). Dev-only: never a dependency of a shipped crate.
+cjc-detcheck = { path = "tools/cjc-detcheck" }
 bolero = "0.13.4"
 proptest = "1"
 tempfile = "3"

@@ -1,0 +1,34 @@
+# old code (f20243a)
+SciPy 1.16.1, seed 1
+  bartlett_test: 2000 calls, wrong: statistic 2000, p_value 2000
+  levene_test: 2000 calls, all agree
+  anova_oneway: 2000 calls, all agree
+  t_test: 2000 calls, all agree
+  t_test_two_sample: 2000 calls, all agree
+  t_test_paired: 2000 calls, all agree
+  f_test: 2000 calls, wrong: p_value 14
+  jarque_bera: 2000 calls, all agree
+  ks_test: 2000 calls, all agree
+  chi_squared_test: 2000 calls, all agree
+  cramers_v: 2000 calls, all agree
+  cohens_d: 2000 calls, all agree
+  eta_squared: 2000 calls, all agree
+    CJC 48.413636049114906, SciPy 2.619010188151101: bartlett_test([0.07781283712174002, -0.12791503300375884, 1.8706966084479901, 2.0102892069050347, -4.517487003782225, 1.6139915359831014, 0.2228662853
+    CJC -6.4876226748372296e+16, SciPy 0.10559028761360166: bartlett_test([0.07781283712174002, -0.12791503300375884, 1.8706966084479901, 2.0102892069050347, -4.517487003782225, 1.6139915359831014, 0.2228662853
+    CJC 1.0077164387830333, SciPy 0.9922835612169665: f_test([0.9894048688378413, 2.4623451019045715, 4.231223359797433, 0.07008636254541145, 3.9066436363466788, 0.6477262494285481, -2.52277257318498, 1.6
+# new code
+SciPy 1.16.1, seed 1
+  bartlett_test: 2000 calls, all agree
+  levene_test: 2000 calls, all agree
+  anova_oneway: 2000 calls, all agree
+  t_test: 2000 calls, all agree
+  t_test_two_sample: 2000 calls, all agree
+  t_test_paired: 2000 calls, all agree
+  f_test: 2000 calls, wrong: p_value 14
+  jarque_bera: 2000 calls, all agree
+  ks_test: 2000 calls, all agree
+  chi_squared_test: 2000 calls, all agree
+  cramers_v: 2000 calls, all agree
+  cohens_d: 2000 calls, all agree
+  eta_squared: 2000 calls, all agree
+    CJC 1.0077164387830333, SciPy 0.9922835612169665: f_test([0.9894048688378413, 2.4623451019045715, 4.231223359797433, 0.07008636254541145, 3.9066436363466788, 0.6477262494285481, -2.52277257318498, 1.6

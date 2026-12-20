@@ -1,0 +1,22 @@
+NumPy 2.2.6, seed 1
+clamp: 354 of 2000 differ
+argmax: 348 of 2000 differ
+argmin: 348 of 2000 differ
+cummax: 354 of 2000 differ
+cummin: 354 of 2000 differ
+window_max: 250 of 2000 differ
+window_min: 250 of 2000 differ
+  [(-0.0), ninf, nan, inf, (0.0), (0.0), (5e-324)] clamp(t1994, (-2.0), (-1.8))
+    CJC [-1.8 -2.  -2.  -1.8 -1.8 -1.8 -1.8], NumPy [-1.8 -2.   nan -1.8 -1.8 -1.8 -1.8]
+  [(-0.0), ninf, nan, inf, (0.0), (0.0), (5e-324)] argmax(t1994)
+    CJC [3.], NumPy [2.]
+  [(-0.0), ninf, nan, inf, (0.0), (0.0), (5e-324)] argmin(t1994)
+    CJC [1.], NumPy [2.]
+  [(-0.0), ninf, nan, inf, (0.0), (0.0), (5e-324)] cummax(a1994)
+    CJC [-0. -0. -0. inf inf inf inf], NumPy [-0. -0. nan nan nan nan nan]
+  [(-0.0), ninf, nan, inf, (0.0), (0.0), (5e-324)] cummin(a1994)
+    CJC [ -0. -inf -inf -inf -inf -inf -inf], NumPy [ -0. -inf  nan  nan  nan  nan  nan]
+  [(-0.0), ninf, nan, inf, (0.0), (0.0), (5e-324)] window_max(a1994, 7)
+    CJC [inf], NumPy [nan]
+  [(-0.0), ninf, nan, inf, (0.0), (0.0), (5e-324)] window_min(a1994, 7)
+    CJC [-inf], NumPy [nan]

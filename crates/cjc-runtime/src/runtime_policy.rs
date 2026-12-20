@@ -408,8 +408,37 @@ fn decide_sustained(
 
 #[cfg(feature = "parallel")]
 fn is_sustained_now() -> bool {
+    if let Some(forced) = FORCED_THROTTLE.with(|f| {
+        let mut f = f.borrow_mut();
+        f.as_mut().map(|(pattern, next)| {
+            let v = pattern[*next % pattern.len()];
+            *next += 1;
+            v
+        })
+    }) {
+        return forced;
+    }
     let now = std::time::Instant::now();
     ADAPTIVE.with(|s| decide_sustained(&mut s.borrow_mut(), now, SUSTAIN_WINDOW, IDLE_RESET))
+}
+
+#[cfg(feature = "parallel")]
+thread_local! {
+    /// Injected burst/sustain decisions, cycled per parallel call (tests only).
+    static FORCED_THROTTLE: RefCell<Option<(Vec<bool>, usize)>> = const { RefCell::new(None) };
+}
+
+/// Test hook for the thermal-layer contract (DAPP Phase 1 step 3): make this
+/// thread's burst/sustain decisions follow `pattern` (cycled, one entry per
+/// parallel call; `true` = throttle to the cap) instead of the wall clock.
+/// `None` or an empty pattern restores the clock. Has no effect without the
+/// `parallel` feature or when the cap is not below the core count.
+#[doc(hidden)]
+pub fn force_throttle_pattern(pattern: Option<Vec<bool>>) {
+    #[cfg(feature = "parallel")]
+    FORCED_THROTTLE.with(|f| *f.borrow_mut() = pattern.filter(|p| !p.is_empty()).map(|p| (p, 0)));
+    #[cfg(not(feature = "parallel"))]
+    let _ = pattern;
 }
 
 /// Reset the burst timer (e.g. between test runs on a reused thread).
@@ -452,7 +481,7 @@ fn capped_pool(cap: usize) -> Option<&'static rayon::ThreadPool> {
 /// concurrently, never the per-element math (reductions keep their fixed
 /// within-row order), so output is bit-identical regardless of this decision.
 #[cfg(feature = "parallel")]
-pub fn run_parallel<R, F>(work: F) -> R
+pub(crate) fn run_parallel<R, F>(work: F) -> R
 where
     R: Send,
     F: FnOnce() -> R + Send,
@@ -478,7 +507,7 @@ where
 
 /// No-parallel fallback: run inline.
 #[cfg(not(feature = "parallel"))]
-pub fn run_parallel<R, F>(work: F) -> R
+pub(crate) fn run_parallel<R, F>(work: F) -> R
 where
     F: FnOnce() -> R,
 {

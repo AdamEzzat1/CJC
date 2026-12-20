@@ -1,0 +1,62 @@
+20000 programs, profile tensor, seeds 0..20000: 15372 ran to a value in eval, 6 distinct disagreements, 68.4 s
+
+#0 x1 first seed 5061
+eval=Unsupported(invalid operation: softmax requires at least #-D tensor) | mir=value | mir-opt=Unsupported(invalid operation: softmax requires at least #-D tensor) | apart: more than one
+fn main() -> Any {
+    if (((-9223372036854775807 - 1) % 7) > 0) {
+    } else {
+        let v9 = Tensor.from_vec([1.0], []).softmax();
+    }
+    []
+}
+
+
+#1 x1 first seed 12284
+eval=Unsupported(runtime error: max_axis currently requires a #D tensor) | mir=value | mir-opt=Unsupported(runtime error: max_axis currently requires a #D tensor) | apart: more than one
+fn main() -> Any {
+    if (2 >= (2 + ((-13) % 2))) {
+        let mut v8 = Tensor.from_vec([1.0, 1.0], [2]);
+        v8 = (Tensor.from_vec([1.0, 1.0, 1.0, 1.0, 1.0], [5]).max_axis(0) - Tensor.from_vec([1.0, 1.0], [2]));
+    }
+    []
+}
+
+
+#2 x1 first seed 995
+eval=Unsupported(runtime error: mean_axis currently requires a #D tensor) | mir=value | mir-opt=Unsupported(runtime error: mean_axis currently requires a #D tensor) | apart: more than one
+fn main() -> Any {
+    if (0 >= ((-9223372036854775807) % (-9223372036854775807 - 1))) {
+        let mut v2 = Tensor.from_vec([1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0], [5, 2, 2]);
+        v2 = (Tensor.from_vec([1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0], [5, 2, 1]) + Tensor.from_vec([1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0], [5, 3, 2]).mean_axis(0));
+    }
+    []
+}
+
+
+#3 x1 first seed 1830
+eval=value | mir=Unsupported(runtime error: min_axis currently requires a #D tensor) | mir-opt=value | apart: more than one
+fn main() -> Any {
+    let mut v7 = false;
+    v7 = ((((-13) % (-9223372036854775807 - 1)) ** 1) == 9223372036854775807);
+    let v12 = (if v7 { Tensor.from_vec([1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0], [3, 3, 2]).min_axis(0).mean() } else { 0.0 });
+    []
+}
+
+
+#4 x65 first seed 790
+eval=value | mir=value | mir-opt=value | apart: eval
+fn main() -> Any {
+    let mut v5 = 0;
+    let v7 = 2;
+    v5 = ((-v7) % 3);
+    [v5]
+}
+
+
+#5 x110 first seed 17
+eval=value | mir=value | mir-opt=value | apart: more than one
+fn main() -> Any {
+    [(0 - ((-1) % 9223372036854775807))]
+}
+
+rc 1

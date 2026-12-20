@@ -1,0 +1,3 @@
+5970 graphs, 2446 also as scripts, 0 new kinds of disagreement
+known gap, 85 graphs: ln: g / x against g * (1 / x)
+known gap, 222 graphs: silu: x * s against x / (1 + exp(-x))

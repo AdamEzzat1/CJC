@@ -1,0 +1,15 @@
+gate: 3 variants bit-identical to the library kernel (serial and banded)
+rounds=15; median CI = order statistics 4..12 (1-based)
+case       variant             median  GFLOP/s   ratio          95% CI  verdict
+s64        c0                 21.52us    24.36   1.000   1.000-1.000    champion
+s64        c0-aa              20.36us    25.75   1.009   0.738-1.246    A/A ok
+s64        api-sim            37.37us    14.03   1.688   1.477-1.798    worse
+s128       c0                244.77us    17.14   1.000   1.000-1.000    champion
+s128       c0-aa             211.23us    19.86   0.885   0.750-0.976    A/A FAIL: case VOID
+s128       api-sim           328.33us    12.77   1.341   1.134-1.425    void
+s256       c0                 1.355ms    24.77   1.000   1.000-1.000    champion
+s256       c0-aa              1.428ms    23.49   1.024   0.967-1.160    A/A ok
+s256       api-sim            1.941ms    17.29   1.516   1.215-1.553    worse
+s512       c0                12.549ms    21.39   1.000   1.000-1.000    champion
+s512       c0-aa             12.843ms    20.90   0.954   0.932-1.119    A/A ok
+s512       api-sim           14.092ms    19.05   1.073   0.968-1.306    noise

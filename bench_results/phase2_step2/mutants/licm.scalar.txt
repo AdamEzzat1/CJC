@@ -1,0 +1,1 @@
+10000 programs, profile scalar, seeds 20000000..20010000: 8896 ran to a value in eval, 0 schedules, 0 rewrites, 0 distinct disagreements, 34.7 s

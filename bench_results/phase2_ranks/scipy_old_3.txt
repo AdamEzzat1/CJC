@@ -1,0 +1,50 @@
+SciPy 1.16.1, seed 3: 8073 of 25671 calls differ
+  rank: 761 of 2000
+  dense_rank: 761 of 2000
+  row_number: 596 of 2000
+  ntile: 358 of 2000
+  percent_rank: 761 of 2000
+  cume_dist: 761 of 2000
+  percentile_rank: 451 of 2000
+  mode: 150 of 2000
+  mann_whitney: 900 of 2000
+  kruskal_wallis: 900 of 2000
+  spearman_cor: 840 of 1851
+  kendall_cor: 834 of 1851
+  wilcoxon: 0 of 1969
+  a = [(0.0), (-0.0)], b = [(0.0), (1.0)]: mann_whitney(a20, b20).u_statistic
+    CJC 0.5
+    SciPy [1.]
+  a = [(0.0), (-0.0)], b = [(0.0), (1.0)]: kruskal_wallis(a20, b20).h_statistic
+    CJC 1.3499999999999979
+    SciPy [0.6]
+  a = [(0.0), (-0.0)], b = [(0.0), (1.0)]: rank(a20)
+    CJC [2, 1]
+    SciPy [1.5 1.5]
+  a = [(0.0), (-0.0)], b = [(0.0), (1.0)]: dense_rank(a20)
+    CJC [2, 1]
+    SciPy [1. 1.]
+  a = [(0.0), (-0.0)], b = [(0.0), (1.0)]: row_number(a20)
+    CJC [2, 1]
+    SciPy [1. 2.]
+  a = [(0.0), (-0.0)], b = [(0.0), (1.0)]: ntile(a20, 2)
+    CJC [2, 1]
+    SciPy [1. 2.]
+  a = [(0.0), (-0.0)], b = [(0.0), (1.0)]: percent_rank(a20)
+    CJC [1, 0]
+    SciPy [0.5 0.5]
+  a = [(0.0), (-0.0)], b = [(0.0), (1.0)]: cume_dist(a20)
+    CJC [1, 0.5]
+    SciPy [1. 1.]
+  a = [(0.0), (-0.0)], b = [(0.0), (1.0)]: percentile_rank(a20, (0.0))
+    CJC 0.75
+    SciPy [0.5]
+  a = [(0.0), (1.0), (1.0)], b = [(-0.0), (1.0), (0.0)]: spearman_cor(a311, b311)
+    CJC 0.8660254037844387
+    SciPy [0.5]
+  a = [(0.0), (1.0), (1.0)], b = [(-0.0), (1.0), (0.0)]: kendall_cor(a311, b311)
+    CJC 0.8164965809277261
+    SciPy [0.5]
+  a = [(0.0), (-2.5), (-0.0)], b = [(-0.0), (0.0), (1.0)]: mode(a560)
+    CJC -2.5
+    SciPy [0.]

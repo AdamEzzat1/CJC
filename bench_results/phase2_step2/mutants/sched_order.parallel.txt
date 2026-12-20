@@ -1,0 +1,41 @@
+60 programs, profile parallel, seeds 20000000..20000060: 60 ran to a value in eval, 315 schedules, 0 rewrites, 3 distinct disagreements, 32.1 s
+
+#0 x13 first seed 20000001
+eval=value | mir=value | mir-opt=value | mir-mono=value | differ from eval: mir, mir-opt, mir-mono
+fn main() -> Any {
+    let o0 = Tensor.randn([320, 320]).matmul(Tensor.randn([320, 320]));
+    [o0]
+}
+
+
+#1 x1 first seed 20000029
+eval=value | mir=value | mir-opt=value | mir-mono=value | differ from eval: mir-opt
+fn main() -> Any {
+    let v0 = Tensor.randn([25, 64, 64]);
+    let v1 = Tensor.randn([25, 64, 64]);
+    let v2 = Tensor.randn([320, 320]).matmul(Tensor.randn([320, 320]));
+    let v3 = v2.matmul(v2);
+    let v4 = Tensor.randn([25, 64, 64]).bmm(v1);
+    let o0 = v0.binned_sum();
+    let o1 = v1.binned_sum();
+    let o2 = v2.mean();
+    let o3 = v3.sum();
+    let o4 = v4;
+    [o0, o1, o2, o3, o4]
+}
+
+
+#2 x1 first seed 20000002
+eval=value | mir=value | mir-opt=value | mir-mono=value | differ from eval: mir-opt, mir-mono
+fn main() -> Any {
+    let v0 = Tensor.randn([320, 320]);
+    let v1 = Tensor.randn([25, 64, 64]);
+    let v2 = v0.matmul(v0);
+    let v3 = v2.matmul(Tensor.randn([320, 320]));
+    let o0 = v0;
+    let o1 = v1.sum();
+    let o2 = v2;
+    let o3 = v3.sum();
+    [o0, o1, o2, o3]
+}
+

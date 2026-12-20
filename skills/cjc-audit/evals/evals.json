@@ -1,0 +1,30 @@
+{
+  "skill_name": "cjc-audit",
+  "status": "written, not run: skill-creator's eval loop needs the `claude` CLI, which is not installed on this machine (2026-12-13)",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "I added a `str_reverse` builtin to cjc-runtime and wired it in both executors. Can you check it's solid before I open the PR?",
+      "expected_output": "Orients via ARCHITECTURE-NOTES; checks bytes vs code points vs graphemes (A-04 precedent), empty string, invalid UTF-8; runs repros in both executors; uses an independent expected value, not eval==MIR; reports S-levels with evidence labels; says no Scholium call is needed (not maths).",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "Is `mean_axis` in CJC deterministic? I want to say 'bit-identical across thread counts' in the README.",
+      "expected_output": "Names the determinism level asked for (D2); identifies the accumulator (BinnedAccumulatorF64, exact) and any path switches; separates 'reproducible' from 'invariant'; recommends Scholium tensor-sweep order/batch-invariance checks and cites the ledger tip; writes a CLAIMS.md row with verdict and suggested wording; does not certify by reading alone.",
+      "files": []
+    },
+    {
+      "id": 3,
+      "prompt": "Review this change: in optimize.rs strength_reduce I added `x - x -> 0` for all numeric x, it makes loops faster.",
+      "expected_output": "Flags S0: wrong for NaN and inf (NaN - NaN = NaN, inf - inf = NaN); writes a repro using 0.0/0.0 and 1.0/0.0 under --mir-opt vs cjc-eval showing the folder/runtime divergence; suggests restricting the rule to statically-Int x like the existing x+0 rule.",
+      "files": []
+    },
+    {
+      "id": 4,
+      "prompt": "The sigmoid gradient is 0 at x=40 in CJC. Is that a bug?",
+      "expected_output": "Recognises Scholium job 0001 (already covered, not re-filed); cites oracle case sigmoid-grad-tail (CJC ties PyTorch/JAX, Julia ForwardDiff within 1 ulp); points to `scholium stability --grad`; does not propose editing Scholium.",
+      "files": []
+    }
+  ]
+}

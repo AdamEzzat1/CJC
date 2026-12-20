@@ -1,0 +1,7 @@
+no key bump between rounds -> test result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 30 filtered out; finished in 0.00s
+split shares the data domain -> test result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 30 filtered out; finished in 0.00s
+fill ignores start offset -> test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+normal takes sin for even -> test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+uniform 52-bit mapping -> test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+library mul_add (appended to cjc-runtime/src/tensor.rs) -> test result: FAILED. 5 passed; 1 failed (tensor.rs:2945: mul_add)
+library f64 exp (appended to cjc-runtime/src/tensor.rs) -> test result: FAILED. 5 passed; 1 failed (tensor.rs:2945: exp())

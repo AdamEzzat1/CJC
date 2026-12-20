@@ -1,0 +1,22 @@
+[package]
+name = "cjc-asm-gap"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Phase 0 assembly gap analysis: CJC kernels and idiomatic Rust teacher kernels in one crate, one set of codegen flags"
+
+# Standalone, like bench/baseline: not a workspace member, never a dependency of a shipped crate.
+[workspace]
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+cjc-runtime = { path = "../../crates/cjc-runtime" }
+cjc-repro = { path = "../../crates/cjc-repro" }
+
+# Same release settings as the root workspace (Cargo.toml:158-160).
+[profile.release]
+lto = true
+codegen-units = 1
+debug = false

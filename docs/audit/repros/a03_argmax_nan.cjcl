@@ -1,0 +1,7 @@
+// A-03: argmax skips NaN. Observed 0, 0, 1; NumPy/Julia give 1, 0, 2
+fn main() {
+    let n = 0.0 / 0.0;
+    print(argmax(Tensor.from_vec([3.0, n, 1.0, 2.0], [4])));
+    print(argmax(Tensor.from_vec([n, n], [2])));
+    print(argmax(Tensor.from_vec([1.0, 5.0, n], [3])));
+}

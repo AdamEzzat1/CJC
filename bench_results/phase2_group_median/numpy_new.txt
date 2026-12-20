@@ -1,0 +1,1 @@
+100000 groups, NumPy 2.2.6: 0 differ, 0 panic

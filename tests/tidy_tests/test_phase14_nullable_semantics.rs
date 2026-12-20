@@ -154,12 +154,10 @@ fn test_nullable_frame_to_dataframe_filled() {
     ));
     frame.columns.push(("x".into(), nc));
     let df = frame.to_dataframe_filled();
-    // null position gets 0 fill for Int
-    if let Column::Int(v) = df.get_column("x").unwrap() {
-        assert_eq!(v[0], 10);
-        assert_eq!(v[1], 0); // null fill = 0
-        assert_eq!(v[2], 30);
-    }
+    // Int has no missing value, so the column becomes Float with NaN (journal 0023).
+    let Column::Float(v) = df.get_column("x").unwrap() else { panic!("expected Float") };
+    assert_eq!((v[0], v[2]), (10.0, 30.0));
+    assert!(v[1].is_nan());
 }
 
 #[test]

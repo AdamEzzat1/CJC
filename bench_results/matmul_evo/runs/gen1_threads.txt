@@ -1,0 +1,27 @@
+gate: 6 variants bit-identical to the library kernel (serial and banded)
+rounds=9; median CI = order statistics 2..8 (1-based)
+case       variant             median  GFLOP/s   ratio          95% CI  verdict
+t8:256     c0                611.39us    54.88   1.000   1.000-1.000    champion
+t8:256     g2-z8x8           614.98us    54.56   1.008   1.001-1.109    worse
+t8:256     g3-resident       736.22us    45.58   1.076   0.878-2.120    noise
+t8:256     g4-res-nopk       638.71us    52.53   0.891   0.767-1.422    noise
+t8:256     c0-b16            670.50us    50.04   1.003   0.848-1.614    noise
+t8:256     c0-b64            708.50us    47.36   1.104   0.873-1.339    noise
+t8:512     c0                 3.992ms    67.24   1.000   1.000-1.000    champion
+t8:512     g2-z8x8            4.333ms    61.95   0.999   0.953-1.248    noise
+t8:512     g3-resident        4.058ms    66.15   1.017   0.901-1.160    noise
+t8:512     g4-res-nopk        4.103ms    65.43   1.010   0.956-1.310    noise
+t8:512     c0-b16             3.896ms    68.89   0.994   0.915-1.073    noise
+t8:512     c0-b64             3.818ms    70.31   0.961   0.878-1.102    noise
+t4:256     c0                646.09us    51.93   1.000   1.000-1.000    champion
+t4:256     g2-z8x8           595.81us    56.32   0.978   0.887-1.031    noise
+t4:256     g3-resident       578.07us    58.05   0.932   0.824-1.243    noise
+t4:256     g4-res-nopk       592.72us    56.61   0.922   0.788-1.273    noise
+t4:256     c0-b16            566.84us    59.20   0.870   0.804-1.192    noise
+t4:256     c0-b64            585.50us    57.31   1.060   0.894-1.126    noise
+t4:512     c0                 4.447ms    60.36   1.000   1.000-1.000    champion
+t4:512     g2-z8x8            4.561ms    58.86   1.013   0.975-1.104    noise
+t4:512     g3-resident        4.913ms    54.64   1.052   1.040-1.167    worse
+t4:512     g4-res-nopk        5.119ms    52.44   1.098   1.068-1.291    worse
+t4:512     c0-b16             4.632ms    57.96   1.021   0.967-1.079    noise
+t4:512     c0-b64             5.087ms    52.77   1.135   1.014-1.207    worse

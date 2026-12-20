@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "rustc-basics": {
+      "commit": "92ded2dd7e5bd291ad798571dfca5b226b229a2c",
+      "computedHash": "caa923b189bd5aa6f07da7a3b495f636b45e819ac3a0d0a8cba1c5cce84048e0",
+      "skillPath": "skills/rust/rustc-basics/SKILL.md",
+      "source": "mohitmishra786/low-level-dev-skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

@@ -1,0 +1,30 @@
+10000 programs, profile tensor, seeds 0..10000: 7603 ran to a value in eval, 3 distinct disagreements, 26.4 s
+
+#0 x1 first seed 3846
+eval=DivisionByZero(runtime error [E#]: division by zero) | mir=DivisionByZero(runtime error [E#]: division by zero) | mir-opt=Unsupported(runtime error: undefined variable `out`) | apart: mir-opt
+let v6 = (0 != (0 / 0));
+let out = [];
+fn main() -> Any {
+    out
+}
+
+
+#1 x669 first seed 2
+eval=value | mir=value | mir-opt=Unsupported(runtime error: undefined variable `out`) | apart: mir-opt
+let out = [];
+fn main() -> Any {
+    out
+}
+
+
+#2 x3 first seed 3402
+eval=value | mir=value | mir-opt=value | apart: mir-opt
+let v3 = 0.0;
+if true {
+    let v3 = (0.0 % v3);
+}
+let out = [(0.0 >= (if false { 0.0 } else { v3 }))];
+fn main() -> Any {
+    out
+}
+

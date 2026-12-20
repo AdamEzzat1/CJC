@@ -6,6 +6,25 @@
 use cjc_repro::dmath::DetMath;
 use std::f64::consts::PI;
 
+// ─── Missing values ──────────────────────────────────────────────────
+
+/// The values a chart can show. NaN and infinities are missing.
+pub fn finite(values: &[f64]) -> Vec<f64> {
+    values.iter().copied().filter(|v| v.is_finite()).collect()
+}
+
+/// The points a chart can show: both values are finite.
+pub fn finite_pairs(x: &[f64], y: &[f64]) -> (Vec<f64>, Vec<f64>) {
+    x.iter().zip(y).filter(|(x, y)| x.is_finite() && y.is_finite()).unzip()
+}
+
+/// The finite values in order.
+pub(crate) fn sorted(values: &[f64]) -> Vec<f64> {
+    let mut sorted = finite(values);
+    sorted.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    sorted
+}
+
 // ─── KDE ─────────────────────────────────────────────────────────────
 
 /// Silverman's rule-of-thumb bandwidth for Gaussian KDE.
@@ -33,6 +52,7 @@ pub fn kde(values: &[f64], n_points: usize) -> (Vec<f64>, Vec<f64>) {
 
 /// KDE with optional bandwidth override.
 pub fn kde_bw(values: &[f64], n_points: usize, bw_override: Option<f64>) -> (Vec<f64>, Vec<f64>) {
+    let values = &finite(values)[..];
     if values.is_empty() {
         return (vec![], vec![]);
     }
@@ -83,11 +103,7 @@ pub fn kde_with_bandwidth(values: &[f64], n_points: usize, bw: f64) -> (Vec<f64>
 /// Returns `(sorted_values, cumulative_probabilities)`.
 /// Each `cumulative_probabilities[i] = (i + 1) / n`.
 pub fn ecdf(values: &[f64]) -> (Vec<f64>, Vec<f64>) {
-    if values.is_empty() {
-        return (vec![], vec![]);
-    }
-    let mut sorted: Vec<f64> = values.to_vec();
-    sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let sorted = sorted(values);
     let n = sorted.len() as f64;
     let probs: Vec<f64> = (1..=sorted.len()).map(|i| i as f64 / n).collect();
     (sorted, probs)
@@ -118,8 +134,7 @@ pub fn quantile(sorted: &[f64], q: f64) -> f64 {
 
 /// Five-number summary: (min, q1, median, q3, max).
 pub fn five_number_summary(values: &[f64]) -> (f64, f64, f64, f64, f64) {
-    let mut sorted: Vec<f64> = values.to_vec();
-    sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let sorted = sorted(values);
     let min = sorted.first().copied().unwrap_or(0.0);
     let max = sorted.last().copied().unwrap_or(0.0);
     let q1 = quantile(&sorted, 0.25);
@@ -149,8 +164,7 @@ pub struct BoxStats {
 
 /// Compute box plot statistics from raw (unsorted) values.
 pub fn box_stats(values: &[f64]) -> BoxStats {
-    let mut sorted: Vec<f64> = values.to_vec();
-    sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let sorted = sorted(values);
 
     let q1 = quantile(&sorted, 0.25);
     let median = quantile(&sorted, 0.5);
@@ -183,11 +197,10 @@ pub fn box_stats(values: &[f64]) -> BoxStats {
 /// (near the whiskers) inward toward the median. Each successive box
 /// represents a halving of the data (letter values: M, F, E, D, ...).
 pub fn letter_value_stats(values: &[f64]) -> Vec<(f64, f64)> {
-    if values.is_empty() {
+    let sorted = sorted(values);
+    if sorted.is_empty() {
         return vec![];
     }
-    let mut sorted: Vec<f64> = values.to_vec();
-    sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
 
     let n = sorted.len();
     // Number of letter-value levels: floor(log2(n)), minimum 1.
@@ -252,7 +265,7 @@ pub fn swarm_offsets(values: &[f64], point_radius: f64, max_width: f64) -> Vec<f
 
     // Sort indices by value.
     let mut indices: Vec<usize> = (0..n).collect();
-    indices.sort_by(|&a, &b| values[a].partial_cmp(&values[b]).unwrap_or(std::cmp::Ordering::Equal));
+    indices.sort_by(|&a, &b| cjc_runtime::stats::order(&values[a], &values[b]));
 
     let mut offsets = vec![0.0; n];
     // Track placed positions grouped by "row" (y-bin).
@@ -305,6 +318,7 @@ pub fn swarm_offsets(values: &[f64], point_radius: f64, max_width: f64) -> Vec<f
 ///
 /// Returns `(slope, intercept, r_squared)`.
 pub fn linear_regression(x: &[f64], y: &[f64]) -> (f64, f64, f64) {
+    let (x, y) = finite_pairs(x, y);
     let n = x.len().min(y.len()) as f64;
     if n < 2.0 {
         return (0.0, 0.0, 0.0);
@@ -432,7 +446,8 @@ pub fn distance_matrix(data: &[&[f64]]) -> Vec<Vec<f64>> {
 
 /// Hierarchical agglomerative clustering.
 ///
-/// Returns merge steps in order of increasing distance.
+/// Returns merge steps in order of increasing distance. A NaN says nothing about a distance, so
+/// such clusters are merged last, at the height of the merge before.
 pub fn hierarchical_cluster(dist: &[Vec<f64>], linkage: Linkage) -> Vec<MergeStep> {
     let n = dist.len();
     if n < 2 {
@@ -440,7 +455,9 @@ pub fn hierarchical_cluster(dist: &[Vec<f64>], linkage: Linkage) -> Vec<MergeSte
     }
 
     // Mutable copy of distance matrix.
-    let mut d: Vec<Vec<f64>> = dist.to_vec();
+    let mut d: Vec<Vec<f64>> =
+        dist.iter().map(|r| r.iter().map(|&v| if v.is_nan() { f64::INFINITY } else { v }).collect()).collect();
+    let mut height = 1.0;
     let mut active: Vec<bool> = vec![true; n];
     let mut sizes: Vec<usize> = vec![1; n];
     let mut merges = Vec::with_capacity(n - 1);
@@ -448,8 +465,9 @@ pub fn hierarchical_cluster(dist: &[Vec<f64>], linkage: Linkage) -> Vec<MergeSte
     for _ in 0..(n - 1) {
         // Find the closest pair of active clusters.
         let mut best_d = f64::INFINITY;
-        let mut best_i = 0;
-        let mut best_j = 0;
+        // Without a finite distance, the first two active clusters.
+        let mut first = (0..n).filter(|&i| active[i]);
+        let (mut best_i, mut best_j) = (first.next().unwrap(), first.next().unwrap());
         for i in 0..n {
             if !active[i] { continue; }
             for j in (i + 1)..n {
@@ -462,11 +480,14 @@ pub fn hierarchical_cluster(dist: &[Vec<f64>], linkage: Linkage) -> Vec<MergeSte
             }
         }
 
+        if best_d.is_finite() {
+            height = best_d;
+        }
         let new_size = sizes[best_i] + sizes[best_j];
         merges.push(MergeStep {
             left: best_i,
             right: best_j,
-            distance: best_d,
+            distance: height,
             size: new_size,
         });
 
@@ -542,7 +563,8 @@ pub fn kde_2d(
     y: &[f64],
     grid_size: usize,
 ) -> (Vec<f64>, Vec<f64>, Vec<Vec<f64>>) {
-    let n = x.len().min(y.len());
+    let (x, y) = finite_pairs(x, y);
+    let n = x.len();
     if n < 2 || grid_size == 0 {
         return (vec![], vec![], vec![]);
     }
@@ -605,7 +627,7 @@ pub fn contour_levels(density: &[Vec<f64>], n_levels: usize) -> Vec<f64> {
         return vec![0.0; n_levels];
     }
 
-    vals.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    vals.sort_by(|a, b| a.partial_cmp(b).unwrap());
 
     // Evenly spaced percentiles from ~10% to ~90%.
     (0..n_levels)

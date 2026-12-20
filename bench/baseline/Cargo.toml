@@ -1,0 +1,28 @@
+[package]
+name = "cjc-baseline-bench"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Phase 0 baseline benchmark: CJC kernels and CJC-Lang programs vs idiomatic Rust (rustc/LLVM) and Julia"
+
+# Standalone on purpose: not a member of the root workspace (so adding it does not touch the
+# root Cargo.toml or Cargo.lock), and never a dependency of any shipped crate.
+[workspace]
+
+[[bin]]
+name = "baseline"
+path = "src/main.rs"
+
+[dependencies]
+cjc-runtime = { path = "../../crates/cjc-runtime" }
+cjc-repro = { path = "../../crates/cjc-repro" }
+cjc-parser = { path = "../../crates/cjc-parser" }
+cjc-mir-exec = { path = "../../crates/cjc-mir-exec" }
+cjc-eval = { path = "../../crates/cjc-eval" }
+
+# Same release settings as the root workspace (Cargo.toml:158-160), so CJC's kernels are
+# compiled here exactly as they are in the shipped binary.
+[profile.release]
+lto = true
+codegen-units = 1
+debug = false

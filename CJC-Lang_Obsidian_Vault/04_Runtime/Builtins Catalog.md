@@ -40,12 +40,13 @@ From README and survey:
 |---|---|---|
 | Mathematics | 19+ | `sqrt`, `log`, `exp`, `sin`, `cos`, `tan`, `asin`, `atan2`, `abs`, `clamp`, `hypot`, `pow` |
 | Statistics | 35+ | `mean`, `sd`, `variance`, `median`, `quantile`, `rank`, `cor`, `cov`, `z_score`, `min`, `max` |
-| Distributions | 24 | `normal_pdf`, `normal_cdf`, `normal_ppf`, `t_cdf`, `chi2_cdf`, `beta_pdf`, `gamma_cdf`, `f_cdf`, `binomial_pmf`, `weibull_pdf`, ... |
+| Distributions | 26 | `normal_pdf`, `normal_cdf`, `normal_ppf`, `t_cdf`, `chi2_cdf`, `chi2_sf`, `beta_pdf`, `gamma_cdf`, `f_cdf`, `f_sf`, `binomial_pmf`, `weibull_pdf`, ... |
 | Hypothesis tests | 24 | `t_test`, `t_test_two_sample`, `t_test_paired`, `wilcoxon_signed_rank`, `anova_oneway`, `chi_squared_test`, `adf_test`, `tukey_hsd` |
 | Linear algebra | 9+ | `matmul`, `dot`, `cross`, `norm`, `det`, `solve`, `lstsq`, `eigh`, `svd`, `qr`, `cholesky`, `schur` |
 | ML primitives | 40+ | `relu`, `gelu`, `sigmoid`, `softmax`, `tanh`, `attention`, `conv2d`, `conv1d`, `batch_norm`, `dropout_mask`, `embedding`, `Adam.new`, `binary_cross_entropy` |
 | Signal processing | 14+ | `fft`, `rfft`, `ifft`, `psd`, window functions, `cumsum`, `diff`, `trapz`, `simps` |
 | Data wrangling | 83+ | `filter`, `group_by`, `join`, `pivot_longer`, `pivot_wider`, `window_sum`, `select`, `mutate`, `arrange`, `df_read_csv`, `df_distinct`, `df_rename`, `df_anti_join`, `df_semi_join`, `df_full_join`, `df_fill_na`, `df_drop_na` (see [[DataFrame DSL]]) |
+| Keyed randomness (Philox) | 5 | `rng_key(seed)`, `rng_split(key, n)`, `rng_fold_in(key, data)`, `rng_uniform(key, shape)`, `rng_normal(key, shape)`. Counter-based, JAX-style keys (an `Int`); pure functions of the key, so any thread count or schedule gives the same bits. Added 2026-12-17, Phase 1 step 5 (`docs/program/PHASE1-STEP5-DESIGN.md`) |
 | Regularized regression | 3 | `ridge_regression`, `lasso_regression`, `elastic_net` (see [[Regularized Regression]]) |
 | Date / time | 10+ | `parse_date`, `date_format`, `year`, `month`, `day`, `hour`, `minute`, `second`, `date_diff`, `date_add`, `now` (see [[Date Time Surface]]) |
 | NA handling | 5 | `is_na`, `fill_na`/`fillna`, `drop_na`, `is_not_null`, `coalesce` (see [[NA Handling]]) |

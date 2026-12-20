@@ -59,7 +59,8 @@ const PARALLEL_THRESHOLD: usize = 100_000;
 /// Deterministic because each element is independent (no cross-element reduction).
 pub fn simd_binop(a: &[f64], b: &[f64], op: BinOp) -> Vec<f64> {
     let n = a.len();
-    debug_assert_eq!(n, b.len());
+    // The AVX2 kernels read `b` and write `out` through raw pointers.
+    assert_eq!(n, b.len(), "simd_binop: lengths differ");
 
     // Parallel path for large tensors.
     #[cfg(feature = "parallel")]
@@ -108,45 +109,40 @@ fn simd_binop_sequential(a: &[f64], b: &[f64], op: BinOp) -> Vec<f64> {
 /// Deterministic because each element `out[i] = a[i] ⊕ b[i]` is independent.
 #[cfg(feature = "parallel")]
 fn simd_binop_parallel(a: &[f64], b: &[f64], op: BinOp) -> Vec<f64> {
-    use rayon::prelude::*;
-
     let n = a.len();
     let mut out = vec![0.0f64; n];
     let chunk_size = 4096; // ~32 KB per chunk (good L1 cache fit)
 
-    // Each element `out[i] = a[i] ⊕ b[i]` is independent, so throttling
-    // concurrency via `run_parallel` (thermal policy) leaves output identical.
-    crate::runtime_policy::run_parallel(|| {
-        out.par_chunks_mut(chunk_size)
-            .enumerate()
-            .for_each(|(chunk_idx, out_chunk)| {
-                let start = chunk_idx * chunk_size;
-                let len = out_chunk.len();
-                let a_chunk = &a[start..start + len];
-                let b_chunk = &b[start..start + len];
+    // Each element `out[i] = a[i] ⊕ b[i]` is independent, so the thermal
+    // policy can only change how many chunks run at once.
+    let chunks = crate::schedule::Partition::new(n, chunk_size);
+    crate::schedule::for_each_unit(&chunks, &mut out, |chunk_idx, out_chunk| {
+        let start = chunk_idx * chunk_size;
+        let len = out_chunk.len();
+        let a_chunk = &a[start..start + len];
+        let b_chunk = &b[start..start + len];
 
-                #[cfg(target_arch = "x86_64")]
-                {
-                    if has_avx2() {
-                        unsafe {
-                            match op {
-                                BinOp::Add => avx2_binop::<ADD_TAG>(a_chunk, b_chunk, out_chunk),
-                                BinOp::Sub => avx2_binop::<SUB_TAG>(a_chunk, b_chunk, out_chunk),
-                                BinOp::Mul => avx2_binop::<MUL_TAG>(a_chunk, b_chunk, out_chunk),
-                                BinOp::Div => avx2_binop::<DIV_TAG>(a_chunk, b_chunk, out_chunk),
-                            }
-                        }
-                        return;
+        #[cfg(target_arch = "x86_64")]
+        {
+            if has_avx2() {
+                unsafe {
+                    match op {
+                        BinOp::Add => avx2_binop::<ADD_TAG>(a_chunk, b_chunk, out_chunk),
+                        BinOp::Sub => avx2_binop::<SUB_TAG>(a_chunk, b_chunk, out_chunk),
+                        BinOp::Mul => avx2_binop::<MUL_TAG>(a_chunk, b_chunk, out_chunk),
+                        BinOp::Div => avx2_binop::<DIV_TAG>(a_chunk, b_chunk, out_chunk),
                     }
                 }
+                return;
+            }
+        }
 
-                match op {
-                    BinOp::Add => { for i in 0..len { out_chunk[i] = a_chunk[i] + b_chunk[i]; } }
-                    BinOp::Sub => { for i in 0..len { out_chunk[i] = a_chunk[i] - b_chunk[i]; } }
-                    BinOp::Mul => { for i in 0..len { out_chunk[i] = a_chunk[i] * b_chunk[i]; } }
-                    BinOp::Div => { for i in 0..len { out_chunk[i] = a_chunk[i] / b_chunk[i]; } }
-                }
-            });
+        match op {
+            BinOp::Add => { for i in 0..len { out_chunk[i] = a_chunk[i] + b_chunk[i]; } }
+            BinOp::Sub => { for i in 0..len { out_chunk[i] = a_chunk[i] - b_chunk[i]; } }
+            BinOp::Mul => { for i in 0..len { out_chunk[i] = a_chunk[i] * b_chunk[i]; } }
+            BinOp::Div => { for i in 0..len { out_chunk[i] = a_chunk[i] / b_chunk[i]; } }
+        }
     });
 
     out
@@ -233,7 +229,7 @@ pub fn simd_unary(a: &[f64], op: UnaryOp) -> Vec<f64> {
         UnaryOp::Sqrt => { for i in 0..n { out[i] = a[i].sqrt(); } }
         UnaryOp::Abs  => { for i in 0..n { out[i] = a[i].abs(); } }
         UnaryOp::Neg  => { for i in 0..n { out[i] = -a[i]; } }
-        UnaryOp::Relu => { for i in 0..n { out[i] = if a[i] > 0.0 { a[i] } else { 0.0 }; } }
+        UnaryOp::Relu => { for i in 0..n { out[i] = crate::extremum::relu(a[i]); } }
     }
     out
 }
@@ -296,11 +292,14 @@ unsafe fn avx2_relu(a: &[f64], out: &mut [f64]) {
     let mut i = 0;
     while i + 4 <= n {
         let va = _mm256_loadu_pd(a.as_ptr().add(i));
-        let vr = _mm256_max_pd(va, zero);
+        // Zero where a lane is NaN, so OR puts the NaN back. Swapping the operands
+        // of max would do that too, but turn -0.0 into -0.0 instead of 0.0.
+        let nan = _mm256_and_pd(va, _mm256_cmp_pd::<_CMP_UNORD_Q>(va, va));
+        let vr = _mm256_or_pd(_mm256_max_pd(va, zero), nan);
         _mm256_storeu_pd(out.as_mut_ptr().add(i), vr);
         i += 4;
     }
-    while i < n { out[i] = if a[i] > 0.0 { a[i] } else { 0.0 }; i += 1; }
+    while i < n { out[i] = crate::extremum::relu(a[i]); i += 1; }
 }
 
 // ── Tiled matmul AXPY kernel ────────────────────────────────────────────────
@@ -313,8 +312,8 @@ unsafe fn avx2_relu(a: &[f64], out: &mut [f64]) {
 /// Deterministic because each `c[j]` accumulates the same `scalar * b[j]`
 /// contribution using separate mul + add (no FMA), matching scalar behavior.
 pub fn simd_axpy(c: &mut [f64], b: &[f64], scalar: f64, len: usize) {
-    debug_assert!(c.len() >= len);
-    debug_assert!(b.len() >= len);
+    // `avx2_axpy` does no bounds checks of its own.
+    assert!(c.len() >= len && b.len() >= len, "simd_axpy: len is past a slice end");
 
     #[cfg(target_arch = "x86_64")]
     {

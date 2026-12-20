@@ -28,8 +28,7 @@ pub struct SolverResult {
 
 /// Deterministic dot product of two vectors.
 fn dot(a: &[f64], b: &[f64]) -> f64 {
-    let products: Vec<f64> = a.iter().zip(b.iter()).map(|(&x, &y)| x * y).collect();
-    binned_sum_f64(&products)
+    crate::accumulator::binned_dot_f64(a, b)
 }
 
 /// Deterministic L2 norm.

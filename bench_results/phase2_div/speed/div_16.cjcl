@@ -1,0 +1,2 @@
+fn f(n: i64, t: Tensor) -> f64 { let mut i = 0; let mut s = 0.0; while i < n { let q = t / (float(i) + 2.0); s = s + q.get([1]); i = i + 1; } s }
+print(f(60000, Tensor.randn([16])));

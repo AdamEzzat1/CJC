@@ -44,12 +44,16 @@ impl Default for CsvConfig {
 ///
 /// # Type inference
 ///
-/// Each column's type is inferred from the first data row:
-/// - All digits (optionally signed, one optional `.`) → `Float`
-/// - All digits (optionally signed, no `.`) → `Int` (but stored as `Float` for
-///   numeric safety — explicit `Int` columns can be forced via `CsvConfig`)
-/// - `"true"` / `"false"` / `"1"` / `"0"` → `Bool`
-/// - Anything else → `Str`
+/// The first rule that fits all cells of a column decides its type:
+/// - no cell has text → `Str`
+/// - `true` / `false` → `Bool`
+/// - integers → `Int`
+/// - numbers → `Float`
+/// - anything else → `Str`
+///
+/// An empty or absent cell is missing: `""` in a `Str` column, NaN in any other. `Int`
+/// and `Bool` have no NaN, so with a missing cell they become `Float` (booleans as 1
+/// and 0). Integers that `Float` or `i64` cannot hold exactly stay text.
 ///
 /// # Example
 ///
@@ -62,40 +66,39 @@ pub struct CsvReader {
     config: CsvConfig,
 }
 
-/// Inferred column type from first data row.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum InferredType {
-    Int,
-    Float,
-    Bool,
-    Str,
-}
-
-/// Infer the type of a single field string.
-fn infer_type(s: &str) -> InferredType {
-    let t = s.trim();
-    if t == "true" || t == "false" || t == "1" || t == "0" {
-        return InferredType::Bool;
+/// One column from its cells; the rules are in the documentation of [`CsvReader`].
+fn typed_column(cells: &[&str]) -> Column {
+    let text = || Column::Str(cells.iter().map(|s| s.to_string()).collect());
+    let all = || cells.iter().copied();
+    let present = || all().filter(|s| !s.is_empty());
+    let complete = present().count() == cells.len();
+    if present().next().is_none() {
+        return text();
     }
-    // Try int: optional leading '-', all digits
-    let digits = t.strip_prefix('-').unwrap_or(t);
-    if !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()) {
-        return InferredType::Int;
+    if present().all(|s| s == "true" || s == "false") {
+        return if complete {
+            Column::Bool(all().map(|s| s == "true").collect())
+        } else {
+            Column::Float(all().map(|s| match s { "true" => 1.0, "false" => 0.0, _ => f64::NAN }).collect())
+        };
     }
-    // Try float: optional leading '-', digits, one '.', digits
-    let no_sign = t.strip_prefix('-').unwrap_or(t);
-    let dot_count = no_sign.chars().filter(|&c| c == '.').count();
-    if dot_count == 1 {
-        let without_dot: String = no_sign.chars().filter(|&c| c != '.').collect();
-        if !without_dot.is_empty() && without_dot.bytes().all(|b| b.is_ascii_digit()) {
-            return InferredType::Float;
-        }
+    let digits = |s: &str| {
+        let s = s.strip_prefix(['-', '+']).unwrap_or(s);
+        !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
+    };
+    if present().all(digits) {
+        let exact = |s: &str| s.parse().ok().and_then(|x| crate::exact_f64(x).ok());
+        let column = if complete {
+            all().map(|s| s.parse().ok()).collect::<Option<_>>().map(Column::Int)
+        } else {
+            all().map(|s| if s.is_empty() { Some(f64::NAN) } else { exact(s) }).collect::<Option<_>>().map(Column::Float)
+        };
+        return column.unwrap_or_else(text);
     }
-    // Also handle scientific notation (e.g., 1.5e-3)
-    if t.parse::<f64>().is_ok() {
-        return InferredType::Float;
-    }
-    InferredType::Str
+    all()
+        .map(|s| if s.is_empty() { Some(f64::NAN) } else { s.parse().ok() })
+        .collect::<Option<_>>()
+        .map_or_else(text, Column::Float)
 }
 
 /// Take the accumulated field bytes as an owned `String` (lossy UTF-8) and
@@ -301,83 +304,22 @@ impl CsvReader {
             return DataFrame::from_columns(columns);
         }
 
-        // Type-infer from first data row.
-        let mut col_types: Vec<InferredType> = data_rows[0]
-            .iter()
-            .map(|s| {
-                let s = if self.config.trim_whitespace { s.trim() } else { s.as_str() };
-                infer_type(s)
+        // A row shorter than the header has missing cells at its end. Cells beyond the
+        // header are ignored.
+        let columns = header_names
+            .into_iter()
+            .enumerate()
+            .map(|(i, name)| {
+                let cells: Vec<&str> = data_rows
+                    .iter()
+                    .map(|row| {
+                        let cell = row.get(i).map_or("", String::as_str);
+                        if self.config.trim_whitespace { cell.trim() } else { cell }
+                    })
+                    .collect();
+                (name, typed_column(&cells))
             })
             .collect();
-
-        // Reconcile col_types to the header width: pad when the first data
-        // row is shorter, TRUNCATE when it is longer. Without the truncate,
-        // a data row with more fields than the header indexes past the
-        // ncols-sized column buffers below (a latent panic the bolero fuzz
-        // surfaced). Extra data fields beyond the header are ignored.
-        while col_types.len() < ncols {
-            col_types.push(InferredType::Str);
-        }
-        col_types.truncate(ncols);
-
-        // Allocate column buffers.
-        let nrows = data_rows.len();
-        let mut int_bufs:   Vec<Option<Vec<i64>>>    = vec![None; ncols];
-        let mut float_bufs: Vec<Option<Vec<f64>>>    = vec![None; ncols];
-        let mut bool_bufs:  Vec<Option<Vec<bool>>>   = vec![None; ncols];
-        let mut str_bufs:   Vec<Option<Vec<String>>> = vec![None; ncols];
-
-        for (i, &t) in col_types.iter().enumerate() {
-            match t {
-                InferredType::Int   => int_bufs[i]   = Some(Vec::with_capacity(nrows)),
-                InferredType::Float => float_bufs[i] = Some(Vec::with_capacity(nrows)),
-                InferredType::Bool  => bool_bufs[i]  = Some(Vec::with_capacity(nrows)),
-                InferredType::Str   => str_bufs[i]   = Some(Vec::with_capacity(nrows)),
-            }
-        }
-
-        // Parse each data row.
-        for record in data_rows.iter() {
-            for col_idx in 0..ncols {
-                let raw: &str = if col_idx < record.len() {
-                    record[col_idx].as_str()
-                } else {
-                    // Missing field: treat as empty string.
-                    ""
-                };
-                let s = if self.config.trim_whitespace { raw.trim() } else { raw };
-
-                match col_types[col_idx] {
-                    InferredType::Int => {
-                        let v = s.parse::<i64>().unwrap_or(0);
-                        int_bufs[col_idx].as_mut().unwrap().push(v);
-                    }
-                    InferredType::Float => {
-                        let v = s.parse::<f64>().unwrap_or(0.0);
-                        float_bufs[col_idx].as_mut().unwrap().push(v);
-                    }
-                    InferredType::Bool => {
-                        let v = matches!(s, "true" | "1");
-                        bool_bufs[col_idx].as_mut().unwrap().push(v);
-                    }
-                    InferredType::Str => {
-                        str_bufs[col_idx].as_mut().unwrap().push(s.to_string());
-                    }
-                }
-            }
-        }
-
-        // Assemble columns.
-        let mut columns: Vec<(String, Column)> = Vec::with_capacity(ncols);
-        for (i, name) in header_names.into_iter().enumerate() {
-            let col = match col_types[i] {
-                InferredType::Int   => Column::Int(int_bufs[i].take().unwrap()),
-                InferredType::Float => Column::Float(float_bufs[i].take().unwrap()),
-                InferredType::Bool  => Column::Bool(bool_bufs[i].take().unwrap()),
-                InferredType::Str   => Column::Str(str_bufs[i].take().unwrap()),
-            };
-            columns.push((name, col));
-        }
 
         DataFrame::from_columns(columns)
     }

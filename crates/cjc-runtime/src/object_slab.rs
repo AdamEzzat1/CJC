@@ -107,7 +107,19 @@ impl ObjectSlab {
     }
 
     /// Get a mutable reference to the value behind `slab_ref`.
-    pub fn get_mut<T: Any + 'static>(&self, slab_ref: SlabRef) -> Option<std::cell::RefMut<'_, Box<dyn Any>>> {
+    ///
+    /// Takes `&mut self`, because replacing the box frees what [`Self::get`]
+    /// may have lent out:
+    ///
+    /// ```compile_fail,E0502
+    /// use cjc_runtime::ObjectSlab;
+    /// let mut slab = ObjectSlab::new();
+    /// let r = slab.alloc(String::from("a"));
+    /// let lent: &String = slab.get(r).unwrap();
+    /// *slab.get_mut::<String>(r).unwrap() = Box::new(0);
+    /// println!("{lent}");
+    /// ```
+    pub fn get_mut<T: Any + 'static>(&mut self, slab_ref: SlabRef) -> Option<std::cell::RefMut<'_, Box<dyn Any>>> {
         self.objects
             .get(slab_ref.index)
             .and_then(|slot| slot.as_ref())

@@ -1,0 +1,46 @@
+# old code (870ac73)
+SciPy 1.16.1, seed 1
+edge: 59 of 680 calls differ
+  chi2_cdf: 3 of 24, for example chi2_cdf(inf, 5.0) = nan, SciPy 1.0
+  beta_pdf: 6 of 72, for example beta_pdf(1.0, 3.0, 1.0) = nan, SciPy 3.0
+  gamma_cdf: 9 of 72, for example gamma_cdf(inf, 3.0, 3.0) = nan, SciPy 1.0
+  gamma_pdf: 6 of 72, for example gamma_pdf(inf, 3.0, 3.0) = nan, SciPy 0.0
+  weibull_pdf: 6 of 72, for example weibull_pdf(inf, 3.0, 3.0) = nan, SciPy 0.0
+  binomial_pmf: 3 of 12, for example binomial_pmf(12, 10, nan) = 0.0, SciPy nan
+  binomial_cdf: 6 of 12, for example binomial_cdf(12, 10, 1.0) = nan, SciPy 1.0
+  poisson_pmf: 1 of 12, for example poisson_pmf(0, 0.0) = nan, SciPy 1.0
+  poisson_cdf: 4 of 12, for example poisson_cdf(12, 0.0) = nan, SciPy 1.0
+  t_ppf: 3 of 3, for example t_ppf(nan, 5.0) = -1000.0, SciPy nan
+  chi2_ppf: 3 of 3, for example chi2_ppf(nan, 5.0) = 4.141519752410312e-29, SciPy nan
+  f_ppf: 9 of 9, for example f_ppf(nan, 5.0, 5.0) = 3.944304526105059e-28, SciPy nan
+usual: 287 of 21000 calls differ
+  normal_ppf: 285 of 1000, for example normal_ppf(0.3910071053815094,) = -0.2766951308196327, SciPy -0.27669513113196703
+  t_ppf: 2 of 1000, for example t_ppf(0.49995653088879516, 8.0) = -0.00011241070580509865, SciPy -0.00011241070949640845
+far quantile: 653 of 3000 calls differ
+  t_ppf: 263 of 1000, for example t_ppf(1e-12, 1.0) = -1000.0, SciPy -318309886183.7905
+  chi2_ppf: 28 of 1000, for example chi2_ppf(1e-12, 1.0) = 1.5708315048653707e-24, SciPy 1.5707963267948931e-24
+  f_ppf: 362 of 1000, for example f_ppf(0.999999, 6.0, 1.0) = 1000.0, SciPy 585937499965.9131
+large: 143 of 800 calls differ
+  chi2_cdf: 51 of 100, for example chi2_cdf(999330.8131574641, 1000000.0) = 0.09367269112055, SciPy 0.31817054702436454
+  f_cdf: 3 of 100, for example f_cdf(1.0000289409346494, 100000.0, 1000000.0) = 0.5029718351686321, SciPy 0.5029718384385627
+  beta_cdf: 1 of 100, for example beta_cdf(0.5000390092651562, 200000.0, 200000.0) = 0.519677108342514, SciPy 0.5196771116990222
+  gamma_cdf: 45 of 100, for example gamma_cdf(199970.24245417502, 200000.0, 1.0) = 0.17055706193661432, SciPy 0.47376939180159766
+  t_ppf: 5 of 100, for example t_ppf(0.4954861687167011, 100000.0) = -0.011314767315559544, SciPy -0.011314766832541385
+  chi2_ppf: 38 of 100, for example chi2_ppf(0.3382268678286511, 100000.0) = 100002.0, SciPy 99812.82469315361
+# new code
+SciPy 1.16.1, seed 1
+edge: 0 of 680 calls differ
+usual: 287 of 21000 calls differ
+  normal_ppf: 285 of 1000, for example normal_ppf(0.3910071053815094,) = -0.2766951308196327, SciPy -0.27669513113196703
+  t_ppf: 2 of 1000, for example t_ppf(0.49995653088879516, 8.0) = -0.00011241070580509865, SciPy -0.00011241070949640845
+far quantile: 653 of 3000 calls differ
+  t_ppf: 263 of 1000, for example t_ppf(1e-12, 1.0) = -1000.0, SciPy -318309886183.7905
+  chi2_ppf: 28 of 1000, for example chi2_ppf(1e-12, 1.0) = 1.5708315048653707e-24, SciPy 1.5707963267948931e-24
+  f_ppf: 362 of 1000, for example f_ppf(0.999999, 6.0, 1.0) = 1000.0, SciPy 585937499965.9131
+large: 143 of 800 calls differ
+  chi2_cdf: 51 of 100, for example chi2_cdf(999330.8131574641, 1000000.0) = 0.09367269112055, SciPy 0.31817054702436454
+  f_cdf: 3 of 100, for example f_cdf(1.0000289409346494, 100000.0, 1000000.0) = 0.5029718351686321, SciPy 0.5029718384385627
+  beta_cdf: 1 of 100, for example beta_cdf(0.5000390092651562, 200000.0, 200000.0) = 0.519677108342514, SciPy 0.5196771116990222
+  gamma_cdf: 45 of 100, for example gamma_cdf(199970.24245417502, 200000.0, 1.0) = 0.17055706193661432, SciPy 0.47376939180159766
+  t_ppf: 5 of 100, for example t_ppf(0.4954861687167011, 100000.0) = -0.011314767315559544, SciPy -0.011314766832541385
+  chi2_ppf: 38 of 100, for example chi2_ppf(0.3382268678286511, 100000.0) = 100002.0, SciPy 99812.82469315361

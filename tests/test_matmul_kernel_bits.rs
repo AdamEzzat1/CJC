@@ -1,8 +1,7 @@
 //! Bit-identity gate for the tiled matmul kernel (roadmap phase C5).
 //!
-//! The tiled matmul (`TiledMatmul::matmul`, also used by `Tensor::matmul`
-//! for any dimension >= 64 and by the parallel row-band path) has a fixed
-//! per-element contract:
+//! The tiled matmul (`TiledMatmul::matmul`) has a fixed per-element
+//! contract:
 //!
 //! ```text
 //! c[i][j] = +0.0
@@ -28,6 +27,7 @@
 //! NaN from `inf * 0` vs 0x7ff8... `f64::NAN`). The new kernel is compared
 //! with a verbatim copy of the old kernel with *exact* bits, NaN included.
 
+use cjc_runtime::fixed_tree::{fixed_tree_reduce, K_CHUNK};
 use cjc_runtime::tensor::Tensor;
 use cjc_runtime::TiledMatmul;
 
@@ -42,6 +42,33 @@ fn reference_matmul(a: &[f64], m: usize, k: usize, b: &[f64], n: usize) -> Vec<f
                 acc = acc + prod;
             }
             c[i * n + j] = acc;
+        }
+    }
+    c
+}
+
+/// `Tensor::matmul`'s contract since ADR-0059 (fixed-tree matmul
+/// reduction): each entry is plain sums of consecutive `K_CHUNK`-product
+/// chunks, combined by the public `fixed_tree_reduce`. For `k <= K_CHUNK`
+/// there is one chunk and this equals [`reference_matmul`]. Written
+/// independently of the kernel's streaming implementation, as in
+/// `tests/test_phase1_matmul_tree.rs`; these tests add the adversarial
+/// inputs (signed zeros, subnormals, ±Inf, NaN) and the parallel band path.
+fn reference_tree_matmul(a: &[f64], m: usize, k: usize, b: &[f64], n: usize) -> Vec<f64> {
+    let mut c = vec![0.0f64; m * n];
+    for i in 0..m {
+        for j in 0..n {
+            let chunks: Vec<f64> = (0..k)
+                .step_by(K_CHUNK)
+                .map(|p0| {
+                    let mut s = 0.0f64;
+                    for p in p0..(p0 + K_CHUNK).min(k) {
+                        s = s + a[i * k + p] * b[p * n + j];
+                    }
+                    s
+                })
+                .collect();
+            c[i * n + j] = fixed_tree_reduce(&chunks, &|x: &f64, y: &f64| x + y).unwrap_or(0.0);
         }
     }
     c
@@ -274,8 +301,8 @@ fn all_negative_zero_products_give_positive_zero() {
 
 #[test]
 fn tensor_matmul_tiled_path_matches_reference() {
-    // Shapes where Tensor::matmul takes the tiled path (some dim >= 64,
-    // all dims < 256 so the parallel path is not taken).
+    // Shapes that took the tiled path before ADR-0059 (some dim >= 64,
+    // all dims < 256); k > 64 in several, so the tree has more than one leaf.
     let mut rng = Rng(0xC5C5_0003);
     for &(m, n, k) in &[(64, 64, 64), (65, 7, 100), (3, 130, 64), (100, 100, 9), (130, 65, 130)] {
         for &flavor in FLAVORS.iter() {
@@ -284,7 +311,7 @@ fn tensor_matmul_tiled_path_matches_reference() {
             let ta = Tensor::from_vec(a.clone(), &[m, k]).unwrap();
             let tb = Tensor::from_vec(b.clone(), &[k, n]).unwrap();
             let got = ta.matmul(&tb).unwrap().to_vec();
-            let want = reference_matmul(&a, m, k, &b, n);
+            let want = reference_tree_matmul(&a, m, k, &b, n);
             assert_bits_eq(&got, &want, &format!("Tensor {m}x{k}·{k}x{n} {flavor:?}"));
         }
     }
@@ -292,9 +319,8 @@ fn tensor_matmul_tiled_path_matches_reference() {
 
 #[test]
 fn tensor_matmul_parallel_band_path_matches_reference() {
-    // m, n >= 512 takes the Rayon row-band path (with feature `parallel`),
-    // which runs TiledMatmul per band; without the feature it takes the
-    // sequential tiled path. Either way the contract is the same.
+    // m, n >= 512: large enough for the parallel path (feature `parallel`).
+    // Bits must not depend on it (ADR-0059 contract D-1).
     let mut rng = Rng(0xC5C5_0004);
     for &(m, n, k) in &[(512, 515, 13), (530, 512, 70)] {
         for &flavor in &[Flavor::Normal, Flavor::NonFinite] {
@@ -303,7 +329,7 @@ fn tensor_matmul_parallel_band_path_matches_reference() {
             let ta = Tensor::from_vec(a.clone(), &[m, k]).unwrap();
             let tb = Tensor::from_vec(b.clone(), &[k, n]).unwrap();
             let got = ta.matmul(&tb).unwrap().to_vec();
-            let want = reference_matmul(&a, m, k, &b, n);
+            let want = reference_tree_matmul(&a, m, k, &b, n);
             assert_bits_eq(&got, &want, &format!("Tensor band {m}x{k}·{k}x{n} {flavor:?}"));
         }
     }

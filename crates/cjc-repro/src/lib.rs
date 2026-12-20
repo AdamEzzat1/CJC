@@ -25,6 +25,7 @@
 //! No `HashMap`, no FMA, no non-deterministic SIMD reductions.
 
 pub mod dmath;
+pub mod philox;
 pub mod kahan;
 pub use kahan::{
     KahanAccumulatorF32, KahanAccumulatorF64, KahanAccumulatorF64x4, KahanAccumulatorF64x8,

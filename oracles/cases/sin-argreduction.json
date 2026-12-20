@@ -1,0 +1,39 @@
+{
+ "schema": "cjc-oracle-case/1",
+ "id": "sin-argreduction",
+ "area": "numerics.elementary",
+ "op": "sin",
+ "inputs": {
+  "x": {
+   "dtype": "f64",
+   "shape": [
+    6
+   ],
+   "bits": [
+    "3e45798ee2308c3a",
+    "3ff0000000000000",
+    "400921fb54442d18",
+    "40f86a0000000000",
+    "430c6bf526340000",
+    "4480f0cf064dd592"
+   ]
+  }
+ },
+ "teachers": [
+  "julia",
+  "numpy",
+  "torch",
+  "jax"
+ ],
+ "tolerance": {
+  "metric": "ulp",
+  "max": 1.0,
+  "why": "dmath claims <= 1 ulp for exp/log1p/expm1/sin (2 for tanh) per docs/julia_comparison/ACCURACY_HARNESS_PLAN.md section 5; teachers' libm is typically <= 1 ulp. Reported, not gated."
+ },
+ "notes": "Large arguments need Payne-Hanek-class argument reduction; 1e22 is the classic test.",
+ "reference": "mpmath",
+ "params": {},
+ "outputs": [
+  "y"
+ ]
+}

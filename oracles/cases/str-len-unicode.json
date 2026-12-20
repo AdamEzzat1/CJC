@@ -1,0 +1,38 @@
+{
+ "schema": "cjc-oracle-case/1",
+ "id": "str-len-unicode",
+ "area": "strings.unicode",
+ "op": "str_len",
+ "inputs": {
+  "s": {
+   "dtype": "str",
+   "shape": [
+    6
+   ],
+   "values": [
+    "abc",
+    "é",
+    "é",
+    "👍",
+    "日本",
+    ""
+   ]
+  }
+ },
+ "teachers": [
+  "r",
+  "numpy",
+  "julia"
+ ],
+ "spec_teacher": "r",
+ "tolerance": {
+  "metric": "exact-vs-spec",
+  "why": "Integer result; R/stringr counts code points. Which unit CJC's len() counts (bytes, code points, graphemes) must be a decided spec item."
+ },
+ "notes": "precomposed e-acute, e + combining acute, thumbs-up (4 UTF-8 bytes), two CJK chars, empty.",
+ "reference": "mpmath",
+ "params": {},
+ "outputs": [
+  "y"
+ ]
+}

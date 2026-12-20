@@ -5,7 +5,7 @@
 //! `cjc-mir-exec` (MIR) and asserts byte-identical printed output.
 //!
 //! Phase 3b covers:
-//!   - `grad_graph_batch_norm`        (Kahan mean+var across full tensor)
+//!   - `grad_graph_batch_norm`        (Kahan mean+var of each feature)
 //!   - `grad_graph_gather`            (1-D pick + 2-D row-select)
 //!   - `grad_graph_cat`               (1-D / 2-D concatenation)
 //!   - `grad_graph_reforward`         (graph-reuse path: set_tensor → reforward)

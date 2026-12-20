@@ -1,0 +1,25 @@
+800 checks on 28 operations, 36 failed
+
+## clamp, main backward: 6 failed, e.g. clamp:-14.545823269191995:-14.545823263054277 on 1x4
+backward_consistency   Fail  backward and backward_with_seed differ only in the sign of zero (+0.0 vs -0.0): same values, different bits
+
+## clamp, seeded backward: 6 failed, e.g. clamp:-14.545823269191995:-14.545823263054277 on 1x4
+backward_consistency   Fail  backward and backward_with_seed differ only in the sign of zero (+0.0 vs -0.0): same values, different bits
+
+## ln, main backward: 10 failed, e.g. ln on 1x3
+backward_consistency   Fail  backward and backward_with_seed disagree (max abs diff 3.469e-18)
+
+## ln, seeded backward: 10 failed, e.g. ln on 1x3
+backward_consistency   Fail  backward and backward_with_seed disagree (max abs diff 3.469e-18)
+
+## pow, main backward: 1 failed, e.g. pow:0.0 on 2x2x2
+backward_consistency   Fail  backward and backward_with_seed differ only in the sign of zero (+0.0 vs -0.0): same values, different bits
+
+## pow, seeded backward: 1 failed, e.g. pow:0.0 on 2x2x2
+backward_consistency   Fail  backward and backward_with_seed differ only in the sign of zero (+0.0 vs -0.0): same values, different bits
+
+## scalar_mul, main backward: 1 failed, e.g. scalar_mul:0.0 on 2x4x3
+backward_consistency   Fail  backward and backward_with_seed differ only in the sign of zero (+0.0 vs -0.0): same values, different bits
+
+## scalar_mul, seeded backward: 1 failed, e.g. scalar_mul:0.0 on 2x4x3
+backward_consistency   Fail  backward and backward_with_seed differ only in the sign of zero (+0.0 vs -0.0): same values, different bits

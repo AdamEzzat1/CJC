@@ -1,0 +1,1 @@
+12000 programs, profile all, seeds 660000000..660012000: 10043 ran to a value in eval, 1680 schedules, 14908 rewrites, 0 distinct disagreements, 146.1 s

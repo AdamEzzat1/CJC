@@ -1,0 +1,21 @@
+240 checks on 28 operations, 20 failed
+
+## clamp, main backward: 4 failed, e.g. clamp:2.0:2.25 on 3
+backward_consistency   Fail  backward and backward_with_seed differ only in the sign of zero (+0.0 vs -0.0): same values, different bits
+
+## clamp, seeded backward: 4 failed, e.g. clamp:2.0:2.25 on 3
+backward_consistency   Fail  backward and backward_with_seed differ only in the sign of zero (+0.0 vs -0.0): same values, different bits
+
+## ln, main backward: 2 failed, e.g. ln on 3
+backward_consistency   Fail  backward and backward_with_seed disagree (max abs diff 3.469e-18)
+
+## ln, seeded backward: 2 failed, e.g. ln on 3
+backward_consistency   Fail  backward and backward_with_seed disagree (max abs diff 3.469e-18)
+
+## sub, main backward: 4 failed, e.g. sub on 1,1
+gradcheck              Fail  analytic gradient disagrees with finite differences (max rel err 2.00e0)
+adjoint_dot_product    Fail  <ybar, Jv> != <J^T ybar, v> (max rel err 1.00e0): the VJP is not the adjoint of the JVP
+
+## sub, seeded backward: 4 failed, e.g. sub on 1,1
+gradcheck              Fail  analytic gradient disagrees with finite differences (max rel err 2.00e0)
+adjoint_dot_product    Fail  <ybar, Jv> != <J^T ybar, v> (max rel err 1.00e0): the VJP is not the adjoint of the JVP

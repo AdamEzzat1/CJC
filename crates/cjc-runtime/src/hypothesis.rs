@@ -6,8 +6,11 @@
 //! Uses Kahan summation for all reductions.
 
 use cjc_repro::dmath::DetMath;
+use crate::stats::{has_nan, median, one_value, order};
 use cjc_repro::KahanAccumulatorF64;
-use crate::distributions::{t_cdf, chi2_cdf, f_cdf, normal_cdf};
+// A p-value is an upper tail, and `1.0 - cdf` has no digits left for a small one. By symmetry,
+// P(T > |t|) is `t_cdf(-|t|)`.
+use crate::distributions::{t_cdf, chi2_sf, f_cdf, f_sf, normal_cdf, normal_pdf, erf, ln_gamma};
 use crate::stats;
 
 // ---------------------------------------------------------------------------
@@ -40,7 +43,7 @@ pub fn t_test(data: &[f64], mu: f64) -> Result<TTestResult, String> {
     let t = (mean - mu) / se;
     let df = n - 1.0;
     // Two-tailed p-value
-    let p = 2.0 * (1.0 - t_cdf(t.abs(), df));
+    let p = 2.0 * t_cdf(-t.abs(), df);
     Ok(TTestResult { t_statistic: t, p_value: p, df, mean, se })
 }
 
@@ -69,7 +72,7 @@ pub fn t_test_two_sample(x: &[f64], y: &[f64]) -> Result<TTestResult, String> {
     let num = (var_x / nx + var_y / ny).det_powi(2);
     let denom = (var_x / nx).det_powi(2) / (nx - 1.0) + (var_y / ny).det_powi(2) / (ny - 1.0);
     let df = num / denom;
-    let p = 2.0 * (1.0 - t_cdf(t.abs(), df));
+    let p = 2.0 * t_cdf(-t.abs(), df);
     Ok(TTestResult { t_statistic: t, p_value: p, df, mean: mean_x - mean_y, se })
 }
 
@@ -112,7 +115,7 @@ pub fn chi_squared_test(observed: &[f64], expected: &[f64]) -> Result<ChiSquared
     }
     let chi2 = acc.finalize();
     let df = (observed.len() - 1) as f64;
-    let p = 1.0 - chi2_cdf(chi2, df);
+    let p = chi2_sf(chi2, df);
     Ok(ChiSquaredResult { chi2, p_value: p, df })
 }
 
@@ -175,7 +178,7 @@ pub fn anova_oneway(groups: &[&[f64]]) -> Result<AnovaResult, String> {
     let ms_between = ss_between / df_between;
     let ms_within = ss_within / df_within;
     let f_stat = ms_between / ms_within;
-    let p = 1.0 - f_cdf(f_stat, df_between, df_within);
+    let p = f_sf(f_stat, df_between, df_within);
 
     Ok(AnovaResult {
         f_statistic: f_stat,
@@ -194,11 +197,10 @@ pub fn f_test(x: &[f64], y: &[f64]) -> Result<(f64, f64), String> {
     let f = var_x / var_y;
     let df1 = (x.len() - 1) as f64;
     let df2 = (y.len() - 1) as f64;
-    let p = if f > 1.0 {
-        2.0 * (1.0 - f_cdf(f, df1, df2))
-    } else {
-        2.0 * f_cdf(f, df1, df2)
-    };
+    // Twice the smaller tail. `f > 1` does not tell which one it is: the median of F is 1 only for
+    // equal degrees of freedom.
+    // Rounding can make both tails a little more than 0.5. `clamp` keeps NaN.
+    let p = (2.0 * f_cdf(f, df1, df2).min(f_sf(f, df1, df2))).clamp(0.0, 1.0);
     Ok((f, p))
 }
 
@@ -333,7 +335,7 @@ pub fn lm(x_flat: &[f64], y: &[f64], n: usize, p: usize) -> Result<LmResult, Str
     }
     let ss_tot = ss_tot_acc.finalize();
 
-    let r_squared = if ss_tot > 0.0 { 1.0 - ss_res / ss_tot } else { 0.0 };
+    let r_squared = if ss_tot == 0.0 { 0.0 } else { 1.0 - ss_res / ss_tot };
     let adj_r_squared = 1.0 - (1.0 - r_squared) * ((n - 1) as f64) / ((n - pp) as f64);
 
     // Standard errors of coefficients
@@ -362,21 +364,21 @@ pub fn lm(x_flat: &[f64], y: &[f64], n: usize, p: usize) -> Result<LmResult, Str
         }
         let se = (diag * mse).sqrt();
         std_errors.push(se);
-        let t = if se > 0.0 { beta[i] / se } else { 0.0 };
+        let t = if se == 0.0 { 0.0 } else { beta[i] / se };
         t_values.push(t);
-        let pv = 2.0 * (1.0 - t_cdf(t.abs(), df));
+        let pv = 2.0 * t_cdf(-t.abs(), df);
         p_values.push(pv);
     }
 
     // F-statistic
     let ss_reg = ss_tot - ss_res;
     let df_reg = (pp - 1) as f64;
-    let f_stat = if df_reg > 0.0 && mse > 0.0 {
-        (ss_reg / df_reg) / mse
-    } else {
+    let f_stat = if df_reg == 0.0 || mse == 0.0 {
         0.0
+    } else {
+        (ss_reg / df_reg) / mse
     };
-    let f_p = 1.0 - f_cdf(f_stat, df_reg, df);
+    let f_p = f_sf(f_stat, df_reg, df);
 
     Ok(LmResult {
         coefficients: beta,
@@ -478,14 +480,132 @@ pub fn tukey_hsd(groups: &[&[f64]]) -> Result<Vec<TukeyHsdPair>, String> {
             let se = (msw * 0.5 * (1.0 / ni + 1.0 / nj)).sqrt();
             let mean_diff = means[i] - means[j];
             let q = mean_diff.abs() / se;
-            // Approximate p-value using normal approximation for studentized range
-            // p ≈ k * (k-1) * (1 - Φ(q / sqrt(2)))
-            let raw_p = (k as f64) * ((k - 1) as f64) * (1.0 - normal_cdf(q / 2.0_f64.sqrt()));
-            let p = raw_p.min(1.0).max(0.0);
+            let p = studentized_range_sf(q, k as f64, df_w);
             results.push(TukeyHsdPair { group_i: i, group_j: j, mean_diff, se, q_statistic: q, p_value: p });
         }
     }
     Ok(results)
+}
+
+/// The positive half of the 16-point Gauss-Legendre rule on [-1, 1]: (node, weight).
+const GAUSS_LEGENDRE_16: [(f64, f64); 8] = [
+    (0.09501250983763745, 0.18945061045506859),
+    (0.2816035507792589, 0.1826034150449236),
+    (0.45801677765722737, 0.16915651939500262),
+    (0.6178762444026438, 0.14959598881657676),
+    (0.755404408355003, 0.12462897125553403),
+    (0.8656312023878318, 0.09515851168249259),
+    (0.9445750230732326, 0.062253523938647706),
+    (0.9894009349916499, 0.027152459411754037),
+];
+
+/// The integral of `f` from `a` to `b`: 16-point Gauss-Legendre on `panels` equal panels,
+/// summed in a fixed order.
+fn gauss_legendre(a: f64, b: f64, panels: usize, f: impl Fn(f64) -> f64) -> f64 {
+    let half = 0.5 * (b - a) / panels as f64;
+    let mut sum = KahanAccumulatorF64::new();
+    for i in 0..panels {
+        let mid = a + (2 * i + 1) as f64 * half;
+        for &(x, w) in &GAUSS_LEGENDRE_16 {
+            sum.add(w * f(mid - half * x));
+            sum.add(w * f(mid + half * x));
+        }
+    }
+    sum.finalize() * half
+}
+
+/// Panels of the two integrals; journal 0044 measured how many are needed.
+const RANGE_PANELS: usize = 4;
+const CHI_PANELS: usize = 12;
+
+/// P(R > w) for the range R of k independent standard normal values. With c = 2Φ(t) - 1 and
+/// d = Φ(t) - Φ(t - w), this is 2k times the integral over t > w/2 of φ(t) (c^(k-1) - d^(k-1)).
+/// It is computed as an upper tail, so a small answer keeps its digits, which 1 - P(R <= w)
+/// would not.
+fn range_sf(w: f64, k: f64) -> f64 {
+    if w <= 0.0 {
+        return 1.0;
+    }
+    let m = k - 1.0;
+    let lo = 0.5 * w;
+    let integrand = |t: f64| {
+        let c = erf(t / std::f64::consts::SQRT_2);
+        let gap = (normal_cdf(t - w) - normal_cdf(-t)).max(0.0); // c - d
+        if c <= 0.0 {
+            return 0.0;
+        }
+        // c^m - d^m = c^m (1 - (1 - gap/c)^m), without the cancellation.
+        let diff = if gap >= c {
+            c.det_powf(m)
+        } else {
+            -c.det_powf(m) * (m * (-gap / c).det_ln_1p()).det_exp_m1()
+        };
+        normal_pdf(t) * diff
+    };
+    // Past t = w/2 + 9 the integrand is below e^-81 of its largest value. Just above w/2 it
+    // rises like 1 - e^(-w (t - w/2)), so that strip, 8/w wide, gets panels of its own.
+    let (end, strip) = (lo + 9.0, lo + (8.0 / w).min(9.0));
+    let mut integral = gauss_legendre(lo, strip, RANGE_PANELS, integrand);
+    if strip < end {
+        integral += gauss_legendre(strip, end, RANGE_PANELS, integrand);
+    }
+    (2.0 * k * integral).min(1.0)
+}
+
+/// P(Q > q) for the studentized range Q of k means with `df` degrees of freedom, as R's
+/// `ptukey(q, k, df, lower.tail = FALSE)` and SciPy's `studentized_range.sf`. It averages
+/// `range_sf(q s, k)` over s = sqrt(chi2(df) / df). NaN for df < 1 and k < 2.
+pub fn studentized_range_sf(q: f64, k: f64, df: f64) -> f64 {
+    if q.is_nan() || k.is_nan() || df.is_nan() || k < 2.0 || df < 1.0 {
+        return f64::NAN;
+    }
+    if q <= 0.0 {
+        return 1.0;
+    }
+    if q == f64::INFINITY {
+        return 0.0;
+    }
+    if df == f64::INFINITY {
+        return range_sf(q, k);
+    }
+    // The density of s is exp(ln_c + (df - 1) ln s - df s^2 / 2).
+    let half = 0.5 * df;
+    let ln_c = std::f64::consts::LN_2 + half * half.det_ln() - ln_gamma(half);
+    let ln_integrand = |s: f64| {
+        let power = if df == 1.0 { 0.0 } else { (df - 1.0) * s.det_ln() };
+        ln_c + power - half * s * s
+    };
+    // An upper bound of ln(integrand): range_sf(w, k) <= k (k - 1) Phi(-w / sqrt 2), the sum over
+    // all pairs. Both parts are concave in s, so the bound has one peak.
+    let pairs = k * (k - 1.0);
+    let bound = |s: f64| {
+        ln_integrand(s) + (pairs * normal_cdf(-q * s / std::f64::consts::SQRT_2)).min(1.0).det_ln()
+    };
+    // The integrand is at least 2/pairs times this bound, so where the bound is below its peak
+    // by `cut`, the integrand is below its own peak by e^-45.
+    let cut = 45.0 + (0.5 * pairs).det_ln();
+    let mut far = 1.0 + 16.0 / df.sqrt();
+    let (mut a, mut b) = (0.0, far);
+    for _ in 0..200 {
+        // Golden-section search for the peak.
+        let (c, d) = (b - 0.618_033_988_749_894_9 * (b - a), a + 0.618_033_988_749_894_9 * (b - a));
+        if bound(c) >= bound(d) { b = d } else { a = c }
+        if b - a <= 1e-12 * b { break; }
+    }
+    let peak = 0.5 * (a + b);
+    let top = bound(peak);
+    let edge = |mut inside: f64, mut outside: f64| {
+        for _ in 0..100 {
+            let mid = 0.5 * (inside + outside);
+            if bound(mid) > top - cut { inside = mid } else { outside = mid }
+        }
+        outside
+    };
+    let lo = if bound(0.0) > top - cut { 0.0 } else { edge(peak, 0.0) };
+    while bound(far) > top - cut { far *= 2.0; }
+    let hi = edge(peak, far);
+    let p = gauss_legendre(lo, hi, CHI_PANELS, |s| ln_integrand(s).det_exp() * range_sf(q * s, k));
+    p.min(1.0)
 }
 
 /// Mann-Whitney U test result.
@@ -496,7 +616,22 @@ pub struct MannWhitneyResult {
     pub p_value: f64,
 }
 
-/// Mann-Whitney U test (Wilcoxon rank-sum test).
+/// Average ranks (from 1) of sorted values, and the sum of t^3 - t over all groups of t tied
+/// values. Ties make ranks vary less, and the tests below correct for that with this sum.
+fn ranks_and_ties(sorted: impl Iterator<Item = f64>) -> (Vec<f64>, f64) {
+    let sorted: Vec<f64> = sorted.collect();
+    let (mut ranks, mut ties) = (Vec::with_capacity(sorted.len()), 0.0);
+    for tied in sorted.chunk_by(|a, b| a.to_bits() == b.to_bits()) {
+        let (before, t) = (ranks.len(), tied.len());
+        ranks.resize(before + t, (2 * before + 1 + t) as f64 / 2.0);
+        let t = t as f64;
+        ties += t * t * t - t;
+    }
+    (ranks, ties)
+}
+
+/// Mann-Whitney U test (Wilcoxon rank-sum test). The p-value is the normal approximation,
+/// corrected for ties, without a continuity correction.
 pub fn mann_whitney(x: &[f64], y: &[f64]) -> Result<MannWhitneyResult, String> {
     if x.is_empty() || y.is_empty() {
         return Err("mann_whitney: both groups must be non-empty".into());
@@ -504,31 +639,21 @@ pub fn mann_whitney(x: &[f64], y: &[f64]) -> Result<MannWhitneyResult, String> {
     let n1 = x.len();
     let n2 = y.len();
     let n = n1 + n2;
+    if has_nan(x) || has_nan(y) {
+        return Ok(MannWhitneyResult { u_statistic: f64::NAN, z_score: f64::NAN, p_value: f64::NAN });
+    }
 
     // Combine and rank with stable index tie-breaking
     let mut combined: Vec<(f64, usize, usize)> = Vec::with_capacity(n);
     for (i, &v) in x.iter().enumerate() {
-        combined.push((v, 0, i)); // group 0
+        combined.push((one_value(v), 0, i)); // group 0
     }
     for (i, &v) in y.iter().enumerate() {
-        combined.push((v, 1, i)); // group 1
+        combined.push((one_value(v), 1, i)); // group 1
     }
     combined.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
 
-    // Assign average ranks
-    let mut ranks = vec![0.0; n];
-    let mut i = 0;
-    while i < n {
-        let mut j = i;
-        while j < n && combined[j].0.to_bits() == combined[i].0.to_bits() {
-            j += 1;
-        }
-        let avg_rank = (i + 1 + j) as f64 / 2.0;
-        for k in i..j {
-            ranks[k] = avg_rank;
-        }
-        i = j;
-    }
+    let (ranks, ties) = ranks_and_ties(combined.iter().map(|r| r.0));
 
     // R1 = sum of ranks for group 0
     let mut r1 = KahanAccumulatorF64::new();
@@ -541,9 +666,10 @@ pub fn mann_whitney(x: &[f64], y: &[f64]) -> Result<MannWhitneyResult, String> {
     let u = u1.min(u2);
 
     let mu = (n1 as f64 * n2 as f64) / 2.0;
-    let sigma = ((n1 as f64 * n2 as f64 * (n as f64 + 1.0)) / 12.0).sqrt();
+    let (pairs, nf) = (n1 as f64 * n2 as f64, n as f64);
+    let sigma = ((pairs * (nf + 1.0)) / 12.0 - pairs * ties / (12.0 * nf * (nf - 1.0))).sqrt();
     let z = if sigma > 0.0 { (u - mu) / sigma } else { 0.0 };
-    let p = 2.0 * (1.0 - normal_cdf(z.abs()));
+    let p = 2.0 * normal_cdf(-z.abs());
 
     Ok(MannWhitneyResult { u_statistic: u, z_score: z, p_value: p })
 }
@@ -556,7 +682,8 @@ pub struct KruskalWallisResult {
     pub df: f64,
 }
 
-/// Kruskal-Wallis H test: non-parametric one-way ANOVA on ranks.
+/// Kruskal-Wallis H test: non-parametric one-way ANOVA on ranks. H is corrected for ties.
+/// If all values are equal, H is 0.
 pub fn kruskal_wallis(groups: &[&[f64]]) -> Result<KruskalWallisResult, String> {
     if groups.len() < 2 {
         return Err("kruskal_wallis: need at least 2 groups".into());
@@ -568,22 +695,16 @@ pub fn kruskal_wallis(groups: &[&[f64]]) -> Result<KruskalWallisResult, String> 
         if g.is_empty() { return Err("kruskal_wallis: empty group".into()); }
         group_sizes.push(g.len());
         for (i, &v) in g.iter().enumerate() {
-            all.push((v, gi, i));
+            all.push((one_value(v), gi, i));
         }
     }
     let n = all.len();
+    if all.iter().any(|v| v.0.is_nan()) {
+        return Ok(KruskalWallisResult { h_statistic: f64::NAN, p_value: f64::NAN, df: (k - 1) as f64 });
+    }
     all.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
 
-    // Assign average ranks
-    let mut ranks = vec![0.0; n];
-    let mut i = 0;
-    while i < n {
-        let mut j = i;
-        while j < n && all[j].0.to_bits() == all[i].0.to_bits() { j += 1; }
-        let avg = (i + 1 + j) as f64 / 2.0;
-        for idx in i..j { ranks[idx] = avg; }
-        i = j;
-    }
+    let (ranks, ties) = ranks_and_ties(all.iter().map(|r| r.0));
 
     // Sum of ranks per group
     let mut rank_sums = vec![KahanAccumulatorF64::new(); k];
@@ -599,8 +720,10 @@ pub fn kruskal_wallis(groups: &[&[f64]]) -> Result<KruskalWallisResult, String> 
         h_acc.add(ri * ri / ni);
     }
     let h = (12.0 / (nf * (nf + 1.0))) * h_acc.finalize() - 3.0 * (nf + 1.0);
+    let spread = 1.0 - ties / (nf * nf * nf - nf);
+    let h = if spread > 0.0 { h / spread } else { 0.0 };
     let df = (k - 1) as f64;
-    let p = 1.0 - chi2_cdf(h, df);
+    let p = chi2_sf(h, df);
 
     Ok(KruskalWallisResult { h_statistic: h, p_value: p, df })
 }
@@ -613,7 +736,8 @@ pub struct WilcoxonResult {
     pub p_value: f64,
 }
 
-/// Wilcoxon signed-rank test for paired data.
+/// Wilcoxon signed-rank test for paired data. Pairs without a difference are left out. The
+/// p-value is the normal approximation, corrected for ties.
 pub fn wilcoxon_signed_rank(x: &[f64], y: &[f64]) -> Result<WilcoxonResult, String> {
     if x.len() != y.len() {
         return Err("wilcoxon_signed_rank: x and y must have same length".into());
@@ -627,6 +751,9 @@ pub fn wilcoxon_signed_rank(x: &[f64], y: &[f64]) -> Result<WilcoxonResult, Stri
     let mut signs: Vec<f64> = Vec::new();
     for (i, (&xi, &yi)) in x.iter().zip(y.iter()).enumerate() {
         let d = xi - yi;
+        if d.is_nan() {
+            return Ok(WilcoxonResult { w_statistic: f64::NAN, z_score: f64::NAN, p_value: f64::NAN });
+        }
         if d.abs() > 1e-15 {
             diffs.push((d.abs(), i));
             signs.push(if d > 0.0 { 1.0 } else { -1.0 });
@@ -641,15 +768,10 @@ pub fn wilcoxon_signed_rank(x: &[f64], y: &[f64]) -> Result<WilcoxonResult, Stri
     let mut indexed: Vec<(usize, f64)> = diffs.iter().enumerate().map(|(i, &(v, _))| (i, v)).collect();
     indexed.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)));
 
-    // Average ranks
+    let (sorted_ranks, ties) = ranks_and_ties(indexed.iter().map(|d| d.1));
     let mut ranks = vec![0.0; nr];
-    let mut i = 0;
-    while i < nr {
-        let mut j = i;
-        while j < nr && indexed[j].1.to_bits() == indexed[i].1.to_bits() { j += 1; }
-        let avg = (i + 1 + j) as f64 / 2.0;
-        for k in i..j { ranks[indexed[k].0] = avg; }
-        i = j;
+    for (&(i, _), r) in indexed.iter().zip(sorted_ranks) {
+        ranks[i] = r;
     }
 
     let mut w_plus = KahanAccumulatorF64::new();
@@ -663,27 +785,27 @@ pub fn wilcoxon_signed_rank(x: &[f64], y: &[f64]) -> Result<WilcoxonResult, Stri
 
     let nf = nr as f64;
     let mu = nf * (nf + 1.0) / 4.0;
-    let sigma = (nf * (nf + 1.0) * (2.0 * nf + 1.0) / 24.0).sqrt();
+    let sigma = (nf * (nf + 1.0) * (2.0 * nf + 1.0) / 24.0 - ties / 48.0).sqrt();
     let z = if sigma > 0.0 { (w - mu) / sigma } else { 0.0 };
-    let p = 2.0 * (1.0 - normal_cdf(z.abs()));
+    let p = 2.0 * normal_cdf(-z.abs());
 
     Ok(WilcoxonResult { w_statistic: w, z_score: z, p_value: p })
 }
 
 /// Bonferroni correction: adjusted_p[i] = min(p[i] * m, 1.0).
+/// NaN is no test: it stays NaN and does not count in m, as in R.
 pub fn bonferroni(p_values: &[f64]) -> Vec<f64> {
-    let m = p_values.len() as f64;
-    p_values.iter().map(|&p| (p * m).min(1.0)).collect()
+    let m = p_values.iter().filter(|p| !p.is_nan()).count() as f64;
+    p_values.iter().map(|&p| if p.is_nan() { p } else { (p * m).min(1.0) }).collect()
 }
 
 /// Benjamini-Hochberg FDR correction.
+/// NaN is no test: it stays NaN and does not count, as in R.
 pub fn fdr_bh(p_values: &[f64]) -> Vec<f64> {
-    let m = p_values.len();
-    if m == 0 { return vec![]; }
-
     // Sort p-values keeping track of original index
-    let mut indexed: Vec<(usize, f64)> = p_values.iter().copied().enumerate().collect();
-    indexed.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)));
+    let mut indexed: Vec<(usize, f64)> = p_values.iter().copied().enumerate().filter(|p| !p.1.is_nan()).collect();
+    let m = indexed.len();
+    indexed.sort_by(|a, b| order(&a.1, &b.1).then(a.0.cmp(&b.0)));
 
     // Adjust: p_adj[i] = p[i] * m / rank
     let mut adjusted_sorted = vec![0.0; m];
@@ -693,14 +815,14 @@ pub fn fdr_bh(p_values: &[f64]) -> Vec<f64> {
     }
 
     // Enforce monotonicity (backwards)
-    for i in (0..m - 1).rev() {
+    for i in (0..m.saturating_sub(1)).rev() {
         if adjusted_sorted[i] > adjusted_sorted[i + 1] {
             adjusted_sorted[i] = adjusted_sorted[i + 1];
         }
     }
 
     // Map back to original order
-    let mut result = vec![0.0; m];
+    let mut result = p_values.to_vec();
     for (rank_0, &(orig_idx, _)) in indexed.iter().enumerate() {
         result[orig_idx] = adjusted_sorted[rank_0];
     }
@@ -762,7 +884,7 @@ pub fn logistic_regression(
             }
             mu[i] = 1.0 / (1.0 + (-eta).det_exp());
             // Clamp for numerical stability
-            mu[i] = mu[i].max(1e-10).min(1.0 - 1e-10);
+            mu[i] = mu[i].clamp(1e-10, 1.0 - 1e-10);
         }
 
         // W = diag(mu * (1 - mu))
@@ -809,7 +931,7 @@ pub fn logistic_regression(
         let mut eta = 0.0;
         for j in 0..pp { eta += x[i * pp + j] * beta[j]; }
         mu[i] = 1.0 / (1.0 + (-eta).det_exp());
-        mu[i] = mu[i].max(1e-10).min(1.0 - 1e-10);
+        mu[i] = mu[i].clamp(1e-10, 1.0 - 1e-10);
     }
 
     // Log-likelihood
@@ -835,11 +957,11 @@ pub fn logistic_regression(
     let mut z_values = Vec::with_capacity(pp);
     let mut p_values = Vec::with_capacity(pp);
     for j in 0..pp {
-        let se = inv[j * pp + j].max(0.0).sqrt();
+        let se = inv[j * pp + j].clamp(0.0, f64::INFINITY).sqrt();
         std_errors.push(se);
-        let z = if se > 0.0 { beta[j] / se } else { 0.0 };
+        let z = if se == 0.0 { 0.0 } else { beta[j] / se };
         z_values.push(z);
-        let pv = 2.0 * (1.0 - normal_cdf(z.abs()));
+        let pv = 2.0 * normal_cdf(-z.abs());
         p_values.push(pv);
     }
 
@@ -976,6 +1098,7 @@ pub fn anderson_darling(data: &[f64]) -> Result<NormalityResult, String> {
     for &x in data { let d = x - mean; var_acc.add(d * d); }
     let std = (var_acc.finalize() / (nf - 1.0)).sqrt();
     if std == 0.0 { return Err("anderson_darling: zero standard deviation".into()); }
+    if std.is_nan() { return Ok(NormalityResult { statistic: f64::NAN, p_value: f64::NAN }); }
 
     // Sort and standardize
     let mut sorted = data.to_vec();
@@ -985,12 +1108,10 @@ pub fn anderson_darling(data: &[f64]) -> Result<NormalityResult, String> {
     // A² statistic
     let mut a2_acc = KahanAccumulatorF64::new();
     for i in 0..n {
-        let phi_zi = normal_cdf(z[i]);
-        let phi_zn = normal_cdf(z[n - 1 - i]);
-        // Clamp to avoid log(0)
-        let p1 = phi_zi.max(1e-15).min(1.0 - 1e-15);
-        let p2 = phi_zn.max(1e-15).min(1.0 - 1e-15);
-        let term = (2.0 * (i as f64) + 1.0) * (p1.det_ln() + (1.0 - p2).det_ln());
+        // Below z[i], and above z[n - 1 - i]. The limit avoids ln(0), 38 standard deviations out.
+        let below = normal_cdf(z[i]).max(f64::MIN_POSITIVE);
+        let above = normal_cdf(-z[n - 1 - i]).max(f64::MIN_POSITIVE);
+        let term = (2.0 * (i as f64) + 1.0) * (below.det_ln() + above.det_ln());
         a2_acc.add(term);
     }
     let a2 = -nf - a2_acc.finalize() / nf;
@@ -1027,6 +1148,7 @@ pub fn ks_test_normal(data: &[f64]) -> Result<NormalityResult, String> {
     for &x in data { let d = x - mean; var_acc.add(d * d); }
     let std = (var_acc.finalize() / (nf - 1.0)).sqrt();
     if std == 0.0 { return Err("ks_test: zero standard deviation".into()); }
+    if std.is_nan() { return Ok(NormalityResult { statistic: f64::NAN, p_value: f64::NAN }); }
 
     let mut sorted = data.to_vec();
     sorted.sort_by(|a, b| a.total_cmp(b));
@@ -1164,13 +1286,7 @@ pub fn levene_test(groups: &[&[f64]]) -> Result<(f64, f64), String> {
     let mut z_groups: Vec<Vec<f64>> = Vec::with_capacity(k);
     for g in groups {
         if g.is_empty() { return Err("levene_test: empty group".into()); }
-        let mut sorted = g.to_vec();
-        sorted.sort_by(|a, b| a.total_cmp(b));
-        let med = if sorted.len() % 2 == 0 {
-            (sorted[sorted.len()/2 - 1] + sorted[sorted.len()/2]) / 2.0
-        } else {
-            sorted[sorted.len()/2]
-        };
+        let med = median(g)?;
         let z: Vec<f64> = g.iter().map(|&x| (x - med).abs()).collect();
         total_n += z.len();
         z_groups.push(z);
@@ -1211,106 +1327,25 @@ pub fn bartlett_test(groups: &[&[f64]]) -> Result<(f64, f64), String> {
     }
     let sp2 = sp2_acc.finalize() / nkf;
     if sp2 == 0.0 { return Err("bartlett_test: zero pooled variance".into()); }
+    // A group without variance beside one with variance, as in R.
+    if vars.iter().any(|v| v / sp2 == 0.0) { return Ok((f64::INFINITY, 0.0)); }
 
-    // Bartlett statistic
+    // Bartlett statistic: -sum (n_i - 1) ln(s_i^2 / s_p^2), corrected by c. It is never negative, but
+    // rounding can make it so.
     let mut num_acc = KahanAccumulatorF64::new();
     let mut denom_acc = KahanAccumulatorF64::new();
     for i in 0..k {
         let ni_m1 = ns[i] as f64 - 1.0;
-        num_acc.add(ni_m1 * (vars[i] / sp2).max(1e-300).det_ln());
+        num_acc.add(ni_m1 * (vars[i] / sp2).det_ln());
         denom_acc.add(1.0 / ni_m1);
     }
-    let t = nkf * sp2.det_ln() - num_acc.finalize();
+    let t = (-num_acc.finalize()).clamp(0.0, f64::INFINITY);
     let c = 1.0 + (1.0 / (3.0 * (k as f64 - 1.0))) * (denom_acc.finalize() - 1.0 / nkf);
     let bartlett = t / c;
 
-    // p-value from chi2 with k-1 df (approximate using gamma)
-    let df = (k - 1) as f64;
-    let p_value = chi2_survival(bartlett, df);
+    let p_value = chi2_sf(bartlett, (k - 1) as f64);
 
     Ok((bartlett, p_value))
-}
-
-// Helper: chi-squared survival function P(X > x) for given df.
-// Uses the regularized incomplete gamma function approximation.
-fn chi2_survival(x: f64, df: f64) -> f64 {
-    if x <= 0.0 { return 1.0; }
-    // For integer df, use series expansion of lower incomplete gamma
-    let a = df / 2.0;
-    let z = x / 2.0;
-    // P(X <= x) = regularized_gamma_p(a, z)
-    // P(X > x) = 1 - P(X <= x)
-    1.0 - regularized_gamma_p(a, z)
-}
-
-fn regularized_gamma_p(a: f64, x: f64) -> f64 {
-    if x < a + 1.0 {
-        // Series expansion
-        gamma_series(a, x)
-    } else {
-        // Continued fraction
-        1.0 - gamma_cf(a, x)
-    }
-}
-
-fn gamma_series(a: f64, x: f64) -> f64 {
-    let ln_gamma_a = ln_gamma(a);
-    let mut sum = 1.0 / a;
-    let mut term = 1.0 / a;
-    for n in 1..200 {
-        term *= x / (a + n as f64);
-        sum += term;
-        if term.abs() < sum.abs() * 1e-15 { break; }
-    }
-    sum * (-x + a * x.det_ln() - ln_gamma_a).det_exp()
-}
-
-fn gamma_cf(a: f64, x: f64) -> f64 {
-    let ln_gamma_a = ln_gamma(a);
-    let mut f = 1e-30;
-    let mut c = 1e-30;
-    let mut d = 1.0 / (x + 1.0 - a);
-    f = d;
-    for n in 1..200 {
-        let an = -(n as f64) * (n as f64 - a);
-        let bn = x + 2.0 * n as f64 + 1.0 - a;
-        d = bn + an * d;
-        if d.abs() < 1e-30 { d = 1e-30; }
-        c = bn + an / c;
-        if c.abs() < 1e-30 { c = 1e-30; }
-        d = 1.0 / d;
-        let delta = d * c;
-        f *= delta;
-        if (delta - 1.0).abs() < 1e-15 { break; }
-    }
-    f * (-x + a * x.det_ln() - ln_gamma_a).det_exp()
-}
-
-/// Stirling's approximation for ln(Gamma(x)).
-fn ln_gamma(x: f64) -> f64 {
-    // Lanczos approximation (g=7, n=9)
-    let coeffs = [
-        0.99999999999980993,
-        676.5203681218851,
-        -1259.1392167224028,
-        771.32342877765313,
-        -176.61502916214059,
-        12.507343278686905,
-        -0.13857109526572012,
-        9.9843695780195716e-6,
-        1.5056327351493116e-7,
-    ];
-    if x < 0.5 {
-        let s = std::f64::consts::PI / (std::f64::consts::PI * x).det_sin();
-        return s.abs().det_ln() - ln_gamma(1.0 - x);
-    }
-    let x = x - 1.0;
-    let mut ag = coeffs[0];
-    for i in 1..9 {
-        ag += coeffs[i] / (x + i as f64);
-    }
-    let t = x + 7.5;
-    0.5 * (2.0 * std::f64::consts::PI).det_ln() + (x + 0.5) * t.det_ln() - t + ag.det_ln()
 }
 
 // Kahan-mean helper (used by effect size functions).

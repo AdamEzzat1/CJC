@@ -14,16 +14,21 @@
 //!
 //! # Threads
 //!
-//! The work is split into contiguous ranges of groups, one per thread
-//! (`std::thread::scope`, no dependencies). The thread count comes from the
-//! CJC runtime policy (`cjc_runtime::runtime_policy::current_effective_threads`,
-//! ADR-0025), so `--threads` and thermal modes apply. Small states stay on one
-//! thread, because spawning costs more than the gate.
+//! The work is split into fixed units of [`UNIT`] groups (a
+//! `cjc_runtime::schedule::Partition`, sized by the state alone), and the units
+//! are dealt round-robin to worker threads (`std::thread::scope`, no
+//! dependencies). The number of workers comes from the CJC runtime policy
+//! (`cjc_runtime::schedule::max_concurrency`, ADR-0025), so `--threads` and
+//! thermal modes apply, but they choose only how many units run at once, never
+//! a unit's boundaries (the thermal-layer contract, DAPP Phase 1 step 3).
+//! Small states stay on one thread, because spawning costs more than the gate.
 
 use cjc_runtime::complex::ComplexF64;
+use cjc_runtime::schedule::Partition;
 
-/// Minimum groups per thread before a gate is split across threads.
-const MIN_GROUPS_PER_THREAD: usize = 1 << 15;
+/// Groups per work unit, and the minimum groups per thread before a gate is
+/// split across threads.
+const UNIT: usize = 1 << 15;
 
 /// A raw pointer that may cross into scoped threads. Safety: every thread
 /// writes a disjoint set of indices (see each kernel).
@@ -34,26 +39,31 @@ unsafe impl Sync for Shared {}
 
 /// Threads to use for `groups` independent work items.
 fn thread_count(groups: usize) -> usize {
-    let cap = cjc_runtime::runtime_policy::current_effective_threads().max(1);
-    cap.min(groups / MIN_GROUPS_PER_THREAD).max(1)
+    cjc_runtime::schedule::max_concurrency().min(groups / UNIT).max(1)
 }
 
-/// Run `body(start, end)` over `0..groups`, split into contiguous ranges.
+/// Run `body(start, end)` once for every unit of `Partition::new(groups, UNIT)`.
+/// With `threads > 1`, worker `w` takes units `w, w + threads, ...`; which
+/// worker runs a unit never changes the unit itself.
 fn for_ranges(groups: usize, threads: usize, body: impl Fn(usize, usize) + Sync) {
-    if threads <= 1 {
-        body(0, groups);
+    let p = Partition::new(groups, UNIT);
+    let workers = threads.min(p.units());
+    let run = |w: usize, step: usize| {
+        for unit in (w..p.units()).step_by(step) {
+            let r = p.range(unit);
+            body(r.start, r.end);
+        }
+    };
+    if workers <= 1 {
+        run(0, 1);
         return;
     }
-    let chunk = (groups + threads - 1) / threads;
     std::thread::scope(|s| {
-        for t in 1..threads {
-            let (start, end) = (t * chunk, ((t + 1) * chunk).min(groups));
-            if start < end {
-                let body = &body;
-                s.spawn(move || body(start, end));
-            }
+        for w in 1..workers {
+            let run = &run;
+            s.spawn(move || run(w, workers));
         }
-        body(0, chunk.min(groups));
+        run(0, workers);
     });
 }
 
@@ -61,6 +71,17 @@ fn for_ranges(groups: usize, threads: usize, body: impl Fn(usize, usize) + Sync)
 #[inline(always)]
 fn insert_zero(x: usize, pos: usize) -> usize {
     ((x >> pos) << (pos + 1)) | (x & ((1usize << pos) - 1))
+}
+
+/// The kernels below write through raw pointers, so every index they compute
+/// must be in range and belong to one pair only.
+fn check_qubits(amps: &[ComplexF64], qubits: &[usize]) {
+    assert!(amps.len().is_power_of_two(), "{} amplitudes: not a power of two", amps.len());
+    let n = amps.len().trailing_zeros() as usize;
+    for (i, &q) in qubits.iter().enumerate() {
+        assert!(q < n, "qubit {q} out of range (n_qubits={n})");
+        assert!(!qubits[..i].contains(&q), "qubit {q} used twice in one gate");
+    }
 }
 
 /// Single-qubit gate `u` on qubit `q`.
@@ -75,6 +96,7 @@ pub fn apply_single_qubit_threads(
     u: [[ComplexF64; 2]; 2],
     threads: usize,
 ) {
+    check_qubits(amps, &[q]);
     let bit = 1usize << q;
     let pairs = amps.len() / 2;
     let p = Shared(amps.as_mut_ptr());
@@ -109,6 +131,7 @@ pub fn apply_single_qubit_threads(
 /// SWAP, and Toffoli. `zero_bits` (ascending) are the positions inserted as 0;
 /// `set` is ORed into the first index and `flip` distinguishes the partner.
 fn swap_pairs(amps: &mut [ComplexF64], zero_bits: &[usize], set: usize, partner: usize, threads: usize) {
+    check_qubits(amps, zero_bits);
     let groups = amps.len() >> zero_bits.len();
     let p = Shared(amps.as_mut_ptr());
     let zb: Vec<usize> = zero_bits.to_vec();
@@ -168,6 +191,7 @@ pub fn apply_cz(amps: &mut [ComplexF64], a: usize, b: usize) {
 }
 
 pub fn apply_cz_threads(amps: &mut [ComplexF64], a: usize, b: usize, threads: usize) {
+    check_qubits(amps, &[a, b]);
     let bits = sorted2(a, b);
     let set = (1usize << a) | (1usize << b);
     let groups = amps.len() / 4;
@@ -192,12 +216,19 @@ pub fn probabilities(amps: &[ComplexF64]) -> Vec<f64> {
         return amps.iter().map(|a| a.norm_sq()).collect();
     }
     let mut out = vec![0.0f64; n];
-    let chunk = (n + threads - 1) / threads;
+    // Units of 2 * UNIT amplitudes, dealt round-robin to the workers.
+    let unit = 2 * UNIT;
+    let mut per_worker: Vec<Vec<(&mut [f64], &[ComplexF64])>> = (0..threads).map(|_| Vec::new()).collect();
+    for (u, pair) in out.chunks_mut(unit).zip(amps.chunks(unit)).enumerate() {
+        per_worker[u % threads].push(pair);
+    }
     std::thread::scope(|s| {
-        for (dst, src) in out.chunks_mut(chunk).zip(amps.chunks(chunk)) {
+        for units in per_worker {
             s.spawn(move || {
-                for (d, a) in dst.iter_mut().zip(src) {
-                    *d = a.norm_sq();
+                for (dst, src) in units {
+                    for (d, a) in dst.iter_mut().zip(src) {
+                        *d = a.norm_sq();
+                    }
                 }
             });
         }

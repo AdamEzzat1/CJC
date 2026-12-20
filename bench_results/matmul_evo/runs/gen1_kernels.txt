@@ -1,0 +1,33 @@
+gate: 6 variants bit-identical to the library kernel (serial and banded)
+rounds=9; median CI = order statistics 3..7 (1-based)
+case       variant             median  GFLOP/s   ratio          95% CI  verdict
+s32        c0                  2.14us    30.67   1.000   1.000-1.000    champion
+s32        c0copy              2.03us    32.21   0.986   0.918-1.014    noise
+s32        g1-unroll2          2.10us    31.21   0.984   0.949-1.009    noise
+s32        g2-z8x8             2.19us    29.95   1.020   0.954-1.110    noise
+s32        g3-resident         2.82us    23.21   1.297   1.098-1.509    worse
+s32        g4-res-nopk         2.38us    27.49   1.125   1.067-1.190    worse
+s64        c0                 16.16us    32.43   1.000   1.000-1.000    champion
+s64        c0copy             16.58us    31.62   1.008   0.974-1.051    noise
+s64        g1-unroll2         16.75us    31.31   0.994   0.977-1.096    noise
+s64        g2-z8x8            17.12us    30.63   1.000   0.981-1.063    noise
+s64        g3-resident        18.69us    28.05   1.134   1.072-1.282    worse
+s64        g4-res-nopk        17.59us    29.80   1.035   0.989-1.087    noise
+s128       c0                187.24us    22.40   1.000   1.000-1.000    champion
+s128       c0copy            175.31us    23.93   0.976   0.921-1.064    noise
+s128       g1-unroll2        177.16us    23.68   1.043   0.945-1.057    noise
+s128       g2-z8x8           155.78us    26.93   0.880   0.858-1.035    noise
+s128       g3-resident       141.32us    29.68   0.849   0.829-0.912    BETTER
+s128       g4-res-nopk       151.34us    27.71   0.890   0.831-0.919    BETTER
+s256       c0                 1.192ms    28.15   1.000   1.000-1.000    champion
+s256       c0copy             1.311ms    25.60   1.042   0.952-1.119    noise
+s256       g1-unroll2         1.182ms    28.38   0.993   0.875-1.086    noise
+s256       g2-z8x8            1.197ms    28.04   1.020   0.944-1.102    noise
+s256       g3-resident        1.236ms    27.14   1.038   0.978-1.061    noise
+s256       g4-res-nopk        1.163ms    28.86   0.930   0.923-0.994    BETTER
+s512       c0                 9.454ms    28.39   1.000   1.000-1.000    champion
+s512       c0copy             9.167ms    29.28   0.979   0.933-1.013    noise
+s512       g1-unroll2         9.343ms    28.73   0.956   0.916-1.057    noise
+s512       g2-z8x8            9.093ms    29.52   0.964   0.934-0.985    BETTER
+s512       g3-resident       10.072ms    26.65   1.045   0.933-1.110    noise
+s512       g4-res-nopk        9.378ms    28.62   1.024   0.983-1.101    noise

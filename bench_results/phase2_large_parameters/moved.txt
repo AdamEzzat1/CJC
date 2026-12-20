@@ -1,0 +1,4 @@
+edge: 0 of 680 answers moved, 0 of them from NaN, 0 to NaN
+usual: 0 of 31500 answers moved, 0 of them from NaN, 0 to NaN
+far quantile: 0 of 4500 answers moved, 0 of them from NaN, 0 to NaN
+large: 940 of 1200 answers moved, 0 of them from NaN, 0 to NaN

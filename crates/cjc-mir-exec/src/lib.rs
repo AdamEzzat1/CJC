@@ -1837,7 +1837,7 @@ impl MirExecutor {
             // Tensor x Float (scalar broadcast)
             (Value::Tensor(t), Value::Float(s)) => match op {
                 BinOp::Mul => Ok(Value::Tensor(t.scalar_mul(*s))),
-                BinOp::Div => Ok(Value::Tensor(t.scalar_mul(1.0 / *s))),
+                BinOp::Div => Ok(Value::Tensor(t.map(|x| x / *s))),
                 BinOp::Add => Ok(Value::Tensor(t.map(|x| x + *s))),
                 BinOp::Sub => Ok(Value::Tensor(t.map(|x| x - *s))),
                 _ => Err(MirExecError::Runtime(format!(
@@ -1857,7 +1857,7 @@ impl MirExecutor {
             // Tensor x Int (scalar broadcast, promote to float)
             (Value::Tensor(t), Value::Int(s)) => match op {
                 BinOp::Mul => Ok(Value::Tensor(t.scalar_mul(*s as f64))),
-                BinOp::Div => Ok(Value::Tensor(t.scalar_mul(1.0 / *s as f64))),
+                BinOp::Div => Ok(Value::Tensor(t.map(|x| x / *s as f64))),
                 BinOp::Add => Ok(Value::Tensor(t.map(|x| x + *s as f64))),
                 BinOp::Sub => Ok(Value::Tensor(t.map(|x| x - *s as f64))),
                 _ => Err(MirExecError::Runtime(format!(
@@ -1929,7 +1929,7 @@ impl MirExecutor {
             BinOp::Gt => Ok(Value::Bool(a > b)),
             BinOp::Le => Ok(Value::Bool(a <= b)),
             BinOp::Ge => Ok(Value::Bool(a >= b)),
-            BinOp::Pow => Ok(Value::Int((a as f64).det_powf(b as f64) as i64)),
+            BinOp::Pow => Ok(Value::Int(cjc_repro::dmath::int_pow(a, b))),
             BinOp::BitAnd => Ok(Value::Int(a & b)),
             BinOp::BitOr => Ok(Value::Int(a | b)),
             BinOp::BitXor => Ok(Value::Int(a ^ b)),
@@ -2200,11 +2200,19 @@ impl MirExecutor {
                 | "cor"
                 | "cov"
                 | "normal_cdf"
+                // Phase 1 step 5: Philox keys
+                | "rng_key"
+                | "rng_split"
+                | "rng_fold_in"
+                | "rng_uniform"
+                | "rng_normal"
                 | "normal_pdf"
                 | "normal_ppf"
                 | "t_cdf"
                 | "chi2_cdf"
                 | "f_cdf"
+                | "chi2_sf"
+                | "f_sf"
                 | "t_test"
                 | "t_test_two_sample"
                 | "chi_squared_test"
@@ -3948,7 +3956,7 @@ impl MirExecutor {
                 }
                 keyed.sort_by(|(a, _), (b, _)| match (a, b) {
                     (Value::Int(x), Value::Int(y)) => x.cmp(y),
-                    (Value::Float(x), Value::Float(y)) => x.total_cmp(y),
+                    (Value::Float(x), Value::Float(y)) => cjc_runtime::stats::order(x, y),
                     (Value::String(x), Value::String(y)) => x.cmp(y),
                     _ => std::cmp::Ordering::Equal,
                 });
@@ -4039,7 +4047,7 @@ impl MirExecutor {
                     return Err(MirExecError::Runtime("max on empty tensor".to_string()));
                 }
                 Ok(Value::Float(
-                    data.iter().cloned().fold(f64::NEG_INFINITY, f64::max),
+                    data.iter().cloned().fold(f64::NEG_INFINITY, cjc_runtime::extremum::max),
                 ))
             }
             (Value::Tensor(t), "min") => {
@@ -4048,28 +4056,22 @@ impl MirExecutor {
                     return Err(MirExecError::Runtime("min on empty tensor".to_string()));
                 }
                 Ok(Value::Float(
-                    data.iter().cloned().fold(f64::INFINITY, f64::min),
+                    data.iter().cloned().fold(f64::INFINITY, cjc_runtime::extremum::min),
                 ))
             }
             (Value::Tensor(t), "var") => {
                 let data = t.to_vec();
-                let n = data.len() as f64;
-                if n == 0.0 {
+                if data.is_empty() {
                     return Err(MirExecError::Runtime("var on empty tensor".to_string()));
                 }
-                let mean = data.iter().sum::<f64>() / n;
-                let var = data.iter().map(|x| (x - mean) * (x - mean)).sum::<f64>() / n;
-                Ok(Value::Float(var))
+                Ok(Value::Float(cjc_runtime::spread::variance(&data, cjc_runtime::spread::plain)))
             }
             (Value::Tensor(t), "std") => {
                 let data = t.to_vec();
-                let n = data.len() as f64;
-                if n == 0.0 {
+                if data.is_empty() {
                     return Err(MirExecError::Runtime("std on empty tensor".to_string()));
                 }
-                let mean = data.iter().sum::<f64>() / n;
-                let var = data.iter().map(|x| (x - mean) * (x - mean)).sum::<f64>() / n;
-                Ok(Value::Float(var.sqrt()))
+                Ok(Value::Float(cjc_runtime::spread::std(&data, cjc_runtime::spread::plain)))
             }
             (Value::Tensor(t), "abs") => Ok(Value::Tensor(t.map(|x| x.abs()))),
             (Value::Tensor(t), "mean_axis") => {
@@ -4095,7 +4097,7 @@ impl MirExecutor {
                     .sum_axis(axis)
                     .map_err(|e| MirExecError::Runtime(format!("{e}")))?;
                 let divisor = t.shape()[axis] as f64;
-                Ok(Value::Tensor(sum_t.scalar_mul(1.0 / divisor)))
+                Ok(Value::Tensor(sum_t.map(|x| x / divisor)))
             }
             (Value::Tensor(t), "max_axis") => {
                 if args.is_empty() {
@@ -4123,7 +4125,7 @@ impl MirExecutor {
                     let mut data = vec![f64::NEG_INFINITY; cols];
                     for r in 0..rows {
                         for c in 0..cols {
-                            data[c] = data[c].max(data_vec[r * cols + c]);
+                            data[c] = cjc_runtime::extremum::max(data[c], data_vec[r * cols + c]);
                         }
                     }
                     Ok(Value::Tensor(
@@ -4134,7 +4136,7 @@ impl MirExecutor {
                     let mut data = vec![f64::NEG_INFINITY; rows];
                     for r in 0..rows {
                         for c in 0..cols {
-                            data[r] = data[r].max(data_vec[r * cols + c]);
+                            data[r] = cjc_runtime::extremum::max(data[r], data_vec[r * cols + c]);
                         }
                     }
                     Ok(Value::Tensor(
@@ -4169,7 +4171,7 @@ impl MirExecutor {
                     let mut data = vec![f64::INFINITY; cols];
                     for r in 0..rows {
                         for c in 0..cols {
-                            data[c] = data[c].min(data_vec[r * cols + c]);
+                            data[c] = cjc_runtime::extremum::min(data[c], data_vec[r * cols + c]);
                         }
                     }
                     Ok(Value::Tensor(
@@ -4180,7 +4182,7 @@ impl MirExecutor {
                     let mut data = vec![f64::INFINITY; rows];
                     for r in 0..rows {
                         for c in 0..cols {
-                            data[r] = data[r].min(data_vec[r * cols + c]);
+                            data[r] = cjc_runtime::extremum::min(data[r], data_vec[r * cols + c]);
                         }
                     }
                     Ok(Value::Tensor(
@@ -4313,6 +4315,59 @@ impl MirExecutor {
                 }
                 let indices = self.value_to_usize_vec(&args[0])?;
                 Ok(Value::Float(t.get(&indices)?))
+            }
+            (Value::Tensor(t), "neg") => {
+                Ok(Value::Tensor(t.neg()))
+            }
+            (Value::Tensor(t), "scalar_mul") => {
+                if args.len() != 1 {
+                    return Err(MirExecError::Runtime(
+                        "scalar_mul requires 1 Float argument".to_string(),
+                    ));
+                }
+                match &args[0] {
+                    Value::Float(s) => Ok(Value::Tensor(t.scalar_mul(*s))),
+                    Value::Int(s) => Ok(Value::Tensor(t.scalar_mul(*s as f64))),
+                    _ => Err(MirExecError::Runtime(format!(
+                        "scalar_mul requires a number, got {}", args[0].type_name()
+                    ))),
+                }
+            }
+            (Value::Tensor(t), "mul") => {
+                if args.len() != 1 {
+                    return Err(MirExecError::Runtime(
+                        "mul requires 1 Tensor argument".to_string(),
+                    ));
+                }
+                let other = self.value_to_tensor(&args[0])?;
+                Ok(Value::Tensor(t.mul_elem(&other)?))
+            }
+            (Value::Tensor(t), "sum_axis") => {
+                if args.len() != 1 {
+                    return Err(MirExecError::Runtime(
+                        "sum_axis requires 1 Int argument (axis)".to_string(),
+                    ));
+                }
+                let axis = self.value_to_usize(&args[0])?;
+                Ok(Value::Tensor(t.sum_axis(axis)?))
+            }
+            (Value::Tensor(t), "set") => {
+                if args.len() != 2 {
+                    return Err(MirExecError::Runtime(
+                        "set requires 2 arguments: indices and value".to_string(),
+                    ));
+                }
+                let indices = self.value_to_usize_vec(&args[0])?;
+                let val = match &args[1] {
+                    Value::Float(f) => *f,
+                    Value::Int(i) => *i as f64,
+                    _ => return Err(MirExecError::Runtime(
+                        "set value must be a number".to_string(),
+                    )),
+                };
+                let mut t_mut = t.clone();
+                t_mut.set(&indices, val)?;
+                Ok(Value::Tensor(t_mut))
             }
 
             // -- Transformer kernel methods --
@@ -7962,6 +8017,14 @@ fn value_array_to_column(v: &Value, col_name: &str) -> Result<Column, MirExecErr
             }
             match &arr[0] {
                 Value::Float(_) | Value::Int(_) => {
+                    // An all-integer column stays one, as in `cjc-eval`.
+                    let ints: Option<Vec<i64>> = arr
+                        .iter()
+                        .map(|v| if let Value::Int(i) = v { Some(*i) } else { None })
+                        .collect();
+                    if let Some(ints) = ints {
+                        return Ok(Column::Int(ints));
+                    }
                     let mut floats = Vec::with_capacity(arr.len());
                     for v in arr.iter() {
                         match v {

@@ -1,0 +1,48 @@
+{
+ "schema": "cjc-oracle-case/1",
+ "id": "dot-illcond-001",
+ "area": "numerics.reduction",
+ "op": "dot",
+ "inputs": {
+  "a": {
+   "dtype": "f64",
+   "shape": [
+    4
+   ],
+   "bits": [
+    "4197d78400000000",
+    "3ff0000000000000",
+    "c197d78400000000",
+    "3e45798ee2308c3a"
+   ]
+  },
+  "b": {
+   "dtype": "f64",
+   "shape": [
+    4
+   ],
+   "bits": [
+    "4197d78400000000",
+    "3ff0000000000000",
+    "4197d78400000000",
+    "4197d78400000000"
+   ]
+  }
+ },
+ "teachers": [
+  "julia",
+  "numpy",
+  "torch",
+  "jax"
+ ],
+ "tolerance": {
+  "metric": "higham",
+  "why": "Scored as |err| / (gamma_n sum|a_i b_i|) (Higham 3.5). Exact value 2.0; products 1e16 are exact in f64, so an exact accumulator gives 0 ulp. Naive bound gamma_n sum|a_i b_i| ~ 1e16 * eps."
+ },
+ "notes": "Ill-conditioned dot product (condition number ~1e16).",
+ "reference": "mpmath",
+ "params": {},
+ "outputs": [
+  "y"
+ ]
+}

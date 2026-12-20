@@ -1533,6 +1533,30 @@ pub fn hypot(x: f64, y: f64) -> f64 {
 // Method-call form
 // ---------------------------------------------------------------------------
 
+/// `a ** b` for integers: the exact power, wrapping on overflow like `+ - *`.
+///
+/// A negative exponent gives the fraction truncated toward zero, so only 1 and
+/// -1 have a nonzero result. `0 ** -n`, which has no value, gives `i64::MAX`.
+pub fn int_pow(a: i64, b: i64) -> i64 {
+    if b < 0 {
+        return match a {
+            0 => i64::MAX,
+            1 => 1,
+            -1 => if b % 2 == 0 { 1 } else { -1 },
+            _ => 0,
+        };
+    }
+    let (mut result, mut square, mut n) = (1i64, a, b);
+    while n > 0 {
+        if n & 1 == 1 {
+            result = result.wrapping_mul(square);
+        }
+        square = square.wrapping_mul(square);
+        n >>= 1;
+    }
+    result
+}
+
 /// The functions of this module as `f64` methods, so call sites migrate from
 /// the platform libm by a pure rename (`x.exp()` → `x.det_exp()`) with the
 /// receiver expression untouched. Argument order matches `std`:

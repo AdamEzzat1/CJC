@@ -298,14 +298,12 @@ pub fn secant(
 
 /// Deterministic L2 norm of a vector using binned summation.
 fn norm_l2(v: &[f64]) -> f64 {
-    let sq: Vec<f64> = v.iter().map(|&x| x * x).collect();
-    binned_sum_f64(&sq).sqrt()
+    crate::accumulator::binned_dot_f64(v, v).sqrt()
 }
 
 /// Deterministic dot product using binned summation.
 fn dot(a: &[f64], b: &[f64]) -> f64 {
-    let prods: Vec<f64> = a.iter().zip(b.iter()).map(|(&ai, &bi)| ai * bi).collect();
-    binned_sum_f64(&prods)
+    crate::accumulator::binned_dot_f64(a, b)
 }
 
 /// Armijo (backtracking) line search.
@@ -632,9 +630,9 @@ pub fn minimize_nelder_mead(
     let mut fvals: Vec<f64> = simplex.iter().map(|v| f(v)).collect();
 
     for iter in 0..max_iter {
-        // Sort simplex by function value (deterministic: uses total_cmp for ties).
+        // Sort simplex by function value (a NaN is the worst value).
         let mut indices: Vec<usize> = (0..=n).collect();
-        indices.sort_by(|&a, &b| fvals[a].total_cmp(&fvals[b]));
+        indices.sort_by(|&a, &b| crate::stats::order(&fvals[a], &fvals[b]));
         simplex = indices.iter().map(|&i| simplex[i].clone()).collect();
         fvals = indices.iter().map(|&i| fvals[i]).collect();
 

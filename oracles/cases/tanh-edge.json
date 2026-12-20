@@ -1,0 +1,40 @@
+{
+ "schema": "cjc-oracle-case/1",
+ "id": "tanh-edge",
+ "area": "numerics.elementary",
+ "op": "tanh",
+ "inputs": {
+  "x": {
+   "dtype": "f64",
+   "shape": [
+    7
+   ],
+   "bits": [
+    "01a56e1fc2f8f359",
+    "3e45798ee2308c3a",
+    "3fe0000000000000",
+    "bff0000000000000",
+    "4014000000000000",
+    "4033000000000000",
+    "c034000000000000"
+   ]
+  }
+ },
+ "teachers": [
+  "julia",
+  "numpy",
+  "torch",
+  "jax"
+ ],
+ "tolerance": {
+  "metric": "ulp",
+  "max": 2.0,
+  "why": "dmath claims <= 1 ulp for exp/log1p/expm1/sin (2 for tanh) per docs/julia_comparison/ACCURACY_HARNESS_PLAN.md section 5; teachers' libm is typically <= 1 ulp. Reported, not gated."
+ },
+ "reference": "mpmath",
+ "params": {},
+ "outputs": [
+  "y"
+ ],
+ "notes": ""
+}

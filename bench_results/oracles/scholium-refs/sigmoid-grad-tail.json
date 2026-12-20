@@ -1,0 +1,86 @@
+[
+ {
+  "inputs": [
+   [
+    -40.0
+   ]
+  ],
+  "reference": [
+   4.248354255291589e-18
+  ],
+  "condition": [
+   0.0
+  ],
+  "label": "x=-40.0 (oracles/sigmoid-grad-tail, mpmath double-double hi)"
+ },
+ {
+  "inputs": [
+   [
+    -20.0
+   ]
+  ],
+  "reference": [
+   2.061153613941849e-09
+  ],
+  "condition": [
+   0.0
+  ],
+  "label": "x=-20.0 (oracles/sigmoid-grad-tail, mpmath double-double hi)"
+ },
+ {
+  "inputs": [
+   [
+    0.0
+   ]
+  ],
+  "reference": [
+   0.25
+  ],
+  "condition": [
+   0.0
+  ],
+  "label": "x=0.0 (oracles/sigmoid-grad-tail, mpmath double-double hi)"
+ },
+ {
+  "inputs": [
+   [
+    1.0
+   ]
+  ],
+  "reference": [
+   0.19661193324148185
+  ],
+  "condition": [
+   0.0
+  ],
+  "label": "x=1.0 (oracles/sigmoid-grad-tail, mpmath double-double hi)"
+ },
+ {
+  "inputs": [
+   [
+    20.0
+   ]
+  ],
+  "reference": [
+   2.061153613941849e-09
+  ],
+  "condition": [
+   0.0
+  ],
+  "label": "x=20.0 (oracles/sigmoid-grad-tail, mpmath double-double hi)"
+ },
+ {
+  "inputs": [
+   [
+    40.0
+   ]
+  ],
+  "reference": [
+   4.248354255291589e-18
+  ],
+  "condition": [
+   0.0
+  ],
+  "label": "x=40.0 (oracles/sigmoid-grad-tail, mpmath double-double hi)"
+ }
+]

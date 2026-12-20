@@ -86,7 +86,7 @@ pub fn window_min(data: &[f64], window_size: usize) -> Vec<f64> {
         let mut min_val = data[i];
         for j in 1..window_size {
             let v = data[i + j];
-            if v < min_val {
+            if crate::extremum::below(v, min_val) {
                 min_val = v;
             }
         }
@@ -111,7 +111,7 @@ pub fn window_max(data: &[f64], window_size: usize) -> Vec<f64> {
         let mut max_val = data[i];
         for j in 1..window_size {
             let v = data[i + j];
-            if v > max_val {
+            if crate::extremum::above(v, max_val) {
                 max_val = v;
             }
         }

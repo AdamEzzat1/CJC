@@ -1697,7 +1697,7 @@ impl Interpreter {
             // Tensor x Float (scalar broadcast)
             (Value::Tensor(t), Value::Float(s)) => match op {
                 BinOp::Mul => Ok(Value::Tensor(t.scalar_mul(*s))),
-                BinOp::Div => Ok(Value::Tensor(t.scalar_mul(1.0 / *s))),
+                BinOp::Div => Ok(Value::Tensor(t.map(|x| x / *s))),
                 BinOp::Add => Ok(Value::Tensor(t.map(|x| x + *s))),
                 BinOp::Sub => Ok(Value::Tensor(t.map(|x| x - *s))),
                 _ => Err(EvalError::Runtime(format!(
@@ -1717,7 +1717,9 @@ impl Interpreter {
             // Tensor x Int (scalar broadcast, promote to float)
             (Value::Tensor(t), Value::Int(s)) => match op {
                 BinOp::Mul => Ok(Value::Tensor(t.scalar_mul(*s as f64))),
-                BinOp::Div => Ok(Value::Tensor(t.scalar_mul(1.0 / *s as f64))),
+                BinOp::Div => Ok(Value::Tensor(t.map(|x| x / *s as f64))),
+                BinOp::Add => Ok(Value::Tensor(t.map(|x| x + *s as f64))),
+                BinOp::Sub => Ok(Value::Tensor(t.map(|x| x - *s as f64))),
                 _ => Err(EvalError::Runtime(format!(
                     "cannot apply `{op}` to Tensor and Int"
                 ))),
@@ -1725,6 +1727,9 @@ impl Interpreter {
             // Int x Tensor (scalar broadcast, promote to float)
             (Value::Int(s), Value::Tensor(t)) => match op {
                 BinOp::Mul => Ok(Value::Tensor(t.scalar_mul(*s as f64))),
+                BinOp::Add => Ok(Value::Tensor(t.map(|x| *s as f64 + x))),
+                BinOp::Sub => Ok(Value::Tensor(t.map(|x| *s as f64 - x))),
+                BinOp::Div => Ok(Value::Tensor(t.map(|x| *s as f64 / x))),
                 _ => Err(EvalError::Runtime(format!(
                     "cannot apply `{op}` to Int and Tensor"
                 ))),
@@ -1781,7 +1786,7 @@ impl Interpreter {
             },
             (Value::Tensor(t), Value::Float(s)) => match op {
                 BinOp::Mul => Ok(Value::Tensor(t.scalar_mul(*s))),
-                BinOp::Div => Ok(Value::Tensor(t.scalar_mul(1.0 / *s))),
+                BinOp::Div => Ok(Value::Tensor(t.map(|x| x / *s))),
                 BinOp::Add => Ok(Value::Tensor(t.map(|x| x + *s))),
                 BinOp::Sub => Ok(Value::Tensor(t.map(|x| x - *s))),
                 _ => Err(EvalError::Runtime(format!(
@@ -1846,7 +1851,7 @@ impl Interpreter {
             BinOp::Gt => Ok(Value::Bool(a > b)),
             BinOp::Le => Ok(Value::Bool(a <= b)),
             BinOp::Ge => Ok(Value::Bool(a >= b)),
-            BinOp::Pow => Ok(Value::Int((a as f64).det_powf(b as f64) as i64)),
+            BinOp::Pow => Ok(Value::Int(cjc_repro::dmath::int_pow(a, b))),
             BinOp::BitAnd => Ok(Value::Int(a & b)),
             BinOp::BitOr => Ok(Value::Int(a | b)),
             BinOp::BitXor => Ok(Value::Int(a ^ b)),
@@ -2082,11 +2087,19 @@ impl Interpreter {
                 | "cor"
                 | "cov"
                 | "normal_cdf"
+                // Phase 1 step 5: Philox keys
+                | "rng_key"
+                | "rng_split"
+                | "rng_fold_in"
+                | "rng_uniform"
+                | "rng_normal"
                 | "normal_pdf"
                 | "normal_ppf"
                 | "t_cdf"
                 | "chi2_cdf"
                 | "f_cdf"
+                | "chi2_sf"
+                | "f_sf"
                 | "t_test"
                 | "t_test_two_sample"
                 | "chi_squared_test"
@@ -2841,7 +2854,7 @@ impl Interpreter {
                 keyed.sort_by(|(a, _), (b, _)| {
                     match (a, b) {
                         (Value::Int(x), Value::Int(y)) => x.cmp(y),
-                        (Value::Float(x), Value::Float(y)) => x.total_cmp(y),
+                        (Value::Float(x), Value::Float(y)) => cjc_runtime::stats::order(x, y),
                         (Value::String(x), Value::String(y)) => x.cmp(y),
                         _ => std::cmp::Ordering::Equal,
                     }
@@ -3185,28 +3198,22 @@ impl Interpreter {
             (Value::Tensor(t), "max") => {
                 let data = t.to_vec();
                 if data.is_empty() { return Err(EvalError::Runtime("max on empty tensor".to_string())); }
-                Ok(Value::Float(data.iter().cloned().fold(f64::NEG_INFINITY, f64::max)))
+                Ok(Value::Float(data.iter().cloned().fold(f64::NEG_INFINITY, cjc_runtime::extremum::max)))
             }
             (Value::Tensor(t), "min") => {
                 let data = t.to_vec();
                 if data.is_empty() { return Err(EvalError::Runtime("min on empty tensor".to_string())); }
-                Ok(Value::Float(data.iter().cloned().fold(f64::INFINITY, f64::min)))
+                Ok(Value::Float(data.iter().cloned().fold(f64::INFINITY, cjc_runtime::extremum::min)))
             }
             (Value::Tensor(t), "var") => {
                 let data = t.to_vec();
-                let n = data.len() as f64;
-                if n == 0.0 { return Err(EvalError::Runtime("var on empty tensor".to_string())); }
-                let mean = data.iter().sum::<f64>() / n;
-                let var = data.iter().map(|x| (x - mean) * (x - mean)).sum::<f64>() / n;
-                Ok(Value::Float(var))
+                if data.is_empty() { return Err(EvalError::Runtime("var on empty tensor".to_string())); }
+                Ok(Value::Float(cjc_runtime::spread::variance(&data, cjc_runtime::spread::plain)))
             }
             (Value::Tensor(t), "std") => {
                 let data = t.to_vec();
-                let n = data.len() as f64;
-                if n == 0.0 { return Err(EvalError::Runtime("std on empty tensor".to_string())); }
-                let mean = data.iter().sum::<f64>() / n;
-                let var = data.iter().map(|x| (x - mean) * (x - mean)).sum::<f64>() / n;
-                Ok(Value::Float(var.sqrt()))
+                if data.is_empty() { return Err(EvalError::Runtime("std on empty tensor".to_string())); }
+                Ok(Value::Float(cjc_runtime::spread::std(&data, cjc_runtime::spread::plain)))
             }
             (Value::Tensor(t), "abs") => {
                 Ok(Value::Tensor(t.map(|x| x.abs())))
@@ -3220,7 +3227,7 @@ impl Interpreter {
                 if t.ndim() != 2 { return Err(EvalError::Runtime("mean_axis currently requires a 2D tensor".to_string())); }
                 let sum_t = t.sum_axis(axis).map_err(|e| EvalError::Runtime(format!("{e}")))?;
                 let divisor = t.shape()[axis] as f64;
-                Ok(Value::Tensor(sum_t.scalar_mul(1.0 / divisor)))
+                Ok(Value::Tensor(sum_t.map(|x| x / divisor)))
             }
             (Value::Tensor(t), "max_axis") => {
                 if args.is_empty() { return Err(EvalError::Runtime("max_axis requires an axis argument".to_string())); }
@@ -3234,11 +3241,11 @@ impl Interpreter {
                 let data_vec = t.to_vec();
                 if axis == 0 {
                     let mut data = vec![f64::NEG_INFINITY; cols];
-                    for r in 0..rows { for c in 0..cols { data[c] = data[c].max(data_vec[r * cols + c]); } }
+                    for r in 0..rows { for c in 0..cols { data[c] = cjc_runtime::extremum::max(data[c], data_vec[r * cols + c]); } }
                     Ok(Value::Tensor(Tensor::from_vec(data, &[1, cols]).map_err(|e| EvalError::Runtime(format!("{e}")))?))
                 } else {
                     let mut data = vec![f64::NEG_INFINITY; rows];
-                    for r in 0..rows { for c in 0..cols { data[r] = data[r].max(data_vec[r * cols + c]); } }
+                    for r in 0..rows { for c in 0..cols { data[r] = cjc_runtime::extremum::max(data[r], data_vec[r * cols + c]); } }
                     Ok(Value::Tensor(Tensor::from_vec(data, &[rows, 1]).map_err(|e| EvalError::Runtime(format!("{e}")))?))
                 }
             }
@@ -3254,11 +3261,11 @@ impl Interpreter {
                 let data_vec = t.to_vec();
                 if axis == 0 {
                     let mut data = vec![f64::INFINITY; cols];
-                    for r in 0..rows { for c in 0..cols { data[c] = data[c].min(data_vec[r * cols + c]); } }
+                    for r in 0..rows { for c in 0..cols { data[c] = cjc_runtime::extremum::min(data[c], data_vec[r * cols + c]); } }
                     Ok(Value::Tensor(Tensor::from_vec(data, &[1, cols]).map_err(|e| EvalError::Runtime(format!("{e}")))?))
                 } else {
                     let mut data = vec![f64::INFINITY; rows];
-                    for r in 0..rows { for c in 0..cols { data[r] = data[r].min(data_vec[r * cols + c]); } }
+                    for r in 0..rows { for c in 0..cols { data[r] = cjc_runtime::extremum::min(data[r], data_vec[r * cols + c]); } }
                     Ok(Value::Tensor(Tensor::from_vec(data, &[rows, 1]).map_err(|e| EvalError::Runtime(format!("{e}")))?))
                 }
             }

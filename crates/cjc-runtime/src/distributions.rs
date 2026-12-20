@@ -45,6 +45,53 @@ pub fn ln_gamma(x: f64) -> f64 {
     0.5 * (2.0 * PI).det_ln() + (t.det_ln() * (xx + 0.5)) - t + sum.det_ln()
 }
 
+/// a * ln(x), which is 0 for a = 0 and x = 0: x^0 is 1 there too.
+fn times_ln(a: f64, x: f64) -> f64 {
+    if a == 0.0 && x == 0.0 { 0.0 } else { a * x.det_ln() }
+}
+
+// ---------------------------------------------------------------------------
+// Helpers for large parameters
+// ---------------------------------------------------------------------------
+
+/// Above this, the terms of `x^a e^-x / Gamma(a)` and of `x^a (1-x)^b / B(a, b)` are so large that their
+/// logarithms lose digits when they cancel. The forms with [`deviance`] and [`stirling_error`] do not.
+const LARGE: f64 = 1000.0;
+
+/// The series and continued fractions below need about 10 sqrt(a) steps. At this limit, which is enough
+/// for parameters up to about 1e12, the answer is NaN and not a wrong number.
+const MAX_STEPS: usize = 10_000_000;
+
+/// `ratio - 1 - ln(ratio)`, given `ratio` and `u = ratio - 1`. It is accurate near 1.
+fn deviance(ratio: f64, u: f64) -> f64 {
+    if !(u.abs() < 0.1) {
+        return u - ratio.det_ln();
+    }
+    // ln(1 + u) = 2 (s + s^3/3 + s^5/5 + ...) with s = u / (2 + u), and u - 2 s = u s.
+    let s = u / (2.0 + u);
+    let mut sum = u * s;
+    let mut power = s;
+    let mut k = 1.0;
+    loop {
+        power *= s * s;
+        k += 2.0;
+        let next = sum - 2.0 * power / k;
+        if next == sum {
+            return sum;
+        }
+        sum = next;
+    }
+}
+
+/// The error of Stirling's formula: `ln Gamma(z) - ((z - 1/2) ln z - z + ln(2 pi) / 2)`.
+fn stirling_error(z: f64) -> f64 {
+    if z < 10.0 {
+        return ln_gamma(z) - ((z - 0.5) * z.det_ln() - z + 0.5 * (2.0 * PI).det_ln());
+    }
+    let w = 1.0 / (z * z);
+    (1.0 / 12.0 - w * (1.0 / 360.0 - w * (1.0 / 1260.0 - w * (1.0 / 1680.0 - w * (1.0 / 1188.0 - w * (691.0 / 360360.0)))))) / z
+}
+
 // ---------------------------------------------------------------------------
 // Helper: regularized incomplete beta function (Lentz continued fraction)
 // ---------------------------------------------------------------------------
@@ -52,12 +99,22 @@ pub fn ln_gamma(x: f64) -> f64 {
 /// Regularized incomplete beta function I_x(a, b).
 /// Uses continued fraction (Lentz's method) for numerical stability.
 fn regularized_incomplete_beta(a: f64, b: f64, x: f64) -> f64 {
+    incomplete_beta_xy(a, b, x, 1.0 - x)
+}
+
+/// I_x(a, b) with `y = 1 - x`. A caller that knows `y` better than `1.0 - x` passes it.
+fn incomplete_beta_xy(a: f64, b: f64, x: f64, y: f64) -> f64 {
     if x <= 0.0 { return 0.0; }
-    if x >= 1.0 { return 1.0; }
+    if y <= 0.0 { return 1.0; }
+    let large = a.max(b) > LARGE;
 
     // Use symmetry if x > (a+1)/(a+b+2) for better convergence
     if x > (a + 1.0) / (a + b + 2.0) {
-        return 1.0 - regularized_incomplete_beta(b, a, 1.0 - x);
+        return 1.0 - incomplete_beta_xy(b, a, y, if large { x } else { 1.0 - y });
+    }
+
+    if large {
+        return large_incomplete_beta(a, b, x, y);
     }
 
     let lbeta = ln_gamma(a) + ln_gamma(b) - ln_gamma(a + b);
@@ -66,7 +123,6 @@ fn regularized_incomplete_beta(a: f64, b: f64, x: f64) -> f64 {
     // Lentz continued fraction
     let eps = 1e-14;
     let tiny = 1e-30;
-    let max_iter = 200;
 
     let mut f = 1.0;
     let mut c = 1.0;
@@ -75,7 +131,7 @@ fn regularized_incomplete_beta(a: f64, b: f64, x: f64) -> f64 {
     d = 1.0 / d;
     f = d;
 
-    for m in 1..=max_iter {
+    for m in 1..=MAX_STEPS {
         let m_f = m as f64;
         // Even step
         let num_even = m_f * (b - m_f) * x / ((a + 2.0 * m_f - 1.0) * (a + 2.0 * m_f));
@@ -97,12 +153,47 @@ fn regularized_incomplete_beta(a: f64, b: f64, x: f64) -> f64 {
         let delta = c * d;
         f *= delta;
 
-        if (delta - 1.0).abs() < eps {
-            break;
+        // Also stops at NaN.
+        if !((delta - 1.0).abs() >= eps) {
+            return front * f;
         }
     }
+    f64::NAN
+}
 
-    front * f
+/// I_x(a, b) for large parameters and x below the mean, with the continued fraction of Didonato and Morris
+/// (1992). It uses `a y - b x`, where the one above subtracts two numbers near 1.
+fn large_incomplete_beta(a: f64, b: f64, x: f64, y: f64) -> f64 {
+    let n = a + b;
+    let exponent = -a * deviance(x * n / a, (x * n - a) / a) - b * deviance(y * n / b, (y * n - b) / b);
+    let error = stirling_error(n) - stirling_error(a) - stirling_error(b);
+    let front = (a / n * b / (2.0 * PI)).sqrt() * (exponent + error).det_exp();
+
+    let eps = 1e-15;
+    let tiny = 1e-30;
+    let lambda = a * y - b * x;
+    let mut f = a * (lambda + 1.0) / (a + 1.0);
+    if f.abs() < tiny { f = tiny; }
+    let mut c = f;
+    let mut d = 0.0;
+    for m in 1..=MAX_STEPS {
+        let m = m as f64;
+        let a2m = a + 2.0 * m;
+        let num = (a + m - 1.0) / (a2m - 1.0) * ((n + m - 1.0) / (a2m - 1.0)) * m * (b - m) * x * x;
+        let den = m + m * (b - m) * x / (a2m - 1.0) + (a + m) * (lambda + 1.0 + m * (1.0 + y)) / (a2m + 1.0);
+        d = den + num * d;
+        if d.abs() < tiny { d = tiny; }
+        c = den + num / c;
+        if c.abs() < tiny { c = tiny; }
+        d = 1.0 / d;
+        let delta = c * d;
+        f *= delta;
+        // Also stops at NaN.
+        if !((delta - 1.0).abs() >= eps) {
+            return front / f;
+        }
+    }
+    f64::NAN
 }
 
 // ---------------------------------------------------------------------------
@@ -114,6 +205,7 @@ fn regularized_incomplete_beta(a: f64, b: f64, x: f64) -> f64 {
 fn regularized_gamma_p(a: f64, x: f64) -> f64 {
     if x < 0.0 { return 0.0; }
     if x == 0.0 { return 0.0; }
+    if x == f64::INFINITY && !a.is_nan() { return 1.0; }
 
     if x < a + 1.0 {
         // Series expansion
@@ -124,25 +216,37 @@ fn regularized_gamma_p(a: f64, x: f64) -> f64 {
     }
 }
 
+/// 1 - P(a, x), without the loss of digits when P is near 1.
+fn regularized_gamma_q(a: f64, x: f64) -> f64 {
+    if x < a + 1.0 || x == f64::INFINITY { 1.0 - regularized_gamma_p(a, x) } else { gamma_cf(a, x) }
+}
+
 fn gamma_series(a: f64, x: f64) -> f64 {
-    let max_iter = 200;
     let eps = 1e-14;
     let mut sum = 1.0 / a;
     let mut term = 1.0 / a;
-    for n in 1..=max_iter {
+    for n in 1..=MAX_STEPS {
         term *= x / (a + n as f64);
         sum += term;
-        if term.abs() < sum.abs() * eps {
-            break;
+        // Also stops at NaN.
+        if !(term.abs() > sum.abs() * eps) {
+            return sum * gamma_front(a, x);
         }
     }
-    sum * (-x + a * x.det_ln() - ln_gamma(a)).det_exp()
+    f64::NAN
+}
+
+/// x^a e^-x / Gamma(a)
+fn gamma_front(a: f64, x: f64) -> f64 {
+    if a > LARGE {
+        return (a / (2.0 * PI)).sqrt() * (-a * deviance(x / a, (x - a) / a) - stirling_error(a)).det_exp();
+    }
+    (-x + a * x.det_ln() - ln_gamma(a)).det_exp()
 }
 
 fn gamma_cf(a: f64, x: f64) -> f64 {
     // Lentz continued fraction for upper incomplete gamma Q(a,x)
     // CF: 1/(x+1-a+ K_{n=1}^{inf} n*(n-a)/(x+2n+1-a))
-    let max_iter = 200;
     let eps = 1e-14;
     let tiny = 1e-30;
 
@@ -151,7 +255,7 @@ fn gamma_cf(a: f64, x: f64) -> f64 {
     let mut d = 1.0 / b;
     let mut f = d;
 
-    for i in 1..=max_iter {
+    for i in 1..=MAX_STEPS {
         let an = -(i as f64) * (i as f64 - a);
         b += 2.0;
         d = an * d + b;
@@ -161,12 +265,11 @@ fn gamma_cf(a: f64, x: f64) -> f64 {
         d = 1.0 / d;
         let delta = d * c;
         f *= delta;
-        if (delta - 1.0).abs() < eps {
-            break;
+        if !((delta - 1.0).abs() >= eps) {
+            return gamma_front(a, x) * f;
         }
     }
-
-    (-x + a * x.det_ln() - ln_gamma(a)).det_exp() * f
+    f64::NAN
 }
 
 // ---------------------------------------------------------------------------
@@ -403,13 +506,16 @@ pub fn normal_pdf(x: f64) -> f64 {
 }
 
 /// Normal distribution PPF (inverse CDF / quantile function).
-/// Uses rational approximation (Beasley-Springer-Moro).
+/// Uses a rational approximation (Acklam) and one Newton step. The relative error is below 1e-15 for p from 1e-307.
 /// p must be in (0, 1).
 pub fn normal_ppf(p: f64) -> Result<f64, String> {
     if p <= 0.0 || p >= 1.0 {
         return Err(format!("normal_ppf: p must be in (0,1), got {p}"));
     }
-    // Rational approximation
+    if p > 0.75 {
+        return Ok(-normal_ppf(1.0 - p)?);
+    }
+    // Rational approximation, with a relative error near 1e-9
     let a = [
         -3.969683028665376e+01,
          2.209460984245205e+02,
@@ -441,26 +547,26 @@ pub fn normal_ppf(p: f64) -> Result<f64, String> {
     ];
 
     let p_low = 0.02425;
-    let p_high = 1.0 - p_low;
 
-    let result = if p < p_low {
+    let x = if p < p_low {
         // Lower tail
         let q = (-2.0 * p.det_ln()).sqrt();
         (((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5])
             / ((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1.0)
-    } else if p <= p_high {
+    } else {
         // Central region
         let q = p - 0.5;
         let r = q * q;
         (((((a[0]*r+a[1])*r+a[2])*r+a[3])*r+a[4])*r+a[5])*q
             / (((((b[0]*r+b[1])*r+b[2])*r+b[3])*r+b[4])*r+1.0)
-    } else {
-        // Upper tail
-        let q = (-2.0 * (1.0 - p).det_ln()).sqrt();
-        -(((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5])
-            / ((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1.0)
     };
-    Ok(result)
+    if p < 1e-307 {
+        // The cdf has too few digits here to improve x.
+        return Ok(x);
+    }
+    // One Newton step. Near p = 0.5, p - 0.5 is exact, and erf keeps the digits that the cdf loses.
+    let error = if p < 0.25 { normal_cdf(x) - p } else { 0.5 * erf(x / std::f64::consts::SQRT_2) - (p - 0.5) };
+    Ok(x - error / normal_pdf(x))
 }
 
 // ---------------------------------------------------------------------------
@@ -470,9 +576,12 @@ pub fn normal_ppf(p: f64) -> Result<f64, String> {
 /// Student's t-distribution CDF.
 /// Uses regularized incomplete beta function.
 pub fn t_cdf(x: f64, df: f64) -> f64 {
+    if df == f64::INFINITY { return normal_cdf(x); }
     let t2 = x * x;
     let ix = df / (df + t2);
-    let beta = 0.5 * regularized_incomplete_beta(df / 2.0, 0.5, ix);
+    // For a large df, 1 - ix loses the digits of t2.
+    let iy = if df > 2.0 * LARGE { t2 / (df + t2) } else { 1.0 - ix };
+    let beta = 0.5 * incomplete_beta_xy(df / 2.0, 0.5, ix, iy);
     if x >= 0.0 {
         1.0 - beta
     } else {
@@ -480,23 +589,62 @@ pub fn t_cdf(x: f64, df: f64) -> f64 {
     }
 }
 
-/// Student's t-distribution PPF via bisection.
-pub fn t_ppf(p: f64, df: f64) -> Result<f64, String> {
-    if p <= 0.0 || p >= 1.0 {
-        return Err(format!("t_ppf: p must be in (0,1), got {p}"));
+/// Above this, a quantile is searched from the upper tail, because `1 - p` has more digits than `p`.
+const UPPER_TAIL: f64 = 0.999;
+
+/// The x where the increasing function `cdf` reaches `p`, by bisection. The range grows if x is outside.
+/// NaN if `cdf` gives NaN on the way.
+fn quantile(p: f64, mut lo: f64, mut hi: f64, cdf: impl Fn(f64) -> f64) -> f64 {
+    while hi < f64::INFINITY && cdf(hi) < p {
+        lo = hi;
+        hi *= 2.0;
     }
-    // Bisection search
-    let mut lo = -1000.0;
-    let mut hi = 1000.0;
-    for _ in 0..100 {
-        let mid = (lo + hi) / 2.0;
-        if t_cdf(mid, df) < p {
+    while lo < 0.0 && lo > f64::NEG_INFINITY && cdf(lo) >= p {
+        hi = lo;
+        lo *= 2.0;
+    }
+    if lo.is_infinite() || hi.is_infinite() {
+        return lo + hi;
+    }
+    loop {
+        // The sum of two huge numbers can overflow.
+        let mid = if (lo + hi).is_finite() { (lo + hi) / 2.0 } else { lo / 2.0 + hi / 2.0 };
+        if mid <= lo || mid >= hi {
+            return mid;
+        }
+        let at_mid = cdf(mid);
+        if at_mid.is_nan() {
+            return at_mid;
+        }
+        if at_mid < p {
             lo = mid;
         } else {
             hi = mid;
         }
     }
-    Ok((lo + hi) / 2.0)
+}
+
+/// Student's t-distribution PPF via bisection.
+pub fn t_ppf(p: f64, df: f64) -> Result<f64, String> {
+    if p.is_nan() || df.is_nan() { return Ok(f64::NAN); }
+    if p <= 0.0 || p >= 1.0 {
+        return Err(format!("t_ppf: p must be in (0,1), got {p}"));
+    }
+    if df <= 0.0 { return Ok(f64::NAN); }
+    if p == 0.5 { return Ok(0.0); }
+    if p > UPPER_TAIL { return Ok(-t_ppf(1.0 - p, df)?); }
+    if (p - 0.5).abs() < 0.01 && df < f64::INFINITY {
+        // Near 0 the cdf is 0.5 plus a small number. Search with the small number, P(-x < T < x).
+        let middle = |x: f64| incomplete_beta_xy(0.5, df / 2.0, x * x / (df + x * x), df / (df + x * x));
+        let x = quantile((2.0 * p - 1.0).abs(), 0.0, 1.0, middle);
+        return Ok(if p < 0.5 { -x } else { x });
+    }
+    // The square of x overflows soon after this. Out here the tail is proportional to |x|^-df.
+    let far = t_cdf(-1e100, df);
+    if far > p {
+        return Ok(-1e100 * ((far.det_ln() - p.det_ln()) / df).det_exp());
+    }
+    Ok(quantile(p, -1000.0, 1000.0, |x| t_cdf(x, df)))
 }
 
 // ---------------------------------------------------------------------------
@@ -510,22 +658,26 @@ pub fn chi2_cdf(x: f64, df: f64) -> f64 {
     regularized_gamma_p(df / 2.0, x / 2.0)
 }
 
+/// P(X > x) for the chi-squared distribution. `1.0 - chi2_cdf(x, df)` has no digits left for a small answer.
+pub fn chi2_sf(x: f64, df: f64) -> f64 {
+    if x <= 0.0 { return 1.0; }
+    regularized_gamma_q(df / 2.0, x / 2.0)
+}
+
 /// Chi-squared distribution PPF via bisection.
 pub fn chi2_ppf(p: f64, df: f64) -> Result<f64, String> {
+    if p.is_nan() || df.is_nan() { return Ok(f64::NAN); }
     if p <= 0.0 || p >= 1.0 {
         return Err(format!("chi2_ppf: p must be in (0,1), got {p}"));
     }
-    let mut lo = 0.0;
-    let mut hi = df + 10.0 * (2.0 * df).sqrt().max(10.0);
-    for _ in 0..100 {
-        let mid = (lo + hi) / 2.0;
-        if chi2_cdf(mid, df) < p {
-            lo = mid;
-        } else {
-            hi = mid;
-        }
+    if df <= 0.0 { return Ok(f64::NAN); }
+    // Search for x / 2, so that the smallest x does not become 0 in the cdf.
+    let a = df / 2.0;
+    let hi = (df + 10.0 * (2.0 * df).sqrt().max(10.0)) / 2.0;
+    if p > UPPER_TAIL {
+        return Ok(2.0 * quantile(p - 1.0, 0.0, hi, |x| -regularized_gamma_q(a, x)));
     }
-    Ok((lo + hi) / 2.0)
+    Ok(2.0 * quantile(p, 0.0, hi, |x| regularized_gamma_p(a, x)))
 }
 
 // ---------------------------------------------------------------------------
@@ -536,26 +688,50 @@ pub fn chi2_ppf(p: f64, df: f64) -> Result<f64, String> {
 /// Uses regularized incomplete beta function.
 pub fn f_cdf(x: f64, df1: f64, df2: f64) -> f64 {
     if x <= 0.0 { return 0.0; }
+    // The limits for infinite degrees of freedom. With both infinite, F is 1.
+    match (df1 == f64::INFINITY, df2 == f64::INFINITY) {
+        (false, false) => {}
+        (false, true) => return chi2_cdf(df1 * x, df1),
+        (true, false) => return 1.0 - chi2_cdf(df2 / x, df2),
+        (true, true) => return if x.is_nan() { x } else if x < 1.0 { 0.0 } else { 1.0 },
+    }
+    if df1 * x == f64::INFINITY && !df2.is_nan() { return 1.0; }
     let ix = df1 * x / (df1 * x + df2);
-    regularized_incomplete_beta(df1 / 2.0, df2 / 2.0, ix)
+    let iy = if df1.max(df2) > 2.0 * LARGE { df2 / (df1 * x + df2) } else { 1.0 - ix };
+    incomplete_beta_xy(df1 / 2.0, df2 / 2.0, ix, iy)
+}
+
+/// P(X > x) for the F-distribution. `1.0 - f_cdf(x, df1, df2)` has no digits left for a small answer.
+pub fn f_sf(x: f64, df1: f64, df2: f64) -> f64 {
+    if x <= 0.0 { return 1.0; }
+    match (df1 == f64::INFINITY, df2 == f64::INFINITY) {
+        (false, false) => {}
+        (false, true) => return chi2_sf(df1 * x, df1),
+        (true, false) => return chi2_cdf(df2 / x, df2),
+        (true, true) => return if x.is_nan() { x } else if x < 1.0 { 1.0 } else { 0.0 },
+    }
+    if df1 * x == f64::INFINITY && !df2.is_nan() { return 0.0; }
+    let sum = df1 * x + df2;
+    incomplete_beta_xy(df2 / 2.0, df1 / 2.0, df2 / sum, df1 * x / sum)
 }
 
 /// F-distribution PPF via bisection.
 pub fn f_ppf(p: f64, df1: f64, df2: f64) -> Result<f64, String> {
+    if p.is_nan() || df1.is_nan() || df2.is_nan() { return Ok(f64::NAN); }
     if p <= 0.0 || p >= 1.0 {
         return Err(format!("f_ppf: p must be in (0,1), got {p}"));
     }
-    let mut lo = 0.0;
-    let mut hi = 1000.0;
-    for _ in 0..100 {
-        let mid = (lo + hi) / 2.0;
-        if f_cdf(mid, df1, df2) < p {
-            lo = mid;
-        } else {
-            hi = mid;
-        }
+    if df1 <= 0.0 || df2 <= 0.0 { return Ok(f64::NAN); }
+    // For a large x, f_cdf loses digits too.
+    if p > UPPER_TAIL || p > 0.5 && f_cdf(1000.0, df1, df2) < p {
+        return Ok(1.0 / f_ppf(1.0 - p, df2, df1)?);
     }
-    Ok((lo + hi) / 2.0)
+    // The product df1 * x underflows soon after this. Down here the cdf is proportional to x^(df1 / 2).
+    let near = f_cdf(1e-200, df1, df2);
+    if near > p {
+        return Ok(1e-200 * ((p.det_ln() - near.det_ln()) * 2.0 / df1).det_exp());
+    }
+    Ok(quantile(p, 0.0, 1000.0, |x| f_cdf(x, df1, df2)))
 }
 
 // ---------------------------------------------------------------------------
@@ -564,9 +740,10 @@ pub fn f_ppf(p: f64, df1: f64, df2: f64) -> Result<f64, String> {
 
 /// Binomial PMF: C(n,k) * p^k * (1-p)^(n-k).
 pub fn binomial_pmf(k: u64, n: u64, p: f64) -> f64 {
+    if p.is_nan() { return f64::NAN; }
     if k > n { return 0.0; }
     let log_coeff = ln_gamma(n as f64 + 1.0) - ln_gamma(k as f64 + 1.0) - ln_gamma((n - k) as f64 + 1.0);
-    let log_prob = k as f64 * p.det_ln() + (n - k) as f64 * (1.0 - p).det_ln();
+    let log_prob = times_ln(k as f64, p) + times_ln((n - k) as f64, 1.0 - p);
     (log_coeff + log_prob).det_exp()
 }
 
@@ -585,7 +762,7 @@ pub fn binomial_cdf(k: u64, n: u64, p: f64) -> f64 {
 
 /// Poisson PMF: (lambda^k * e^-lambda) / k!
 pub fn poisson_pmf(k: u64, lambda: f64) -> f64 {
-    let log_prob = k as f64 * lambda.det_ln() - lambda - ln_gamma(k as f64 + 1.0);
+    let log_prob = times_ln(k as f64, lambda) - lambda - ln_gamma(k as f64 + 1.0);
     log_prob.det_exp()
 }
 
@@ -609,7 +786,7 @@ pub fn beta_pdf(x: f64, a: f64, b: f64) -> f64 {
     if x == 0.0 && a < 1.0 { return f64::INFINITY; }
     if x == 1.0 && b < 1.0 { return f64::INFINITY; }
     let log_beta = ln_gamma(a) + ln_gamma(b) - ln_gamma(a + b);
-    ((a - 1.0) * x.det_ln() + (b - 1.0) * (1.0 - x).det_ln() - log_beta).det_exp()
+    (times_ln(a - 1.0, x) + times_ln(b - 1.0, 1.0 - x) - log_beta).det_exp()
 }
 
 /// Beta distribution CDF via regularized incomplete beta function.
@@ -628,6 +805,7 @@ pub fn gamma_pdf(x: f64, k: f64, theta: f64) -> f64 {
         if k == 1.0 { return 1.0 / theta; }
         return 0.0;
     }
+    if x == f64::INFINITY && !k.is_nan() && !theta.is_nan() { return 0.0; }
     let log_pdf = (k - 1.0) * x.det_ln() - x / theta - k * theta.det_ln() - ln_gamma(k);
     log_pdf.det_exp()
 }
@@ -660,7 +838,9 @@ pub fn weibull_pdf(x: f64, k: f64, lambda: f64) -> f64 {
         if k == 1.0 { return 1.0 / lambda; }
         return 0.0;
     }
-    (k / lambda) * (x / lambda).det_powf(k - 1.0) * (-(x / lambda).det_powf(k)).det_exp()
+    let tail = (-(x / lambda).det_powf(k)).det_exp();
+    if tail == 0.0 { return 0.0; } // the power before it may be infinite
+    (k / lambda) * (x / lambda).det_powf(k - 1.0) * tail
 }
 
 /// Weibull distribution CDF: 1 - exp(-(x/lambda)^k).
@@ -1702,6 +1882,26 @@ mod tests {
         // chi2(df=1) at x=3.841 should be ~0.95
         let r = chi2_cdf(3.841, 1.0);
         assert!((r - 0.95).abs() < 0.01, "chi2_cdf = {r}");
+    }
+
+    #[test]
+    fn test_upper_tails() {
+        let inf = f64::INFINITY;
+        for x in [0.1, 1.0, 2.5, 9.0] {
+            for df in [1.0, 4.0, 60.0, 5000.0] {
+                assert!((chi2_sf(x * df, df) + chi2_cdf(x * df, df) - 1.0).abs() < 1e-13);
+                for df2 in [1.0, 7.0, 3000.0, inf] {
+                    assert!((f_sf(x, df, df2) + f_cdf(x, df, df2) - 1.0).abs() < 1e-13);
+                    assert!((f_sf(x, df2, df) + f_cdf(x, df2, df) - 1.0).abs() < 1e-13);
+                }
+            }
+        }
+        assert_eq!([chi2_sf(0.0, 3.0), chi2_sf(-1.0, 3.0), chi2_sf(inf, 3.0)], [1.0, 1.0, 0.0]);
+        assert_eq!([f_sf(0.0, 3.0, 4.0), f_sf(inf, 3.0, 4.0), f_sf(0.5, inf, inf), f_sf(2.0, inf, inf)], [1.0, 0.0, 1.0, 0.0]);
+        let nan = f64::NAN;
+        for v in [chi2_sf(nan, 3.0), chi2_sf(1.0, nan), f_sf(nan, 3.0, 4.0), f_sf(1.0, nan, 4.0), f_sf(1.0, 3.0, nan), f_sf(nan, inf, inf)] {
+            assert!(v.is_nan());
+        }
     }
 
     #[test]

@@ -1,0 +1,23 @@
+// Non-finding: constant folding vs runtime. Identical output in eval, --mir-opt --no-thermal-aware, --mir-opt:
+// -9223372036854775808 -9223372036854775808 0 -3 1 -1 1.5 -1.5 -9223372036854775808 1 2 0.30000000000000004 inf NaN false true 1.4142135623730951
+fn main() {
+    print(9223372036854775807 + 1);
+    let m = 0 - 9223372036854775807 - 1;
+    print(m / (0 - 1));
+    print(m % (0 - 1));
+    print(7 / (0 - 2));
+    print(7 % (0 - 2));
+    print((0 - 7) % 2);
+    print(5.5 % (0.0 - 2.0));
+    print((0.0 - 5.5) % 2.0);
+    print(1 << 63);
+    print(1 << 64);
+    print(1 << 65);
+    print(0.1 + 0.2);
+    print(1.0 / 0.0);
+    print(0.0 / 0.0);
+    let n = 0.0 / 0.0;
+    print(n == n);
+    print(n != n);
+    print(2.0 ** 0.5);
+}

@@ -32,8 +32,8 @@ Each distribution exposes at least `pdf`, `cdf`, and `ppf` (inverse CDF / quanti
 |---|---|
 | Normal | `normal_pdf`, `normal_cdf`, `normal_ppf` |
 | Student-t | `t_pdf`, `t_cdf`, `t_ppf` |
-| Chi-squared | `chi2_pdf`, `chi2_cdf`, `chi2_ppf` |
-| F | `f_pdf`, `f_cdf`, `f_ppf` |
+| Chi-squared | `chi2_pdf`, `chi2_cdf`, `chi2_sf` (upper tail, journal 0044), `chi2_ppf` |
+| F | `f_pdf`, `f_cdf`, `f_sf` (upper tail, journal 0044), `f_ppf` |
 | Beta, Gamma | `beta_*`, `gamma_*` |
 | Discrete | `binomial_pmf`, `poisson_pmf` |
 | Extremes | `weibull_*`, `exponential_*`, `pareto_*` |

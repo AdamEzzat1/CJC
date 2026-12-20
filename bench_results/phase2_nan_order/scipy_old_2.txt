@@ -1,0 +1,30 @@
+SciPy 1.16.1, NumPy 2.2.6, seed 2: 571 of 55276 calls differ
+  sort: 0 of 2000
+  argsort: 571 of 2000
+  median: 0 of 2000
+  median_fast: 0 of 2000
+  quantile: 0 of 2000
+  quantile_fast: 0 of 2000
+  iqr: 0 of 2000
+  mad: 0 of 2000
+  trimmed_mean: 0 of 2000
+  rank: 0 of 2000
+  dense_rank: 0 of 2000
+  row_number: 0 of 2000
+  ntile: 0 of 2000
+  percent_rank: 0 of 2000
+  cume_dist: 0 of 2000
+  percentile_rank: 0 of 2000
+  mode: 0 of 2000
+  mann_whitney: 0 of 2000
+  mann_whitney p: 0 of 1975
+  kruskal_wallis: 0 of 3950
+  kruskal_wallis p: 0 of 3950
+  spearman_cor: 0 of 1833
+  kendall_cor: 0 of 1833
+  wilcoxon: 0 of 1968
+  wilcoxon p: 0 of 1968
+  auc_roc: 0 of 1799
+  a = [(0.0), (-0.0)], b = [(0.0), (0.0)]: argsort(Tensor.from_vec(a41, [2])).to_vec()
+    CJC [1, 0]
+    SciPy [0. 1.]

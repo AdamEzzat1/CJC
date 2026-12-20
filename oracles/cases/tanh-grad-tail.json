@@ -1,0 +1,37 @@
+{
+ "schema": "cjc-oracle-case/1",
+ "id": "tanh-grad-tail",
+ "area": "autodiff",
+ "op": "tanh_grad",
+ "inputs": {
+  "x": {
+   "dtype": "f64",
+   "shape": [
+    5
+   ],
+   "bits": [
+    "c034000000000000",
+    "bff0000000000000",
+    "0000000000000000",
+    "3ff0000000000000",
+    "4034000000000000"
+   ]
+  }
+ },
+ "teachers": [
+  "julia",
+  "torch",
+  "jax"
+ ],
+ "tolerance": {
+  "metric": "ulp",
+  "max": 4.0,
+  "why": "sech^2(x) from x is well conditioned; 1 - t^2 from the output cancels for |x| >~ 19 (Scholium job 0001)."
+ },
+ "notes": "Scholium job 0001 (open).",
+ "reference": "mpmath",
+ "params": {},
+ "outputs": [
+  "y"
+ ]
+}

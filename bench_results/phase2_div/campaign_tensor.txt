@@ -1,0 +1,1 @@
+20000 programs, profile tensor, seeds 40000000..40020000: 15418 ran to a value in eval, 0 schedules, 39004 rewrites, 0 distinct disagreements, 306.1 s

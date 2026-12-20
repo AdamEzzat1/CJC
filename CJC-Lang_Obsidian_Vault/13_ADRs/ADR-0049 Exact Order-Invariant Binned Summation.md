@@ -173,3 +173,39 @@ order-invariant, while a bin holds fewer than 2²⁹ values.
 - **Mutation check:** reverting the accumulator fails 10 of 10 new tests.
 - **Cross-platform:** both executors agree on the probes, and three-OS CI
   passed on PR #19.
+
+## Amendment 2026-12-14: kept as CJC's accumulator; streaming `dot`
+
+**Decision (Adam, 2026-12-14).** CJC keeps this accumulator. Scholium's `ExactAccumulator`
+(one `i128` per bin) serves only as the oracle and will not replace it. Swapping designs
+would change code without fixing a bug: this accumulator is already exact and
+order-invariant, and it passes Scholium's checks.
+
+**Change (DAPP Phase 1 step 1, `docs/journal/0001-binned-dot-no-alloc.md`).**
+- `add_slice` now keeps `total_count` and `pending` in locals.
+- Signed limb adds are branchless: `(d ^ m) - m`.
+- New `binned_dot_f64(a, b)` streams the rounded products into the accumulator.
+- The `dot` builtin and the private `dot`/`norm_l2` helpers in `optimize.rs` and
+  `sparse_solvers.rs` now use it.
+
+None of this changes the contract. The same rounded products reach the same exact integer
+state, and `finalize()` reads only that state.
+
+**Measured cost (update to the table above).** Interleaved A/B, 9 rounds, `560452b` against
+the working tree, release build, Windows 11. Ratio is new ÷ old.
+
+| Case | New ÷ old (median, range) | Bits |
+|---|---|---|
+| exact `sum`, n = 10⁶ | **0.67×** (0.63–0.72) | equal |
+| exact `sum`, n = 1,000 | **0.70×** (0.64–0.71) | equal |
+| `dot` builtin path, n = 10⁶ | **0.70×** (0.62–0.72) | equal |
+| `dot` builtin path, n = 1,000 | 1.00× (0.74–1.14), no change | equal |
+
+This recovers about a third of the 3.06× long-sum cost recorded above. That is an estimate
+from multiplying two separate measurements, not a direct comparison with the pre-ADR code.
+`dot` now makes one fewer allocation, because the products vector is gone. The two input
+copies remain (Scholium patch 0003).
+
+**Not decided here.** An exact `dot` with unrounded products (two-product) would change the
+output bits and needs FMA or Dekker splitting. It is a contract change, left for Adam.
+

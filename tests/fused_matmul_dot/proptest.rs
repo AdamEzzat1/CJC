@@ -1,13 +1,12 @@
 //! Property tests — `fused_matmul_dot` equals the unfused chain bit-for-bit.
 //!
-//! The core determinism guarantee: for ANY (a, W, v) tuple where matmul takes
-//! the sequential path (every dim < 64 in `Tensor::matmul`), the fused kernel
-//! produces byte-identical output to `dot(matmul(a_as_row, W).flatten(), v)`.
+//! The core determinism guarantee: for ANY (a, W, v) tuple the fused kernel
+//! produces byte-identical output to `dot(matmul(a_as_row, W).flatten(), v)`
+//! (every shape since Phase 1 step 2: both use the fixed-tree reduction).
 //!
 //! We test the kernel-level helper directly (not the dispatch surface) so the
 //! property holds even when we vary shapes a lot.
 
-use cjc_repro::KahanAccumulatorF64;
 use cjc_runtime::accumulator::{binned_sum_f64, fused_matmul_dot_kernel};
 use proptest::prelude::*;
 
@@ -28,17 +27,10 @@ fn det_floats(seed: u64, n: usize) -> Vec<f64> {
         .collect()
 }
 
-/// Unfused reference: sequential Kahan matmul (matches matmul_sequential),
-/// then binned dot (matches the `dot` builtin).
+/// Unfused reference: the real `Tensor::matmul` (fixed-tree reduction,
+/// Phase 1 step 2), then binned dot (matches the `dot` builtin).
 fn unfused_reference(a: &[f64], w: &[f64], v: &[f64], m: usize, n: usize) -> f64 {
-    let mut intermediate = Vec::with_capacity(n);
-    for j in 0..n {
-        let mut k = KahanAccumulatorF64::new();
-        for i in 0..m {
-            k.add(a[i] * w[i * n + j]);
-        }
-        intermediate.push(k.finalize());
-    }
+    let intermediate = cjc_runtime::tensor::Tensor::from_vec(a.to_vec(), &[1, m]).unwrap().matmul(&cjc_runtime::tensor::Tensor::from_vec(w.to_vec(), &[m, n]).unwrap()).unwrap().to_vec();
     let products: Vec<f64> = intermediate
         .iter()
         .zip(v.iter())
