@@ -39,6 +39,12 @@ fn mean_square(data: &[f64], less: usize) -> f64 {
     acc.finalize() / (data.len() - less) as f64
 }
 
+/// `x`, but -0 becomes 0. `total_cmp` and `to_bits` tell the two apart, so every function
+/// that ranks or counts equal values calls this first.
+pub fn one_zero(x: f64) -> f64 {
+    if x == 0.0 { 0.0 } else { x }
+}
+
 /// Clone and sort using total_cmp for deterministic NaN ordering.
 fn sorted_copy(data: &[f64]) -> Vec<f64> {
     let mut v = data.to_vec();
@@ -431,7 +437,7 @@ pub fn lead(data: &[f64], n: usize) -> Vec<f64> {
 /// DETERMINISM: uses stable sort with index tracking.
 pub fn rank(data: &[f64]) -> Vec<f64> {
     let n = data.len();
-    let mut indexed: Vec<(usize, f64)> = data.iter().copied().enumerate().collect();
+    let mut indexed: Vec<(usize, f64)> = data.iter().copied().map(one_zero).enumerate().collect();
     indexed.sort_by(|a, b| a.1.total_cmp(&b.1));
     let mut ranks = vec![0.0; n];
     let mut i = 0;
@@ -453,7 +459,7 @@ pub fn rank(data: &[f64]) -> Vec<f64> {
 /// Dense rank (no gaps for ties). Returns 1-based ranks.
 pub fn dense_rank(data: &[f64]) -> Vec<f64> {
     let n = data.len();
-    let mut indexed: Vec<(usize, f64)> = data.iter().copied().enumerate().collect();
+    let mut indexed: Vec<(usize, f64)> = data.iter().copied().map(one_zero).enumerate().collect();
     indexed.sort_by(|a, b| a.1.total_cmp(&b.1));
     let mut ranks = vec![0.0; n];
     let mut current_rank = 1.0;
@@ -469,7 +475,7 @@ pub fn dense_rank(data: &[f64]) -> Vec<f64> {
 /// Row number (sequential, tie-broken by original position — stable).
 pub fn row_number(data: &[f64]) -> Vec<f64> {
     let n = data.len();
-    let mut indexed: Vec<(usize, f64)> = data.iter().copied().enumerate().collect();
+    let mut indexed: Vec<(usize, f64)> = data.iter().copied().map(one_zero).enumerate().collect();
     indexed.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)));
     let mut ranks = vec![0.0; n];
     for (rank, &(orig_idx, _)) in indexed.iter().enumerate() {
@@ -612,12 +618,12 @@ pub fn mad(data: &[f64]) -> Result<f64, String> {
 }
 
 /// Mode: most frequent value. Ties broken by smallest value.
-/// Uses bit-exact comparison via to_bits() on a sorted copy.
+/// -0 and 0 are one value, reported as 0.
 pub fn mode(data: &[f64]) -> Result<f64, String> {
     if data.is_empty() {
         return Err("mode: empty data".into());
     }
-    let sorted = sorted_copy(data);
+    let sorted = sorted_copy(&data.iter().copied().map(one_zero).collect::<Vec<_>>());
     let mut best_val = sorted[0];
     let mut best_count = 1usize;
     let mut cur_val = sorted[0];
@@ -650,7 +656,7 @@ pub fn percentile_rank(data: &[f64], value: f64) -> Result<f64, String> {
     let mut below = 0usize;
     let mut equal = 0usize;
     for &x in data {
-        match x.total_cmp(&value) {
+        match one_zero(x).total_cmp(&one_zero(value)) {
             std::cmp::Ordering::Less => below += 1,
             std::cmp::Ordering::Equal => equal += 1,
             std::cmp::Ordering::Greater => {}
@@ -692,8 +698,8 @@ pub fn kendall_cor(x: &[f64], y: &[f64]) -> Result<f64, String> {
     let mut ties_y: i64 = 0;
     for i in 0..n {
         for j in (i + 1)..n {
-            let dx = x[i].total_cmp(&x[j]);
-            let dy = y[i].total_cmp(&y[j]);
+            let dx = one_zero(x[i]).total_cmp(&one_zero(x[j]));
+            let dy = one_zero(y[i]).total_cmp(&one_zero(y[j]));
             match (dx, dy) {
                 (std::cmp::Ordering::Equal, std::cmp::Ordering::Equal) => {
                     ties_x += 1;
@@ -765,7 +771,7 @@ pub fn ntile(data: &[f64], n: usize) -> Result<Vec<f64>, String> {
     }
     let len = data.len();
     // Sort by value with stable index tie-breaking
-    let mut indexed: Vec<(usize, f64)> = data.iter().copied().enumerate().collect();
+    let mut indexed: Vec<(usize, f64)> = data.iter().copied().map(one_zero).enumerate().collect();
     indexed.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)));
     let mut result = vec![0.0; len];
     for (rank, &(orig_idx, _)) in indexed.iter().enumerate() {
@@ -796,7 +802,7 @@ pub fn cume_dist(data: &[f64]) -> Result<Vec<f64>, String> {
     }
     let n = data.len();
     // Sort with indices
-    let mut indexed: Vec<(usize, f64)> = data.iter().copied().enumerate().collect();
+    let mut indexed: Vec<(usize, f64)> = data.iter().copied().map(one_zero).enumerate().collect();
     indexed.sort_by(|a, b| a.1.total_cmp(&b.1));
     let mut result = vec![0.0; n];
     let mut i = 0;

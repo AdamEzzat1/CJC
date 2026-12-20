@@ -6,6 +6,7 @@
 //! Uses Kahan summation for all reductions.
 
 use cjc_repro::dmath::DetMath;
+use crate::stats::one_zero;
 use cjc_repro::KahanAccumulatorF64;
 use crate::distributions::{t_cdf, chi2_cdf, f_cdf, normal_cdf};
 use crate::stats;
@@ -508,10 +509,10 @@ pub fn mann_whitney(x: &[f64], y: &[f64]) -> Result<MannWhitneyResult, String> {
     // Combine and rank with stable index tie-breaking
     let mut combined: Vec<(f64, usize, usize)> = Vec::with_capacity(n);
     for (i, &v) in x.iter().enumerate() {
-        combined.push((v, 0, i)); // group 0
+        combined.push((one_zero(v), 0, i)); // group 0
     }
     for (i, &v) in y.iter().enumerate() {
-        combined.push((v, 1, i)); // group 1
+        combined.push((one_zero(v), 1, i)); // group 1
     }
     combined.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
 
@@ -568,7 +569,7 @@ pub fn kruskal_wallis(groups: &[&[f64]]) -> Result<KruskalWallisResult, String> 
         if g.is_empty() { return Err("kruskal_wallis: empty group".into()); }
         group_sizes.push(g.len());
         for (i, &v) in g.iter().enumerate() {
-            all.push((v, gi, i));
+            all.push((one_zero(v), gi, i));
         }
     }
     let n = all.len();

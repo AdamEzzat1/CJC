@@ -38,7 +38,7 @@ Evidence: `bench_results/phase2_zero_keys/`.
 ## Limits
 
 - **Ranks still compare bits:** `rank`, `dense_rank`, `cume_dist`, `percentile_rank`, `spearman_cor`, Mann-Whitney,
-  Kruskal-Wallis and Wilcoxon, and also `mode`. `rank([0.0, -0.0, 2.5])` is `[2, 1, 3]`; with ties it would be
+  Kruskal-Wallis and Wilcoxon, and also `mode`. (Fixed in journal 0027. Wilcoxon was never affected.) `rank([0.0, -0.0, 2.5])` is `[2, 1, 3]`; with ties it would be
   `[1.5, 1.5, 3]`. This can change the result of a statistical test, so it is a decision for the owner.
 - dplyr does not judge joins on Float keys, `pivot_wider` and `n_distinct`. Only the tests do.
 - The speed was not measured.

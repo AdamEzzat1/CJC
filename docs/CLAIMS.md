@@ -454,3 +454,10 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **As tested:** 9,000 random columns, no difference after one CJC rule: booleans with a missing cell become 1, 0 and NaN
   (journal 0024, `oracles/csv_types.py`). The old reader got 3,069 of them wrong.
 - **Scope:** columns of 1 to 6 cells. `NA` is text in CJC. Not `StreamingCsvProcessor`, not `cjcl locke`.
+
+### C-47 "Ranks and the statistics built on them agree with SciPy"
+- **Verdict:** QUALIFIED · ENFORCED (5 tests) · TESTED (SciPy campaign)
+- **As tested:** 13 functions on 6,000 random inputs with ties and both zeros, no difference (journal 0027,
+  `oracles/ranks.py`). Before, -0 and 0 were not tied.
+- **Scope:** up to 11 values, no NaN. The U and H statistics, not the p-values, which lack a correction for ties.
+  Not `auc_roc`, which ignores ties.

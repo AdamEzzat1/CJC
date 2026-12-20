@@ -3003,39 +3003,11 @@ fn eval_window_column(
         }
         DExpr::Rank(inner) => {
             let src = extract_f64_column(df, inner, nrows)?;
-            // Average rank (1-based): sort indices, assign ranks, average ties
-            let mut indexed: Vec<(usize, f64)> = src.iter().cloned().enumerate().collect();
-            indexed.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
-            let mut ranks = vec![0.0_f64; nrows];
-            let mut i = 0;
-            while i < nrows {
-                let mut j = i;
-                while j < nrows && indexed[j].1 == indexed[i].1 {
-                    j += 1;
-                }
-                let avg_rank = (i + 1 + j) as f64 / 2.0; // 1-based average
-                for idx in i..j {
-                    ranks[indexed[idx].0] = avg_rank;
-                }
-                i = j;
-            }
-            Ok(Some(Column::Float(ranks)))
+            Ok(Some(Column::Float(cjc_runtime::stats::rank(&src))))
         }
         DExpr::DenseRank(inner) => {
             let src = extract_f64_column(df, inner, nrows)?;
-            let mut indexed: Vec<(usize, f64)> = src.iter().cloned().enumerate().collect();
-            indexed.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
-            let mut ranks = vec![0_i64; nrows];
-            let mut rank = 0_i64;
-            let mut prev: Option<f64> = None;
-            for &(orig_idx, val) in &indexed {
-                if prev.is_none() || prev.unwrap() != val {
-                    rank += 1;
-                }
-                ranks[orig_idx] = rank;
-                prev = Some(val);
-            }
-            Ok(Some(Column::Int(ranks)))
+            Ok(Some(Column::Int(cjc_runtime::stats::dense_rank(&src).into_iter().map(|r| r as i64).collect())))
         }
         DExpr::RollingSum(col_name, window) => {
             let vals = rolling_get_floats(df, col_name)?;
