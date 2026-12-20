@@ -1210,106 +1210,25 @@ pub fn bartlett_test(groups: &[&[f64]]) -> Result<(f64, f64), String> {
     }
     let sp2 = sp2_acc.finalize() / nkf;
     if sp2 == 0.0 { return Err("bartlett_test: zero pooled variance".into()); }
+    // A group without variance beside one with variance, as in R.
+    if vars.iter().any(|v| v / sp2 == 0.0) { return Ok((f64::INFINITY, 0.0)); }
 
-    // Bartlett statistic
+    // Bartlett statistic: -sum (n_i - 1) ln(s_i^2 / s_p^2), corrected by c. It is never negative, but
+    // rounding can make it so.
     let mut num_acc = KahanAccumulatorF64::new();
     let mut denom_acc = KahanAccumulatorF64::new();
     for i in 0..k {
         let ni_m1 = ns[i] as f64 - 1.0;
-        num_acc.add(ni_m1 * (vars[i] / sp2).max(1e-300).det_ln());
+        num_acc.add(ni_m1 * (vars[i] / sp2).det_ln());
         denom_acc.add(1.0 / ni_m1);
     }
-    let t = nkf * sp2.det_ln() - num_acc.finalize();
+    let t = (-num_acc.finalize()).clamp(0.0, f64::INFINITY);
     let c = 1.0 + (1.0 / (3.0 * (k as f64 - 1.0))) * (denom_acc.finalize() - 1.0 / nkf);
     let bartlett = t / c;
 
-    // p-value from chi2 with k-1 df (approximate using gamma)
-    let df = (k - 1) as f64;
-    let p_value = chi2_survival(bartlett, df);
+    let p_value = 1.0 - chi2_cdf(bartlett, (k - 1) as f64);
 
     Ok((bartlett, p_value))
-}
-
-// Helper: chi-squared survival function P(X > x) for given df.
-// Uses the regularized incomplete gamma function approximation.
-fn chi2_survival(x: f64, df: f64) -> f64 {
-    if x <= 0.0 { return 1.0; }
-    // For integer df, use series expansion of lower incomplete gamma
-    let a = df / 2.0;
-    let z = x / 2.0;
-    // P(X <= x) = regularized_gamma_p(a, z)
-    // P(X > x) = 1 - P(X <= x)
-    1.0 - regularized_gamma_p(a, z)
-}
-
-fn regularized_gamma_p(a: f64, x: f64) -> f64 {
-    if x < a + 1.0 {
-        // Series expansion
-        gamma_series(a, x)
-    } else {
-        // Continued fraction
-        1.0 - gamma_cf(a, x)
-    }
-}
-
-fn gamma_series(a: f64, x: f64) -> f64 {
-    let ln_gamma_a = ln_gamma(a);
-    let mut sum = 1.0 / a;
-    let mut term = 1.0 / a;
-    for n in 1..200 {
-        term *= x / (a + n as f64);
-        sum += term;
-        if term.abs() < sum.abs() * 1e-15 { break; }
-    }
-    sum * (-x + a * x.det_ln() - ln_gamma_a).det_exp()
-}
-
-fn gamma_cf(a: f64, x: f64) -> f64 {
-    let ln_gamma_a = ln_gamma(a);
-    let mut f = 1e-30;
-    let mut c = 1e-30;
-    let mut d = 1.0 / (x + 1.0 - a);
-    f = d;
-    for n in 1..200 {
-        let an = -(n as f64) * (n as f64 - a);
-        let bn = x + 2.0 * n as f64 + 1.0 - a;
-        d = bn + an * d;
-        if d.abs() < 1e-30 { d = 1e-30; }
-        c = bn + an / c;
-        if c.abs() < 1e-30 { c = 1e-30; }
-        d = 1.0 / d;
-        let delta = d * c;
-        f *= delta;
-        if (delta - 1.0).abs() < 1e-15 { break; }
-    }
-    f * (-x + a * x.det_ln() - ln_gamma_a).det_exp()
-}
-
-/// Stirling's approximation for ln(Gamma(x)).
-fn ln_gamma(x: f64) -> f64 {
-    // Lanczos approximation (g=7, n=9)
-    let coeffs = [
-        0.99999999999980993,
-        676.5203681218851,
-        -1259.1392167224028,
-        771.32342877765313,
-        -176.61502916214059,
-        12.507343278686905,
-        -0.13857109526572012,
-        9.9843695780195716e-6,
-        1.5056327351493116e-7,
-    ];
-    if x < 0.5 {
-        let s = std::f64::consts::PI / (std::f64::consts::PI * x).det_sin();
-        return s.abs().det_ln() - ln_gamma(1.0 - x);
-    }
-    let x = x - 1.0;
-    let mut ag = coeffs[0];
-    for i in 1..9 {
-        ag += coeffs[i] / (x + i as f64);
-    }
-    let t = x + 7.5;
-    0.5 * (2.0 * std::f64::consts::PI).det_ln() + (x + 0.5) * t.det_ln() - t + ag.det_ln()
 }
 
 // Kahan-mean helper (used by effect size functions).

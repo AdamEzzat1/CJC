@@ -491,4 +491,10 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **Verdict:** QUALIFIED · ENFORCED (3 tests)
 - **As tested:** 20 kinds of call with a NaN at every position, in both executors (journal 0034, `tests/p_values.rs`). `fdr_bh` and
   `bonferroni` agree with `p.adjust` in R on 20,000 random lists.
-- **Scope:** NaN in the data only. It does not say that a p-value of other data is right: `bartlett_test` is wrong.
+- **Scope:** NaN in the data only. It does not say that a p-value of other data is right.
+
+### C-53 "Bartlett's test agrees with R and SciPy"
+- **Verdict:** VERIFIED · ENFORCED (4 tests)
+- **As tested:** 2,000 random calls against SciPy to 1e-10, two answers of R to 1e-12, and the same bits in three units of the data
+  (journal 0035, `tests/bartlett.rs`, `oracles/tests_scipy.py`). Before, every call was wrong.
+- **Scope:** `bartlett_test`. `f_test` can give a p-value above 1.

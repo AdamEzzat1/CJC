@@ -46,6 +46,6 @@ Evidence: `bench_results/phase2_p_values/`. Judge: `oracles/p_adjust.py`.
 ## Limits
 
 - **`bartlett_test` is wrong for ordinary data.** It differs from SciPy in all of 2,000 random calls, and 1,367 of its p-values are
-  outside 0 to 1. Found here, not changed.
+  outside 0 to 1. Fixed in journal 0035.
 - `t_ppf`, `chi2_ppf` and `f_ppf` give a number for a NaN (`t_ppf(NaN, 3)` is -1000). Not changed.
 - The p-value of `tukey_hsd` is a rough approximation, as its comment says.
