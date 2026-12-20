@@ -41,7 +41,7 @@ Evidence: `bench_results/phase2_ranks/`.
 
 ## Limits
 
-- **`auc_roc` ignores ties altogether**, zeros or not: two equal scores give 1 or 0, depending on the order of the rows. 0.5 is right. Open.
+- **`auc_roc` ignores ties altogether**, zeros or not: two equal scores give 1 or 0, depending on the order of the rows. 0.5 is right. (Fixed in journal 0028.)
 - The p-values of Mann-Whitney and Kruskal-Wallis have no correction for ties, unlike SciPy's. The judge compares U and H only.
 - The sign of a NaN still decides whether it ranks first or last (audit A-02, open). The judge uses no NaN.
 - The speed was not measured.

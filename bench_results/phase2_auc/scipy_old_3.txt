@@ -1,0 +1,18 @@
+SciPy 1.16.1, seed 3: 885 of 27443 calls differ
+  rank: 0 of 2000
+  dense_rank: 0 of 2000
+  row_number: 0 of 2000
+  ntile: 0 of 2000
+  percent_rank: 0 of 2000
+  cume_dist: 0 of 2000
+  percentile_rank: 0 of 2000
+  mode: 0 of 2000
+  mann_whitney: 0 of 2000
+  kruskal_wallis: 0 of 2000
+  spearman_cor: 0 of 1839
+  kendall_cor: 0 of 1839
+  wilcoxon: 0 of 1964
+  auc_roc: 885 of 1801
+  a = [(0.0), (0.0)], b = [(1.0), (1.0)]: auc_roc(a221, [1, 0])
+    CJC 1
+    SciPy [0.5]

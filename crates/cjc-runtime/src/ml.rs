@@ -3,7 +3,7 @@
 //! # Determinism Contract
 //! - All functions are deterministic (no randomness except seeded kfold).
 //! - Kahan summation for all reductions.
-//! - Stable sort for AUC-ROC with index tie-breaking.
+//! - AUC-ROC does not depend on the order of the rows: equal scores are one step.
 
 use cjc_repro::dmath::DetMath;
 use cjc_repro::KahanAccumulatorF64;
@@ -300,8 +300,8 @@ pub fn accuracy(cm: &ConfusionMatrix) -> f64 {
     if total == 0 { 0.0 } else { (cm.tp + cm.tn) as f64 / total as f64 }
 }
 
-/// AUC-ROC via trapezoidal rule.
-/// DETERMINISM: sort by score with stable sort + index tie-breaking.
+/// AUC-ROC via trapezoidal rule. Equal scores are one step of the curve, so a positive and
+/// a negative with the same score count as half a win. -0 and 0 are equal.
 pub fn auc_roc(scores: &[f64], labels: &[bool]) -> Result<f64, String> {
     if scores.len() != labels.len() {
         return Err("auc_roc: scores and labels must have same length".into());
@@ -310,12 +310,9 @@ pub fn auc_roc(scores: &[f64], labels: &[bool]) -> Result<f64, String> {
     if n == 0 {
         return Err("auc_roc: empty data".into());
     }
-    // Sort by score descending, stable with index tie-breaking
-    let mut indexed: Vec<(usize, f64, bool)> = scores.iter().zip(labels.iter())
-        .enumerate()
-        .map(|(i, (&s, &l))| (i, s, l))
-        .collect();
-    indexed.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+    let mut sorted: Vec<(f64, bool)> =
+        scores.iter().zip(labels).map(|(&s, &l)| (crate::stats::one_zero(s), l)).collect();
+    sorted.sort_by(|a, b| b.0.total_cmp(&a.0));
 
     let pos_count = labels.iter().filter(|&&l| l).count();
     let neg_count = n - pos_count;
@@ -329,8 +326,10 @@ pub fn auc_roc(scores: &[f64], labels: &[bool]) -> Result<f64, String> {
     let mut prev_fpr = 0.0;
     let mut prev_tpr = 0.0;
 
-    for &(_, _, label) in &indexed {
-        if label { tp += 1.0; } else { fp += 1.0; }
+    for tied in sorted.chunk_by(|a, b| a.0.total_cmp(&b.0).is_eq()) {
+        for &(_, label) in tied {
+            if label { tp += 1.0; } else { fp += 1.0; }
+        }
         let tpr = tp / pos_count as f64;
         let fpr = fp / neg_count as f64;
         auc += (fpr - prev_fpr) * (tpr + prev_tpr) / 2.0;

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Judge CJC's ranks, rank correlations and rank tests against SciPy, on arrays with ties
+"""Judge CJC's ranks, rank correlations, rank tests and AUC against SciPy, on arrays with ties
 and both zeros.
 
   python oracles/ranks.py CJCL [--count N] [--seed N]
@@ -66,6 +66,11 @@ def main():
         if np.any(x != y):
             calls.append(("wilcoxon", f"wilcoxon_signed_rank(a{k}, b{k}).w_statistic",
                           [stats.wilcoxon(x, y, zero_method="wilcox", method="asymptotic").statistic]))
+        labels = rng.integers(0, 2, n)
+        if 0 < labels.sum() < n:
+            # The share of pairs that the positive one wins, with a tie as half.
+            u = stats.mannwhitneyu(x[labels == 1], x[labels == 0]).statistic
+            calls.append(("auc_roc", f"auc_roc(a{k}, {labels.tolist()})", [u / (labels.sum() * (n - labels.sum()))]))
         for name, call, answer in calls:
             lines.append(f"print({call});")
             want.append((name, f"a = {a}, b = {b}: {call}", np.asarray(answer, dtype=float)))
