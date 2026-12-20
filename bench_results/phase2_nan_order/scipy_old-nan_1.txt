@@ -1,0 +1,105 @@
+SciPy 1.16.1, NumPy 2.2.6, seed 1: 22127 of 55586 calls differ
+  sort: 746 of 2000
+  argsort: 740 of 2000
+  median: 792 of 2000
+  median_fast: 817 of 2000
+  quantile: 574 of 2000
+  quantile_fast: 679 of 2000
+  iqr: 503 of 2000
+  mad: 737 of 2000
+  trimmed_mean: 464 of 2000
+  rank: 556 of 2000
+  dense_rank: 556 of 2000
+  row_number: 553 of 2000
+  ntile: 426 of 2000
+  percent_rank: 556 of 2000
+  cume_dist: 556 of 2000
+  percentile_rank: 862 of 2000
+  mode: 128 of 2000
+  mann_whitney: 1117 of 2000
+  mann_whitney p: 1116 of 1991
+  kruskal_wallis: 2232 of 3982
+  kruskal_wallis p: 2232 of 3982
+  spearman_cor: 1070 of 1919
+  kendall_cor: 1070 of 1919
+  wilcoxon: 1117 of 1992
+  wilcoxon p: 1117 of 1992
+  auc_roc: 811 of 1809
+  a = [minus, (1.0)], b = [plus, minus]: sort(a602)
+    CJC [NaN, 1]
+    SciPy [ 1. nan]
+  a = [plus, minus], b = [plus, minus]: argsort(Tensor.from_vec(a122, [2])).to_vec()
+    CJC [1, 0]
+    SciPy [0. 1.]
+  a = [(0.0), plus, (1.0)], b = [minus, (0.0), minus]: median(a38)
+    CJC 1
+    SciPy [nan]
+  a = [(0.0), plus], b = [(1.0), (-2.5)]: median_fast(a35)
+    CJC inf
+    SciPy [nan]
+  a = [plus, (1.0), (1.0)], b = [plus, (0.0), plus]: quantile(a1337, 0.03)
+    CJC 1
+    SciPy [nan]
+  a = [(0.0), plus], b = [(1.0), (-2.5)]: quantile_fast(a35, 0.09)
+    CJC inf
+    SciPy [nan]
+  a = [plus, (0.0), (1.0), minus, (0.0)], b = [(-2.5), (1.0), plus, minus, (0.0)]: iqr(a1388)
+    CJC 1
+    SciPy [nan]
+  a = [(0.0), plus, (1.0)], b = [minus, (0.0), minus]: mad(a38)
+    CJC 1
+    SciPy [nan]
+  a = [plus, (0.0), (1.0), minus, (0.0)], b = [(-2.5), (1.0), plus, minus, (0.0)]: trimmed_mean(a1388, 0.2)
+    CJC 0.3333333333333333
+    SciPy [nan]
+  a = [plus, minus], b = [plus, minus]: rank(a122)
+    CJC [2, 1]
+    SciPy [1.5 1.5]
+  a = [plus, minus], b = [plus, minus]: dense_rank(a122)
+    CJC [2, 1]
+    SciPy [1. 1.]
+  a = [plus, minus], b = [plus, minus]: row_number(a122)
+    CJC [2, 1]
+    SciPy [1. 2.]
+  a = [minus, (1.0)], b = [plus, minus]: ntile(a602, 3)
+    CJC [1, 2]
+    SciPy [2. 1.]
+  a = [plus, minus], b = [plus, minus]: percent_rank(a122)
+    CJC [1, 0]
+    SciPy [0.5 0.5]
+  a = [plus, minus], b = [plus, minus]: cume_dist(a122)
+    CJC [1, 0.5]
+    SciPy [1. 1.]
+  a = [plus, minus], b = [plus, minus]: percentile_rank(a122, plus)
+    CJC 0.75
+    SciPy [nan]
+  a = [(-0.0), (0.0)], b = [(-0.0), plus]: mann_whitney(a8, b8).u_statistic
+    CJC 1
+    SciPy [nan]
+  a = [(-0.0), (0.0)], b = [(-0.0), plus]: mann_whitney(a8, b8).p_value
+    CJC 0.31731050786291415
+    SciPy [nan]
+  a = [(-0.0), (0.0)], b = [(-0.0), plus]: kruskal_wallis(a8, b8).h_statistic
+    CJC 0.9999999999999994
+    SciPy [nan]
+  a = [(-0.0), (0.0)], b = [(-0.0), plus]: kruskal_wallis(a8, b8).p_value
+    CJC 0.3173105078629139
+    SciPy [nan]
+  a = [(0.0), plus], b = [(1.0), (-2.5)]: spearman_cor(a35, b35)
+    CJC -1
+    SciPy [nan]
+  a = [(0.0), plus], b = [(1.0), (-2.5)]: kendall_cor(a35, b35)
+    CJC -1
+    SciPy [nan]
+  a = [(-0.0), (0.0)], b = [(-0.0), plus]: wilcoxon_signed_rank(a8, b8).w_statistic
+    CJC 0
+    SciPy [nan]
+  a = [(-0.0), (0.0)], b = [(-0.0), plus]: wilcoxon_signed_rank(a8, b8).p_value
+    CJC 1
+    SciPy [nan]
+  a = [plus, minus], b = [plus, minus]: auc_roc(a122, [1, 0])
+    CJC 1
+    SciPy [nan]
+  a = [minus, (1.0)], b = [plus, minus]: mode(a602)
+    CJC NaN
+    SciPy [1.]

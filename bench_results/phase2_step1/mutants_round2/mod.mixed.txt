@@ -1,0 +1,58 @@
+20000 programs, profile mixed, seeds 1000000..1020000: 16591 ran to a value in eval, 5 distinct disagreements, 99.3 s
+
+#0 x2 first seed 1002808
+eval=Unsupported(runtime error: max_axis currently requires a #D tensor) | mir=value | mir-opt=Unsupported(runtime error: max_axis currently requires a #D tensor) | mir-mono=Unsupported(runtime error: max_axis currently requires a #D tensor) | differ from eval: mir
+fn main() -> Any {
+    if ((((-9223372036854775807 - 1) + 65536) % 3) == (-1)) {
+        let v7 = (Tensor.from_vec([1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0], [4, 5, 5]).max_axis(0).mean_axis(0) * Tensor.from_vec([1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0], [3, 5, 5]));
+    }
+    []
+}
+
+
+#1 x1 first seed 1008754
+eval=Unsupported(runtime error: mean_axis currently requires a #D tensor) | mir=value | mir-opt=Unsupported(runtime error: mean_axis currently requires a #D tensor) | mir-mono=Unsupported(runtime error: mean_axis currently requires a #D tensor) | differ from eval: mir
+fn f5(p3: Tensor, p4: i64) -> bool {
+    false
+}
+fn main() -> Any {
+    let mut v6 = Tensor.from_vec([1.0, 1.0], [2]);
+    if (((-1) % 9223372036854775807) < 0) {
+        v6 = (Tensor.from_vec([1.0, 1.0], [2]) + (if f5(Tensor.from_vec([1.0, 1.0, 1.0, 1.0], [4]).mean_axis(0), 0) { 0 } else { 0 }));
+    }
+    []
+}
+
+
+#2 x2 first seed 1010390
+eval=value | mir=Unsupported(runtime error: max_axis currently requires a #D tensor) | mir-opt=value | mir-mono=value | differ from eval: mir
+fn main() -> Any {
+    let mut v0 = 0.0;
+    if (0 <= ((-1) % (-13))) {
+        v0 = (Tensor.from_vec([1.0, 1.0, 1.0, 1.0], [2, 2]) + Tensor.from_vec([1.0, 1.0, 1.0], [3]).max_axis(0)).std();
+    }
+    []
+}
+
+
+#3 x85 first seed 1000225
+eval=value | mir=value | mir-opt=value | mir-mono=value | differ from eval: mir
+fn main() -> Any {
+    let o0 = float(((-2) % 9223372036854775807));
+    [o0]
+}
+
+
+#4 x51 first seed 1001398
+eval=value | mir=value | mir-opt=value | mir-mono=value | differ from eval: mir, mir-opt, mir-mono
+fn main() -> Any {
+    let mut v7 = 0.0;
+    for k20 in 0..2 {
+        let v8 = ((-k20) % 9223372036854775807);
+        v7 = float(v8);
+    }
+    let o0 = v7;
+    [o0]
+}
+
+rc 1

@@ -1,0 +1,3 @@
+tests/lazy_view.rs, seed 30, LAZY_CASES set by hand
+old code (276afff): 45,260 of 200,000 random chains differ from the direct steps; 8 of 8 tests fail
+new code: 0 of 1,000,000; 8 of 8 tests pass

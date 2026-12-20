@@ -1,0 +1,2 @@
+operations in both: 115851 changed: {'.std': 228, '.var': 2} changed though it was finite: 0
+var/std operations in both: 2396 only before: 316 only after: 431

@@ -1,0 +1,30 @@
+SciPy 1.16.1, seed 2: 8969 of 37261 calls differ
+  rank: 0 of 2000
+  dense_rank: 0 of 2000
+  row_number: 0 of 2000
+  ntile: 0 of 2000
+  percent_rank: 0 of 2000
+  cume_dist: 0 of 2000
+  percentile_rank: 0 of 2000
+  mode: 0 of 2000
+  mann_whitney: 0 of 2000
+  mann_whitney p: 1602 of 1980
+  kruskal_wallis: 3344 of 3960
+  kruskal_wallis p: 3344 of 3960
+  spearman_cor: 0 of 1821
+  kendall_cor: 0 of 1821
+  wilcoxon: 0 of 1963
+  wilcoxon p: 679 of 1963
+  auc_roc: 0 of 1793
+  a = [(0.0), (0.0)], b = [(1.0), (-0.0)]: mann_whitney(a8, b8).p_value
+    CJC 0.43857802608099994
+    SciPy [0.31731051]
+  a = [(0.0), (0.0)], b = [(1.0), (-0.0)]: kruskal_wallis(a8, b8).h_statistic
+    CJC 0.5999999999999996
+    SciPy [1.]
+  a = [(0.0), (0.0)], b = [(1.0), (-0.0)]: kruskal_wallis(a8, b8).p_value
+    CJC 0.4385780260809997
+    SciPy [0.31731051]
+  a = [(1.0), (1.0)], b = [(-0.0), (0.0)]: wilcoxon_signed_rank(a248, b248).p_value
+    CJC 0.17971249487899987
+    SciPy [0.15729921]

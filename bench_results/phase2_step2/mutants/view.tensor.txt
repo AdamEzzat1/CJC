@@ -1,0 +1,17 @@
+5000 programs, profile tensor, seeds 20000000..20005000: 3812 ran to a value in eval, 0 schedules, 9559 rewrites, 2 distinct disagreements, 82.0 s
+
+#0 x1 first seed 20000753
+rewrite Copy of `if-expression` changes the result
+fn main() -> Any {
+    let o0 = (if true { tensor_slice(Tensor.from_vec([1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0], [5, 5]), [2, 2], [5, 5]) } else { Tensor.from_vec([1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0], [3, 3]) }).mean();
+    [o0]
+}
+
+
+#1 x32 first seed 20000049
+rewrite Copy of `tensor_slice()` changes the result
+fn main() -> Any {
+    let o0 = tensor_slice(Tensor.from_vec([1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0], [4, 5]), [2, 1], [4, 5]).mean();
+    [o0]
+}
+

@@ -1,0 +1,1 @@
+6000 rank tests without ties, printed in full: 0 differ between old and new code

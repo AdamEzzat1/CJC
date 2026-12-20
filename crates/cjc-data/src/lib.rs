@@ -114,6 +114,15 @@ impl Column {
         }
     }
 
+    /// The cell as text for comparing keys in groups, joins, `distinct` and pivots:
+    /// as printed, but -0 and 0 are one value.
+    pub(crate) fn key_text(&self, idx: usize) -> String {
+        match self {
+            Column::Float(v) => format!("{}", v[idx] + 0.0),
+            _ => self.get_display(idx),
+        }
+    }
+
     /// Construct a `Column::CategoricalAdaptive` from a `CategoricalColumn`.
     /// New-style categorical column with adaptive code widths.
     pub fn categorical_adaptive(cc: crate::byte_dict::CategoricalColumn) -> Self {
@@ -944,7 +953,7 @@ fn execute_aggregate(
             .iter()
             .map(|k| {
                 df.get_column(k)
-                    .map(|col| col.get_display(row))
+                    .map(|col| col.key_text(row))
                     .ok_or_else(|| DataError::ColumnNotFound(k.to_string()))
             })
             .collect::<Result<Vec<String>, DataError>>()?;
@@ -1180,11 +1189,11 @@ fn eval_agg_expr(
                 AggFunc::Min => Ok(values
                     .iter()
                     .cloned()
-                    .fold(f64::INFINITY, f64::min)),
+                    .fold(f64::INFINITY, cjc_runtime::extremum::min)),
                 AggFunc::Max => Ok(values
                     .iter()
                     .cloned()
-                    .fold(f64::NEG_INFINITY, f64::max)),
+                    .fold(f64::NEG_INFINITY, cjc_runtime::extremum::max)),
                 AggFunc::Count => Ok(values.len() as f64),
             }
         }
@@ -1371,7 +1380,7 @@ impl std::error::Error for DataError {}
 fn column_value_str(col: &Column, row: usize) -> String {
     match col {
         Column::Int(v) => v[row].to_string(),
-        Column::Float(v) => v[row].to_string(),
+        Column::Float(_) => col.key_text(row),
         Column::Str(v) => v[row].clone(),
         Column::Bool(v) => v[row].to_string(),
         Column::Categorical { levels, codes } => levels[codes[row] as usize].clone(),
@@ -1525,10 +1534,27 @@ fn build_left_join_result(
         } else {
             name.clone()
         };
-        columns.push((out_name, gather_column_nullable(col, right_indices)));
+        let new_col = gather_column_nullable(col, right_indices)
+            .map_err(|value| DataError::InvalidOperation(TidyError::inexact(name, value).to_string()))?;
+        columns.push((out_name, new_col));
     }
 
     Ok(DataFrame { columns })
+}
+
+/// Group keys, which are kept as text, as a column of the type they came from. The text of
+/// a number is exact, so this loses nothing. Categorical keys stay text.
+fn key_column<'a>(from: &Column, keys: impl Iterator<Item = &'a String>) -> Column {
+    const EXACT: &str = "the key was printed from this type";
+    match from {
+        Column::Int(_) => Column::Int(keys.map(|k| k.parse().expect(EXACT)).collect()),
+        Column::Float(_) => Column::Float(keys.map(|k| k.parse().expect(EXACT)).collect()),
+        Column::Bool(_) => Column::Bool(keys.map(|k| k == "true").collect()),
+        Column::DateTime(_) => {
+            Column::DateTime(keys.map(|k| k.trim_end_matches("ms").parse().expect(EXACT)).collect())
+        }
+        _ => Column::Str(keys.cloned().collect()),
+    }
 }
 
 fn gather_column(col: &Column, indices: &[usize]) -> Column {
@@ -1549,22 +1575,49 @@ fn gather_column(col: &Column, indices: &[usize]) -> Column {
     }
 }
 
-fn gather_column_nullable(col: &Column, indices: &[Option<usize>]) -> Column {
+/// `x` as a float, or `Err(x)` if that would round it.
+pub(crate) fn exact_f64(x: i64) -> Result<f64, i64> {
+    let f = x as f64;
+    if f as i128 == x as i128 { Ok(f) } else { Err(x) }
+}
+
+/// Gather rows, where `None` is a missing cell. Integers, booleans and dates have no
+/// value for "missing", so a column with a missing cell becomes Float, with NaN there
+/// (booleans give 1 and 0). `Err` is an integer that Float cannot hold exactly.
+fn gather_column_nullable(col: &Column, indices: &[Option<usize>]) -> Result<Column, i64> {
     if matches!(col, Column::CategoricalAdaptive(_)) {
         return gather_column_nullable(&col.to_legacy_categorical(), indices);
     }
-    match col {
-        Column::Int(v) => Column::Int(indices.iter().map(|opt| opt.map_or(0, |i| v[i])).collect()),
+    if let Some(all) = indices.iter().copied().collect::<Option<Vec<usize>>>() {
+        return Ok(gather_column(col, &all));
+    }
+    Ok(match col {
+        Column::Int(v) | Column::DateTime(v) => Column::Float(
+            indices.iter().map(|opt| opt.map_or(Ok(f64::NAN), |i| exact_f64(v[i]))).collect::<Result<_, _>>()?,
+        ),
         Column::Float(v) => Column::Float(indices.iter().map(|opt| opt.map_or(f64::NAN, |i| v[i])).collect()),
         Column::Str(v) => Column::Str(indices.iter().map(|opt| opt.map_or_else(String::new, |i| v[i].clone())).collect()),
-        Column::Bool(v) => Column::Bool(indices.iter().map(|opt| opt.map_or(false, |i| v[i])).collect()),
-        Column::Categorical { levels, codes } => Column::Categorical {
-            levels: levels.clone(),
-            codes: indices.iter().map(|opt| opt.map_or(0, |i| codes[i])).collect(),
-        },
-        Column::DateTime(v) => Column::DateTime(indices.iter().map(|opt| opt.map_or(0, |i| v[i])).collect()),
+        Column::Bool(v) => Column::Float(
+            indices.iter().map(|opt| opt.map_or(f64::NAN, |i| f64::from(u8::from(v[i])))).collect(),
+        ),
+        Column::Categorical { levels, codes } => {
+            // A missing row gets the level "", like a string column. If the level is
+            // new it goes first: "" is the smallest string, so sorted levels stay sorted.
+            let empty = levels.iter().position(|l| l.is_empty());
+            let add = empty.is_none() && indices.contains(&None);
+            let mut new_levels = levels.clone();
+            if add {
+                new_levels.insert(0, String::new());
+            }
+            let missing = empty.unwrap_or(0) as u32;
+            let shift = u32::from(add);
+            Column::Categorical {
+                levels: new_levels,
+                codes: indices.iter().map(|opt| opt.map_or(missing, |i| codes[i] + shift)).collect(),
+            }
+        }
         Column::CategoricalAdaptive(_) => unreachable!("handled by early return"),
-    }
+    })
 }
 
 // â"€â"€ Tests â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€
@@ -2807,6 +2860,9 @@ pub enum TidyError {
     EmptyGroup,
     /// Phase 17: too many distinct levels for a u16 FctColumn.
     CapacityExceeded { limit: usize, got: usize },
+    /// An integer column gets a missing cell and would become Float, which cannot
+    /// hold this value exactly.
+    InexactInteger { column: String, value: i64 },
 }
 
 impl fmt::Display for TidyError {
@@ -2832,6 +2888,10 @@ impl fmt::Display for TidyError {
             TidyError::CapacityExceeded { limit, got } => {
                 write!(f, "factor capacity exceeded: limit {} distinct levels, got {}", limit, got)
             }
+            TidyError::InexactInteger { column, value } => write!(
+                f,
+                "column `{column}` has missing cells and would become Float, which cannot hold {value} exactly"
+            ),
         }
     }
 }
@@ -2902,7 +2962,7 @@ fn eval_window_column(
             let mut result = Vec::with_capacity(nrows);
             let mut max = f64::NEG_INFINITY;
             for &v in &src {
-                if v > max { max = v; }
+                if cjc_runtime::extremum::above(v, max) { max = v; }
                 result.push(max);
             }
             Ok(Some(Column::Float(result)))
@@ -2912,7 +2972,7 @@ fn eval_window_column(
             let mut result = Vec::with_capacity(nrows);
             let mut min = f64::INFINITY;
             for &v in &src {
-                if v < min { min = v; }
+                if cjc_runtime::extremum::below(v, min) { min = v; }
                 result.push(min);
             }
             Ok(Some(Column::Float(result)))
@@ -2943,39 +3003,11 @@ fn eval_window_column(
         }
         DExpr::Rank(inner) => {
             let src = extract_f64_column(df, inner, nrows)?;
-            // Average rank (1-based): sort indices, assign ranks, average ties
-            let mut indexed: Vec<(usize, f64)> = src.iter().cloned().enumerate().collect();
-            indexed.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
-            let mut ranks = vec![0.0_f64; nrows];
-            let mut i = 0;
-            while i < nrows {
-                let mut j = i;
-                while j < nrows && indexed[j].1 == indexed[i].1 {
-                    j += 1;
-                }
-                let avg_rank = (i + 1 + j) as f64 / 2.0; // 1-based average
-                for idx in i..j {
-                    ranks[indexed[idx].0] = avg_rank;
-                }
-                i = j;
-            }
-            Ok(Some(Column::Float(ranks)))
+            Ok(Some(Column::Float(cjc_runtime::stats::rank(&src))))
         }
         DExpr::DenseRank(inner) => {
             let src = extract_f64_column(df, inner, nrows)?;
-            let mut indexed: Vec<(usize, f64)> = src.iter().cloned().enumerate().collect();
-            indexed.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
-            let mut ranks = vec![0_i64; nrows];
-            let mut rank = 0_i64;
-            let mut prev: Option<f64> = None;
-            for &(orig_idx, val) in &indexed {
-                if prev.is_none() || prev.unwrap() != val {
-                    rank += 1;
-                }
-                ranks[orig_idx] = rank;
-                prev = Some(val);
-            }
-            Ok(Some(Column::Int(ranks)))
+            Ok(Some(Column::Int(cjc_runtime::stats::dense_rank(&src).into_iter().map(|r| r as i64).collect())))
         }
         DExpr::RollingSum(col_name, window) => {
             let vals = rolling_get_floats(df, col_name)?;
@@ -3035,8 +3067,8 @@ fn eval_window_column(
                 while !deque.is_empty() && *deque.front().unwrap() + w <= i {
                     deque.pop_front();
                 }
-                // Remove elements >= current (maintain increasing monotonic deque)
-                while !deque.is_empty() && vals[*deque.back().unwrap()] >= vals[i] {
+                // Remove elements >= current (maintain increasing monotonic deque); NaN beats all
+                while !deque.is_empty() && !cjc_runtime::extremum::below(vals[*deque.back().unwrap()], vals[i]) {
                     deque.pop_back();
                 }
                 deque.push_back(i);
@@ -3054,8 +3086,8 @@ fn eval_window_column(
                 while !deque.is_empty() && *deque.front().unwrap() + w <= i {
                     deque.pop_front();
                 }
-                // Remove elements <= current (maintain decreasing monotonic deque)
-                while !deque.is_empty() && vals[*deque.back().unwrap()] <= vals[i] {
+                // Remove elements <= current (maintain decreasing monotonic deque); NaN beats all
+                while !deque.is_empty() && !cjc_runtime::extremum::above(vals[*deque.back().unwrap()], vals[i]) {
                     deque.pop_back();
                 }
                 deque.push_back(i);
@@ -3574,7 +3606,7 @@ impl DataFrame {
 // |                           | first/last â†’ TidyError::EmptyGroup               |
 // | arrange tie-breaking      | Stable sort (Rust's slice::sort_by is stable);   |
 // |                           | equal-key rows preserve original row order       |
-// | NaN ordering in arrange   | NaN sorts LAST (greater than any finite value)   |
+// | NaN ordering in arrange   | NaN sorts LAST, ascending and descending         |
 // | null ordering             | N/A â€" no null type in CJC                       |
 // | slice_sample seed         | Deterministic LCG with caller-supplied u64 seed  |
 // | slice_sample n > nrows    | Clamp to nrows (no error)                        |
@@ -3671,7 +3703,7 @@ impl GroupIndex {
         for &row in visible_rows {
             let key: Vec<String> = key_col_indices
                 .iter()
-                .map(|&ci| base.columns[ci].1.get_display(row))
+                .map(|&ci| base.columns[ci].1.key_text(row))
                 .collect();
 
             // Linear scan for existing key â€" preserves insertion order, no hash
@@ -3707,7 +3739,7 @@ impl GroupIndex {
         for &row in visible_rows {
             let key: Vec<String> = key_col_indices
                 .iter()
-                .map(|&ci| base.columns[ci].1.get_display(row))
+                .map(|&ci| base.columns[ci].1.key_text(row))
                 .collect();
             if let Some((_, slot)) = key_to_slot.iter().find(|(k, _)| k == &key) {
                 groups[*slot].row_indices.push(row);
@@ -3792,66 +3824,12 @@ impl GroupedTidyView {
         // Build key columns first (one value per group, repeated in type-matched form)
         let mut result_columns: Vec<(String, Column)> = Vec::new();
 
-        for key_name in &self.index.key_names {
+        for (ki, key_name) in self.index.key_names.iter().enumerate() {
             let base_col = base
                 .get_column(key_name)
                 .ok_or_else(|| TidyError::ColumnNotFound(key_name.clone()))?;
 
-            let col = match base_col {
-                Column::Int(_) => {
-                    let vals: Vec<i64> = self
-                        .index
-                        .groups
-                        .iter()
-                        .map(|g| {
-                            g.key_values[self
-                                .index
-                                .key_names
-                                .iter()
-                                .position(|k| k == key_name)
-                                .unwrap()]
-                                .parse::<i64>()
-                                .unwrap_or(0)
-                        })
-                        .collect();
-                    Column::Int(vals)
-                }
-                Column::Bool(_) => {
-                    let vals: Vec<bool> = self
-                        .index
-                        .groups
-                        .iter()
-                        .map(|g| {
-                            let s = &g.key_values[self
-                                .index
-                                .key_names
-                                .iter()
-                                .position(|k| k == key_name)
-                                .unwrap()];
-                            matches!(s.as_str(), "true" | "1")
-                        })
-                        .collect();
-                    Column::Bool(vals)
-                }
-                _ => {
-                    // Float and Str: store key as Str column for the summary
-                    let vals: Vec<String> = self
-                        .index
-                        .groups
-                        .iter()
-                        .map(|g| {
-                            g.key_values[self
-                                .index
-                                .key_names
-                                .iter()
-                                .position(|k| k == key_name)
-                                .unwrap()]
-                                .clone()
-                        })
-                        .collect();
-                    Column::Str(vals)
-                }
-            };
+            let col = key_column(base_col, self.index.groups.iter().map(|g| &g.key_values[ki]));
             result_columns.push((key_name.clone(), col));
         }
 
@@ -4120,20 +4098,18 @@ fn agg_reduce_slice(agg: &TidyAgg, values: &mut [f64]) -> Result<f64, TidyError>
             }
         }
         TidyAgg::Median(_) => {
-            if values.is_empty() {
+            if !agg_kernels::sort_numbers(values) {
                 Ok(f64::NAN)
             } else {
-                values.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
                 let n = values.len();
                 if n % 2 == 1 { Ok(values[n / 2]) }
                 else { Ok((values[n / 2 - 1] + values[n / 2]) / 2.0) }
             }
         }
         TidyAgg::Quantile(_, p) => {
-            if values.is_empty() {
+            if !agg_kernels::sort_numbers(values) {
                 Ok(f64::NAN)
             } else {
-                values.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
                 let n = values.len();
                 if n == 1 { return Ok(values[0]); }
                 let pos = p * (n as f64 - 1.0);
@@ -4145,14 +4121,12 @@ fn agg_reduce_slice(agg: &TidyAgg, values: &mut [f64]) -> Result<f64, TidyError>
             }
         }
         TidyAgg::NDistinct(_) => {
-            let distinct: std::collections::BTreeSet<u64> = values.iter().map(|v| v.to_bits()).collect();
-            Ok(distinct.len() as f64)
+            Ok(cjc_runtime::stats::n_distinct(&values) as f64)
         }
         TidyAgg::Iqr(_) => {
-            if values.is_empty() {
+            if !agg_kernels::sort_numbers(values) {
                 Ok(f64::NAN)
             } else {
-                values.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
                 let n = values.len();
                 if n == 1 { return Ok(0.0); }
                 let q1 = {
@@ -4239,20 +4213,6 @@ fn agg_reduce(
             }
         }
         TidyAgg::Count => Ok(values.len() as f64),
-        TidyAgg::Median(_) => {
-            if values.is_empty() {
-                Ok(f64::NAN)
-            } else {
-                let mut sorted = values.clone();
-                sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-                let n = sorted.len();
-                if n % 2 == 1 {
-                    Ok(sorted[n / 2])
-                } else {
-                    Ok((sorted[n / 2 - 1] + sorted[n / 2]) / 2.0)
-                }
-            }
-        }
         TidyAgg::Var(_) => {
             if values.len() < 2 {
                 Ok(f64::NAN)
@@ -4273,60 +4233,11 @@ fn agg_reduce(
                 Ok((kahan_sum_f64(&sq_diffs) / (n - 1.0)).sqrt())
             }
         }
-        TidyAgg::Quantile(_, p) => {
-            if values.is_empty() {
-                Ok(f64::NAN)
-            } else {
-                let mut sorted = values.clone();
-                sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-                let n = sorted.len();
-                if n == 1 {
-                    return Ok(sorted[0]);
-                }
-                let pos = p * (n as f64 - 1.0);
-                let lo = pos.floor() as usize;
-                let hi = pos.ceil() as usize;
-                let frac = pos - lo as f64;
-                if lo == hi || hi >= n {
-                    Ok(sorted[lo.min(n - 1)])
-                } else {
-                    Ok(sorted[lo] + frac * (sorted[hi] - sorted[lo]))
-                }
-            }
-        }
         TidyAgg::NDistinct(_) => {
-            use std::collections::BTreeSet;
-            let distinct: BTreeSet<u64> = values.iter().map(|v| v.to_bits()).collect();
-            Ok(distinct.len() as f64)
+            Ok(cjc_runtime::stats::n_distinct(&values) as f64)
         }
-        TidyAgg::Iqr(_) => {
-            if values.is_empty() {
-                Ok(f64::NAN)
-            } else {
-                let mut sorted = values.clone();
-                sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-                let n = sorted.len();
-                if n == 1 {
-                    return Ok(0.0);
-                }
-                let q1 = {
-                    let pos = 0.25 * (n as f64 - 1.0);
-                    let lo = pos.floor() as usize;
-                    let hi = pos.ceil() as usize;
-                    let frac = pos - lo as f64;
-                    if lo == hi || hi >= n { sorted[lo.min(n - 1)] }
-                    else { sorted[lo] + frac * (sorted[hi] - sorted[lo]) }
-                };
-                let q3 = {
-                    let pos = 0.75 * (n as f64 - 1.0);
-                    let lo = pos.floor() as usize;
-                    let hi = pos.ceil() as usize;
-                    let frac = pos - lo as f64;
-                    if lo == hi || hi >= n { sorted[lo.min(n - 1)] }
-                    else { sorted[lo] + frac * (sorted[hi] - sorted[lo]) }
-                };
-                Ok(q3 - q1)
-            }
+        TidyAgg::Median(_) | TidyAgg::Quantile(..) | TidyAgg::Iqr(_) => {
+            agg_reduce_slice(agg, &mut values.clone())
         }
     }
 }
@@ -4350,13 +4261,13 @@ pub enum TidyAgg {
     First(String),
     /// Last row's value (error for empty groups).
     Last(String),
-    /// Median of a numeric column.
+    /// Median of a numeric column. NaN if the group holds a NaN.
     Median(String),
     /// Sample standard deviation (Kahan-based).
     Sd(String),
     /// Sample variance (Kahan-based).
     Var(String),
-    /// Quantile at probability p ∈ [0, 1], using linear interpolation.
+    /// Quantile at probability p ∈ [0, 1], using linear interpolation. NaN if the group holds a NaN.
     Quantile(String, f64),
     /// Count of distinct values (uses BTreeSet).
     NDistinct(String),
@@ -4443,7 +4354,7 @@ impl TidyView {
     ///
     /// Semantics:
     ///   â€¢ Stable sort: equal-key rows keep their original relative order.
-    ///   â€¢ NaN sorting: NaN values sort LAST (greater than any finite value).
+    ///   â€¢ NaN sorting: NaN values sort LAST, ascending and descending.
     ///   â€¢ Multi-key: sort by key[0] first, then key[1], ... (left-to-right).
     ///   â€¢ Unknown column â†’ `TidyError::ColumnNotFound`.
     ///   â€¢ Non-numeric sort of Float col: allowed (NaN last).
@@ -4504,7 +4415,9 @@ impl TidyView {
                     }
                     ArrangeKeyResolved::Legacy { col, descending } => {
                         let raw = compare_column_rows(col, a, b);
-                        if *descending { raw.reverse() } else { raw }
+                        // NaN is last in both directions, as in `fct_reorder`.
+                        let nan = matches!(col, Column::Float(v) if v[a].is_nan() || v[b].is_nan());
+                        if *descending && !nan { raw.reverse() } else { raw }
                     }
                 };
                 if ord != std::cmp::Ordering::Equal {
@@ -4647,7 +4560,7 @@ impl TidyView {
             } else {
                 col_indices
                     .iter()
-                    .map(|&ci| self.base.columns[ci].1.get_display(row))
+                    .map(|&ci| self.base.columns[ci].1.key_text(row))
                     .collect()
             };
 
@@ -4680,7 +4593,11 @@ impl TidyView {
         build_join_frame(self, right, &left_rows, &right_rows, on, false)
     }
 
-    /// Left join: all left rows; matched right rows or nulls (0/0.0/""/false).
+    /// Left join: all left rows; matched right rows, or missing cells.
+    ///
+    /// A missing cell is `""` in a string column and NaN in any other. An integer,
+    /// boolean or date column with a missing cell becomes Float; without one it keeps
+    /// its type. An integer that Float cannot hold exactly is then an error.
     ///
     /// Row order: left outer loop order preserved, right matches ascending.
     pub fn left_join(
@@ -4763,7 +4680,7 @@ fn resolve_join_keys(
 fn row_key(base: &DataFrame, col_indices: &[usize], row: usize) -> Vec<String> {
     col_indices
         .iter()
-        .map(|&ci| base.columns[ci].1.get_display(row))
+        .map(|&ci| base.columns[ci].1.key_text(row))
         .collect()
 }
 
@@ -5142,7 +5059,7 @@ fn build_left_join_frame(
         if right_key_names.contains(name.as_str()) {
             continue;
         }
-        let new_col = gather_column_nullable(col, right_rows_opt);
+        let new_col = gather_column_nullable(col, right_rows_opt).map_err(|value| TidyError::inexact(name, value))?;
         columns.push((name.clone(), new_col));
     }
 
@@ -5465,6 +5382,9 @@ mod phase10_unit_tests {
 // â"€â"€ New TidyError variants â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€
 
 impl TidyError {
+    fn inexact(column: &str, value: i64) -> Self {
+        TidyError::InexactInteger { column: column.to_string(), value }
+    }
     /// Construct a schema mismatch error.
     pub fn schema_mismatch(msg: impl Into<String>) -> Self {
         TidyError::Internal(format!("schema mismatch: {}", msg.into()))
@@ -5666,20 +5586,34 @@ impl NullCol {
         }
     }
 
-    /// Convert to `Column`, filling nulls with type-appropriate zero-value.
-    /// Null Int â†’ 0, Null Float â†’ NaN, Null Str â†’ "", Null Bool â†’ false.
+    /// Convert to `Column`. A missing cell is `""` in a string column and NaN in any
+    /// other, so an integer or boolean column with a missing cell becomes Float.
+    /// `Err` is an integer that Float cannot hold exactly.
+    pub fn try_to_column_filled(&self) -> Result<Column, i64> {
+        self.filled(exact_f64)
+    }
+
+    /// [`NullCol::try_to_column_filled`], but integers that Float cannot hold are rounded.
     pub fn to_column_filled(&self) -> Column {
-        match self {
-            NullCol::Int(nc) => Column::Int(nc.values.clone()),
-            NullCol::Float(nc) => {
-                let v: Vec<f64> = (0..nc.len())
-                    .map(|i| if nc.is_null(i) { f64::NAN } else { nc.values[i] })
-                    .collect();
-                Column::Float(v)
-            }
+        self.filled(|x| Ok(x as f64)).expect("rounding does not fail")
+    }
+
+    fn filled(&self, float: impl Fn(i64) -> Result<f64, i64>) -> Result<Column, i64> {
+        let complete = (0..self.len()).all(|i| !self.is_null(i));
+        Ok(match self {
+            NullCol::Int(nc) if complete => Column::Int(nc.values.clone()),
+            NullCol::Bool(nc) if complete => Column::Bool(nc.values.clone()),
+            NullCol::Int(nc) => Column::Float(
+                (0..nc.len()).map(|i| nc.get(i).map_or(Ok(f64::NAN), |&x| float(x))).collect::<Result<_, _>>()?,
+            ),
+            NullCol::Bool(nc) => Column::Float(
+                (0..nc.len()).map(|i| nc.get(i).map_or(f64::NAN, |&x| f64::from(u8::from(x)))).collect(),
+            ),
+            NullCol::Float(nc) => Column::Float(
+                (0..nc.len()).map(|i| nc.get(i).copied().unwrap_or(f64::NAN)).collect(),
+            ),
             NullCol::Str(nc) => Column::Str(nc.values.clone()),
-            NullCol::Bool(nc) => Column::Bool(nc.values.clone()),
-        }
+        })
     }
 
     /// Get display string for a row (null â†’ "null").
@@ -5773,6 +5707,14 @@ impl NullableFrame {
     /// Convert to `TidyFrame` (filled), discarding null metadata.
     pub fn to_tidy_frame_filled(&self) -> TidyFrame {
         TidyFrame::from_df(self.to_dataframe_filled())
+    }
+
+    /// Convert to `TidyView`, with missing cells as in [`NullCol::try_to_column_filled`].
+    pub fn try_to_tidy_view_filled(&self) -> Result<TidyView, TidyError> {
+        let columns = self.columns.iter()
+            .map(|(n, c)| Ok((n.clone(), c.try_to_column_filled().map_err(|value| TidyError::inexact(n, value))?)))
+            .collect::<Result<_, TidyError>>()?;
+        Ok(TidyView::from_df(DataFrame { columns }))
     }
 
     /// Convert to `TidyView` (filled), discarding null metadata.
@@ -6197,7 +6139,7 @@ impl TidyView {
         // Collect unique key values in first-occurrence order
         let mut key_values: Vec<String> = Vec::new();
         for &r in &visible_rows {
-            let kv = self.base.get_column(names_from).unwrap().get_display(r);
+            let kv = self.base.get_column(names_from).unwrap().key_text(r);
             if !key_values.contains(&kv) {
                 key_values.push(kv);
             }
@@ -6214,7 +6156,7 @@ impl TidyView {
 
         for &r in &visible_rows {
             let id_key: Vec<String> = id_col_refs.iter()
-                .map(|col| col.get_display(r))
+                .map(|col| col.key_text(r))
                 .collect();
             if !id_to_slot.iter().any(|(k, _)| k == &id_key) {
                 let slot = id_order.len();
@@ -6232,11 +6174,11 @@ impl TidyView {
 
         for &r in &visible_rows {
             let id_key: Vec<String> = id_col_refs.iter()
-                .map(|col| col.get_display(r))
+                .map(|col| col.key_text(r))
                 .collect();
             let id_slot = id_to_slot.iter().find(|(k, _)| k == &id_key).unwrap().1;
 
-            let kv = self.base.get_column(names_from).unwrap().get_display(r);
+            let kv = self.base.get_column(names_from).unwrap().key_text(r);
             let key_slot = key_values.iter().position(|v| v == &kv).unwrap();
 
             if cell_map[id_slot][key_slot].is_some() {
@@ -6258,7 +6200,7 @@ impl TidyView {
                     // Find the first visible row that has this id tuple
                     *visible_rows.iter().find(|&&r| {
                         id_col_refs.iter().enumerate().all(|(i, col)| {
-                            col.get_display(r) == id_tup[i]
+                            col.key_text(r) == id_tup[i]
                         })
                     }).unwrap()
                 })
@@ -6815,7 +6757,7 @@ fn build_left_join_frame_with_suffix(
         } else {
             name.clone()
         };
-        let new_col = gather_column_nullable(col, right_rows_opt);
+        let new_col = gather_column_nullable(col, right_rows_opt).map_err(|value| TidyError::inexact(name, value))?;
         columns.push((out_name, new_col));
     }
 
@@ -6998,12 +6940,12 @@ impl GroupedTidyView {
         let key_names = &self.index.key_names;
         let mut out_cols: Vec<(String, Column)> = Vec::new();
 
-        // Key columns (String typed â€" group key values)
+        // Key columns, in the type they came from
         for ki in 0..key_names.len() {
-            let col_vals: Vec<String> = self.index.groups.iter()
-                .map(|g| g.key_values[ki].clone())
-                .collect();
-            out_cols.push((key_names[ki].clone(), Column::Str(col_vals)));
+            let base_col = self.view.base.get_column(&key_names[ki])
+                .ok_or_else(|| TidyError::ColumnNotFound(key_names[ki].clone()))?;
+            let col = key_column(base_col, self.index.groups.iter().map(|g| &g.key_values[ki]));
+            out_cols.push((key_names[ki].clone(), col));
         }
 
         // For each spec column Ã— transform
@@ -7135,7 +7077,7 @@ impl GroupIndex {
 
         for row in visible_rows {
             let key: Vec<String> = key_col_indices.iter()
-                .map(|&ci| base.columns[ci].1.get_display(row))
+                .map(|&ci| base.columns[ci].1.key_text(row))
                 .collect();
 
             if let Some(&slot) = key_to_slot.get(&key) {
@@ -7569,7 +7511,7 @@ impl TidyView {
             for row in self.mask.iter_indices() {
                 let key: Vec<String> = key_col_indices
                     .iter()
-                    .map(|&ci| self.base.columns[ci].1.get_display(row))
+                    .map(|&ci| self.base.columns[ci].1.key_text(row))
                     .collect();
                 let entry = state.entry(key).or_insert_with(&init_accs);
                 for (i, (_, agg)) in aggs.iter().enumerate() {
@@ -7611,8 +7553,8 @@ impl TidyView {
             let state = str_state.as_ref().unwrap();
             for (ki, &key_col_idx) in key_col_indices.iter().enumerate() {
                 let key_name = self.base.columns[key_col_idx].0.clone();
-                let vals: Vec<String> = state.keys().map(|k| k[ki].clone()).collect();
-                result_columns.push((key_name, Column::Str(vals)));
+                let col = key_column(&self.base.columns[key_col_idx].1, state.keys().map(|k| &k[ki]));
+                result_columns.push((key_name, col));
             }
         }
 
@@ -7771,7 +7713,7 @@ impl FctColumn {
         let col_data = &view.base.columns[base_idx].1;
         let visible: Vec<usize> = view.mask.iter_indices().collect();
         let strings: Vec<String> = visible.iter()
-            .map(|&r| col_data.get_display(r))
+            .map(|&r| col_data.key_text(r))
             .collect();
         Self::encode(&strings)
     }

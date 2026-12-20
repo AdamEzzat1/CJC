@@ -1,0 +1,21 @@
+//! Typed differential fuzzer for CJC-Lang (DAPP Phase 2,
+//! `docs/program/PHASE2-DESIGN.md`).
+//!
+//! `gen` builds a typed program from a seed and a profile, `ast` prints it as
+//! CJC source, `run` executes it in every executor and under several schedules,
+//! `meta` rewrites it in ways that must not change the result, and `shrink` reduces a failing program
+//! while it keeps failing the same way. `teach` and `tidy` write cases that
+//! `oracles/fuzz.py` gives to NumPy, Julia and R. `grad` does the same for
+//! gradients, with PyTorch and JAX. `archive` measures how varied programs are.
+
+pub mod archive;
+pub mod ast;
+pub mod gen;
+pub mod grad;
+pub mod meta;
+pub mod rng;
+pub mod run;
+pub mod shrink;
+pub mod stats;
+pub mod teach;
+pub mod tidy;

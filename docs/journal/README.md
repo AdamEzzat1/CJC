@@ -14,3 +14,41 @@ not copied, and an interview version that serves as the answer key for the learn
 | [0005](0005-philox-keys-fma-libm-guards.md) | Philox keys; guards for no FMA and no platform libm | 2026-12-17 | H-6, H-7, H-18, C-30, C-31, C-32 |
 | [0006](0006-determinism-property-tests.md) | Determinism property tests; forced-schedule hook; `cjc-detcheck` | 2026-12-17 | H-8, C-33, C-34 |
 | [0007](0007-lean-fixed-tree-scheduler-independence.md) | Lean: fixed-tree reduction is scheduler-independent (model) | 2026-12-18 | C-35, program Phase 1 step 7 |
+| [0008](0008-differential-fuzzer.md) | Differential fuzzer for the executors; five parity bugs fixed, B6 narrowed | 2026-12-18 | H-15, C-36, C-37, program Phase 2 step 1 |
+| [0009](0009-schedule-and-rewrite-checks.md) | The fuzzer checks CJC against itself: schedules and rewrites | 2026-12-19 | C-38, C-39, program Phase 2 step 2 |
+| [0010](0010-tensor-scalar-division.md) | Dividing a tensor by a scalar, and `mean_axis`, round once | 2026-12-19 | C-39, program Phase 2 Q6 |
+| [0011](0011-teachers.md) | NumPy, Julia and R judge what CJC computes; `df.view()` keeps integers in MIR | 2026-12-19 | C-40, C-41, program Phase 2 step 3 |
+| [0012](0012-power-sort-join.md) | Integer power is exact, NaN sorts last, joins invent no category | 2026-12-19 | C-40, C-41 |
+| [0013](0013-gradients.md) | PyTorch, JAX, exact arithmetic and Scholium judge the gradients; three wrong gradients fixed | 2026-12-19 | C-42, program Phase 2 step 4 |
+| [0014](0014-coverage-archive-memory.md) | Coverage, an archive of program kinds, AddressSanitizer; four memory errors fixed | 2026-12-19 | C-43, C-44, program Phase 2 step 5 |
+| [0015](0015-fuzzer-baseline.md) | The baseline an evolved search must beat; Phase 2 report | 2026-12-19 | C-45, program Phase 2 step 6 |
+| [0016](0016-cross-entropy-gradient.md) | The `cross_entropy` gradient is right for targets with any sum | 2026-12-19 | C-42, G1 of journal 0013 |
+| [0017](0017-ln-silu-one-rounding.md) | `ln` and `silu` round the same way on every path | 2026-12-19 | C-42, G2 and G3 of journal 0013 |
+| [0018](0018-power-of-zero-slope.md) | The slope of `x^0` is 0, also at 0 | 2026-12-19 | C-42, G4 of journal 0013 |
+| [0019](0019-batch-norm-per-feature.md) | `batch_norm` normalises each feature | 2026-12-19 | C-42, H-16, G5 of journal 0013 |
+| [0020](0020-nan-in-max-min-relu.md) | `max`, `min` and `relu` let NaN through | 2026-12-19 | C-40, T3 of journal 0011 |
+| [0021](0021-var-std-overflow.md) | `var` and `std` do not overflow needlessly | 2026-12-19 | C-40, T4 of journal 0011 |
+| [0022](0022-nan-in-clamp-argmax-windows.md) | `clamp`, `argmax`, running and sliding extrema let NaN through | 2026-12-19 | C-40, A-03 |
+| [0023](0023-missing-cells-in-joins.md) | A join marks missing cells with NaN | 2026-12-19 | C-41 |
+| [0024](0024-csv-column-types.md) | The CSV reader decides a column's type from all its cells | 2026-12-19 | C-46 |
+| [0025](0025-group-keys-keep-their-type.md) | Group keys keep the type of their column | 2026-12-19 | C-41 |
+| [0026](0026-zero-keys.md) | -0 and 0 are one key | 2026-12-19 | C-41 |
+| [0027](0027-zero-ranks.md) | -0 and 0 are tied in ranks | 2026-12-19 | C-47 |
+| [0028](0028-auc-ties.md) | `auc_roc` counts a tie as half a win | 2026-12-19 | C-47 |
+| [0029](0029-rank-test-ties.md) | p-values of the rank tests are corrected for ties | 2026-12-19 | C-47 |
+| [0030](0030-lazy-view.md) | a lazy view gives what its steps give | 2026-12-19 | C-48 |
+| [0031](0031-grouped-median-nan.md) | a group with a NaN has no median | 2026-12-20 | C-49 |
+| [0032](0032-nan-order.md) | NaN has one place in every sort | 2026-12-20 | C-50 |
+| [0033](0033-charts-missing-values.md) | charts leave out missing values | 2026-12-20 | C-51 |
+| [0034](0034-nan-p-values.md) | an unknown p-value stays NaN | 2026-12-20 | C-52 |
+| [0035](0035-bartlett.md) | Bartlett's test | 2026-12-20 | C-53 |
+| [0036](0036-f-test.md) | the F-test picks the right tail | 2026-12-20 | C-54 |
+| [0037](0037-distribution-edges.md) | distribution functions at their edges | 2026-12-20 | C-55 |
+| [0038](0038-large-parameters.md) | distribution functions for large parameters | 2026-12-20 | C-56 |
+| [0039](0039-quantiles.md) | quantiles far out and near the middle | 2026-12-20 | C-57 |
+| [0040](0040-normal-ppf.md) | the normal quantile to the last digits | 2026-12-20 | C-58 |
+| [0041](0041-fuzzer-rerun.md) | the fuzzer and Scholium again, after 0033 to 0040 | 2026-12-20 | |
+| [0042](0042-small-p-values.md) | very small p-values keep their digits | 2026-12-20 | C-59 |
+| [0043](0043-fuzzer-statistics.md) | the fuzzer generates statistics functions | 2026-12-20 | C-60 |
+| [0044](0044-open-findings.md) | four open findings of Phase 2, fixed | 2026-12-20 | C-61 |
+| [0045](0045-same-outcome.md) | `same_outcome` is written; Phases 1 and 2 merge before their gates | 2026-12-20 | C-36 |

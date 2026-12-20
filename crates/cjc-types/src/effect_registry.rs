@@ -399,6 +399,8 @@ pub fn builtin_effects() -> BTreeMap<&'static str, EffectSet> {
     m.insert("t_cdf", pure);
     m.insert("chi2_cdf", pure);
     m.insert("f_cdf", pure);
+    m.insert("chi2_sf", pure);
+    m.insert("f_sf", pure);
     // Stationarity tests
     m.insert("adf_test", alloc);
     m.insert("kpss_test", alloc);

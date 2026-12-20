@@ -1,0 +1,4 @@
+tensor_div mono 41                             old    2.120 ms  new    2.174 ms  new/old 1.015 [0.902, 1.377]  same output True
+tensor_div opt 41                              old    2.137 ms  new    2.135 ms  new/old 1.001 [0.701, 1.175]  same output True
+tensor_div mono                                old    2.122 ms  new    2.146 ms  new/old 1.000 [0.856, 1.428]  same output True
+tensor_div opt                                 old    2.525 ms  new    2.413 ms  new/old 0.976 [0.580, 1.360]  same output True

@@ -1,0 +1,8 @@
+NumPy 2.2.6, seed 2
+clamp: 0 of 2000 differ
+argmax: 0 of 2000 differ
+argmin: 0 of 2000 differ
+cummax: 0 of 2000 differ
+cummin: 0 of 2000 differ
+window_max: 0 of 2000 differ
+window_min: 0 of 2000 differ

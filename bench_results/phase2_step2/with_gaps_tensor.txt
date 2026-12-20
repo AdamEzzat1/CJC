@@ -1,0 +1,9 @@
+3000 programs, profile tensor, seeds 1..3001: 2270 ran to a value in eval, 0 schedules, 5653 rewrites, 1 distinct disagreements, 19.4 s
+
+#0 x33 first seed 10
+rewrite Scalar of `tensor / scalar` changes the result
+fn main() -> Any {
+    let o0 = (Tensor.from_vec([1.0, 1.0, 1.0, 3.0, 1.0], [5]) / Tensor.from_vec([1.0, 1.0, 1.0, 1.0, 1.0, 1.0, (-20.0), 1.0, 1.0, 0.5, 0.5, 0.0], [2, 3, 2]).mean());
+    [o0]
+}
+

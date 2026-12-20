@@ -1,0 +1,10 @@
+tidy ed3b84a: 2000 programs, 2000 distinct cases, 1218 executor disagreements
+tidy 8ce3663: 2000 programs, 2000 distinct cases, 0 executor disagreements
+grad ede8bc6: 3983 graphs, 1533 also as scripts, 6 new kinds of disagreement
+## backward panicked (graph), 86 graphs
+## backward panicked (map_lookup), 17 graphs
+## backward panicked (struct_field), 17 graphs
+## backward_with_seed and backward, leaf (graph), 39 graphs
+## backward_with_seed and backward, leaf (map_lookup), 2 graphs
+## backward_with_seed and backward, leaf (struct_field), 7 graphs
+grad 87359bb: 3983 graphs, 1533 also as scripts, 0 new kinds of disagreement

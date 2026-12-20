@@ -1,0 +1,18 @@
+SciPy 1.16.1, seed 2: 0 of 37261 calls differ
+  rank: 0 of 2000
+  dense_rank: 0 of 2000
+  row_number: 0 of 2000
+  ntile: 0 of 2000
+  percent_rank: 0 of 2000
+  cume_dist: 0 of 2000
+  percentile_rank: 0 of 2000
+  mode: 0 of 2000
+  mann_whitney: 0 of 2000
+  mann_whitney p: 0 of 1980
+  kruskal_wallis: 0 of 3960
+  kruskal_wallis p: 0 of 3960
+  spearman_cor: 0 of 1821
+  kendall_cor: 0 of 1821
+  wilcoxon: 0 of 1963
+  wilcoxon p: 0 of 1963
+  auc_roc: 0 of 1793

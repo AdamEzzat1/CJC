@@ -1,0 +1,10 @@
+# old code (c60fd5e)
+bonferroni, with NaN: 11779 of 11779 differ from R
+bonferroni, without NaN: 0 of 8221 differ from R
+fdr_bh, with NaN: 11779 of 11779 differ from R
+fdr_bh, without NaN: 0 of 8221 differ from R
+# new code
+bonferroni, with NaN: 0 of 11779 differ from R
+bonferroni, without NaN: 0 of 8221 differ from R
+fdr_bh, with NaN: 0 of 11779 differ from R
+fdr_bh, without NaN: 0 of 8221 differ from R

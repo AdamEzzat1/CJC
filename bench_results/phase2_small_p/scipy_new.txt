@@ -1,0 +1,14 @@
+SciPy 1.16.1, seed 42
+  bartlett_test: 1000 calls, all agree
+  levene_test: 1000 calls, all agree
+  anova_oneway: 1000 calls, all agree
+  t_test: 1000 calls, all agree
+  t_test_two_sample: 1000 calls, all agree
+  t_test_paired: 1000 calls, all agree
+  f_test: 2000 calls, all agree
+  jarque_bera: 1000 calls, all agree
+  ks_test: 1000 calls, all agree
+  chi_squared_test: 1000 calls, all agree
+  cramers_v: 1000 calls, all agree
+  cohens_d: 1000 calls, all agree
+  eta_squared: 1000 calls, all agree

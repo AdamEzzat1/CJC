@@ -47,14 +47,18 @@ impl CsvReader {
 }
 ```
 
-**Type inference** (from first data row):
+**Type inference** (from all cells of the column, journal 0024; the first rule that fits decides):
 
-| Pattern | Inferred Type |
+| Cells with text | Type |
 |---------|--------------|
-| All digits, optional leading `-` | `Int` → `Column::Int` |
-| Digits + one `.`, optional leading `-` | `Float` → `Column::Float` |
-| `"true"`, `"false"`, `"1"`, `"0"` | `Bool` → `Column::Bool` |
-| Anything else | `Str` → `Column::Str` |
+| None | `Column::Str` |
+| `true`, `false` | `Column::Bool` |
+| Integers | `Column::Int` |
+| Numbers | `Column::Float` |
+| Anything else | `Column::Str` |
+
+An empty cell is `""` in a `Str` column and NaN in any other, so `Int` and `Bool` columns with an empty
+cell become `Float`. Integers that `i64` or `Float` cannot hold exactly stay text.
 
 #### `StreamingCsvProcessor`
 

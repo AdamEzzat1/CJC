@@ -550,7 +550,7 @@ potential non-determinism in parsing edge cases (whitespace, BOM, CRLF). CJC's
 `CsvReader` is a 300-line pure-Rust byte-slice parser that:
 
 - Allocates once per column buffer (pre-sized to `nrows`), never per-field
-- Infers types from the first data row — no schema declaration required
+- Infers types from the whole column — no schema declaration required
 - Handles CRLF, trailing newlines, leading/trailing whitespace
 - Is bit-identical across runs on all platforms
 

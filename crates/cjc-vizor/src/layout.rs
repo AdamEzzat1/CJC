@@ -583,7 +583,7 @@ pub fn histogram_counts(values: &[f64], min: f64, max: f64, bins: usize) -> Vec<
     let mut counts = vec![0usize; bins];
     let range = max - min;
     if range <= 0.0 {
-        counts[0] = values.len();
+        counts[0] = values.iter().filter(|v| v.is_finite()).count();
         return counts;
     }
     for &v in values {

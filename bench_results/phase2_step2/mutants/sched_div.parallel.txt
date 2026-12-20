@@ -1,0 +1,9 @@
+60 programs, profile parallel, seeds 20000000..20000060: 60 ran to a value in eval, 360 schedules, 0 rewrites, 1 distinct disagreements, 28.1 s
+
+#0 x10 first seed 20000000
+schedule (thread policy) changes the result
+fn main() -> Any {
+    let o0 = (Tensor.randn([102400]) / Tensor.randn([102400]));
+    [o0]
+}
+

@@ -1,0 +1,32 @@
+20000 programs, profile tensor, seeds 1000000..1020000: 15356 ran to a value in eval, 2 distinct disagreements, 115.9 s
+
+#0 x1 first seed 1005606
+eval=value | mir=value | mir-opt=value | mir-mono=value | differ from eval: mir-mono
+let mut k18 = 0;
+while k18 < 0 {
+    k18 = k18 + 1;
+}
+let mut v20 = 0.0;
+let v21 = v20;
+v20 = 0.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000005;
+let v23 = v20;
+let o0 = v23;
+let out = [o0];
+fn main() -> Any {
+    out
+}
+
+
+#1 x1 first seed 1008031
+eval=value | mir=value | mir-opt=value | mir-mono=value | differ from eval: mir-opt, mir-mono
+let mut v0 = 0;
+let v2 = (((-v0) * ((v0 ** 0) + (v0 % (-9223372036854775807 - 1)))) + 7);
+v0 = (-9223372036854775807 - 1);
+let v3 = (((-v0) * ((v0 ** 0) + (v0 % (-9223372036854775807 - 1)))) + 7);
+let o0 = v3;
+let out = [o0];
+fn main() -> Any {
+    out
+}
+
+rc 1

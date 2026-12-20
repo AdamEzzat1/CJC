@@ -73,6 +73,17 @@ fn insert_zero(x: usize, pos: usize) -> usize {
     ((x >> pos) << (pos + 1)) | (x & ((1usize << pos) - 1))
 }
 
+/// The kernels below write through raw pointers, so every index they compute
+/// must be in range and belong to one pair only.
+fn check_qubits(amps: &[ComplexF64], qubits: &[usize]) {
+    assert!(amps.len().is_power_of_two(), "{} amplitudes: not a power of two", amps.len());
+    let n = amps.len().trailing_zeros() as usize;
+    for (i, &q) in qubits.iter().enumerate() {
+        assert!(q < n, "qubit {q} out of range (n_qubits={n})");
+        assert!(!qubits[..i].contains(&q), "qubit {q} used twice in one gate");
+    }
+}
+
 /// Single-qubit gate `u` on qubit `q`.
 pub fn apply_single_qubit(amps: &mut [ComplexF64], q: usize, u: [[ComplexF64; 2]; 2]) {
     apply_single_qubit_threads(amps, q, u, thread_count(amps.len() / 2));
@@ -85,6 +96,7 @@ pub fn apply_single_qubit_threads(
     u: [[ComplexF64; 2]; 2],
     threads: usize,
 ) {
+    check_qubits(amps, &[q]);
     let bit = 1usize << q;
     let pairs = amps.len() / 2;
     let p = Shared(amps.as_mut_ptr());
@@ -119,6 +131,7 @@ pub fn apply_single_qubit_threads(
 /// SWAP, and Toffoli. `zero_bits` (ascending) are the positions inserted as 0;
 /// `set` is ORed into the first index and `flip` distinguishes the partner.
 fn swap_pairs(amps: &mut [ComplexF64], zero_bits: &[usize], set: usize, partner: usize, threads: usize) {
+    check_qubits(amps, zero_bits);
     let groups = amps.len() >> zero_bits.len();
     let p = Shared(amps.as_mut_ptr());
     let zb: Vec<usize> = zero_bits.to_vec();
@@ -178,6 +191,7 @@ pub fn apply_cz(amps: &mut [ComplexF64], a: usize, b: usize) {
 }
 
 pub fn apply_cz_threads(amps: &mut [ComplexF64], a: usize, b: usize, threads: usize) {
+    check_qubits(amps, &[a, b]);
     let bits = sorted2(a, b);
     let set = (1usize << a) | (1usize << b);
     let groups = amps.len() / 4;

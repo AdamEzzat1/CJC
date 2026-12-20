@@ -1,0 +1,1 @@
+58102 groups without NaN, old against new: 50375 same bits, 7727 differ in the sign of a zero, 0 differ otherwise; 41898 groups with NaN left out

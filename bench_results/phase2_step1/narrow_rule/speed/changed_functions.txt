@@ -1,0 +1,6 @@
+bench/bench_transformer_throughput.cjcl	__main	default
+bench/bench_transformer_throughput.cjcl	__main	cana
+examples/05_transformer_attention.cjcl	main	default
+examples/05_transformer_attention.cjcl	main	cana
+examples/transformer_forward.cjcl	__main	default
+examples/transformer_forward.cjcl	__main	cana

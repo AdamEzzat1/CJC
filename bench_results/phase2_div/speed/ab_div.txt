@@ -1,0 +1,4 @@
+div_16.cjcl              old   84.700 ms  new   72.965 ms  new/old 0.904 [0.820, 1.038]  same output True
+div_4096.cjcl            old   15.350 ms  new   18.073 ms  new/old 1.231 [1.157, 1.368]  same output True
+div_100000.cjcl          old   45.809 ms  new   47.473 ms  new/old 1.140 [0.888, 1.301]  same output True
+control_mul_4096.cjcl    old   16.230 ms  new   16.670 ms  new/old 1.073 [0.895, 1.951]  same output True

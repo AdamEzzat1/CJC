@@ -1,0 +1,9 @@
+20000 programs, profile mixed, seeds 0..20000: 16627 ran to a value in eval, 1 distinct disagreements, 57.7 s
+
+#0 x14 first seed 1538
+eval=value | mir=value | mir-opt=value | apart: eval
+fn main() -> Any {
+    [(0.0 - Tensor.from_vec([1.0, 1.0, 1.0, (-0.0), 1.0], [5, 1]).matmul(Tensor.from_vec([1.0, 1.0, 1.0, 1.0, 1.0], [1, 5])))]
+}
+
+rc 1

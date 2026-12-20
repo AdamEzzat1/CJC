@@ -527,6 +527,19 @@ name = "cjc-diag"
 version = "0.1.11"
 
 [[package]]
+name = "cjc-difffuzz"
+version = "0.1.0"
+dependencies = [
+ "cjc-ad",
+ "cjc-ast",
+ "cjc-detcheck",
+ "cjc-eval",
+ "cjc-mir-exec",
+ "cjc-parser",
+ "cjc-runtime",
+]
+
+[[package]]
 name = "cjc-dispatch"
 version = "0.1.11"
 dependencies = [

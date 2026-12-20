@@ -1,0 +1,65 @@
+5000 programs, profile tensor, seeds 20000000..20005000: 3147 ran to a value in eval, 0 schedules, 7580 rewrites, 8 distinct disagreements, 61.5 s
+
+#0 x2 first seed 20001245
+rewrite Copy of `.set` changes the result
+fn main() -> Any {
+    let o0 = (Tensor.from_vec([1.0], [1, 1]) * Tensor.from_vec([1.0, 1.0, 1.0], [3, 1]).transpose().set([0, 0], 0.0));
+    [o0]
+}
+
+
+#1 x18 first seed 20000041
+rewrite Copy of `.transpose` changes the result
+fn main() -> Any {
+    let o0 = (Tensor.from_vec([1.0, 1.0, 1.0, 1.0, 1.0], [5]) + Tensor.from_vec([1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0], [5, 3]).transpose());
+    [o0]
+}
+
+
+#2 x15 first seed 20000643
+rewrite Copy of `tensor_slice()` changes the result
+fn main() -> Any {
+    let o0 = (Tensor.from_vec([1.0, 1.0, 1.0], [3, 1]) + tensor_slice(Tensor.from_vec([1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0], [4, 3]), [2, 1], [3, 2]));
+    [o0]
+}
+
+
+#3 x1 first seed 20004764
+rewrite Copy of several operations changes the result
+fn main() -> Any {
+    let o0 = (Tensor.from_vec([1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0], [2, 4]).transpose() + tensor_slice(Tensor.from_vec([1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, (-1.8531153300744774), 1.0, 1.0], [7, 2]), [2, 0], [6, 2]));
+    [o0]
+}
+
+
+#4 x43 first seed 20000001
+rewrite Scalar of `* tensor` changes the result
+fn main() -> Any {
+    let o0 = (Tensor.from_vec([1.0], []) * Tensor.from_vec([1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, (-15.0)], [4, 2, 3]));
+    [o0]
+}
+
+
+#5 x36 first seed 20000086
+rewrite Scalar of `+ tensor` changes the result
+fn main() -> Any {
+    let o0 = (Tensor.from_vec([1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0], [2, 4]) + Tensor.from_vec([1.0, 1.0, 1.0, (-16.0)], [1, 4]));
+    [o0]
+}
+
+
+#6 x39 first seed 20000223
+rewrite Scalar of `- tensor` changes the result
+fn main() -> Any {
+    let o0 = (Tensor.from_vec([1.0], []) - Tensor.from_vec([1.0, 1.0, (-4.040388267045105), 1.0], [2, 2]));
+    [o0]
+}
+
+
+#7 x37 first seed 20000026
+rewrite Scalar of `/ tensor` changes the result
+fn main() -> Any {
+    let o0 = (Tensor.from_vec([1.0, 1.0, 1.0, 1.0, 1.0, 1.0], [2, 3]) / Tensor.from_vec([1.0, 1.0, 1.0, 1.0, 1.0], [1, 5]).matmul(Tensor.from_vec([1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, (-5.0)], [5, 3])));
+    [o0]
+}
+

@@ -1,0 +1,10 @@
+10000 programs, profile stats, seeds 980000000..980010000: 8566 ran to a value in eval, 0 schedules, 5001 rewrites, 0 distinct disagreements, 81.2 s
+rc 0
+10000 programs, profile mixed, seeds 980000000..980010000: 8180 ran to a value in eval, 0 schedules, 18319 rewrites, 0 distinct disagreements, 117.8 s
+rc 0
+10000 programs, profile scalar, seeds 980000000..980010000: 8852 ran to a value in eval, 0 schedules, 0 rewrites, 0 distinct disagreements, 44.6 s
+rc 0
+10000 programs, profile tensor, seeds 980000000..980010000: 7684 ran to a value in eval, 0 schedules, 19501 rewrites, 0 distinct disagreements, 133.6 s
+rc 0
+1000 programs, profile parallel, seeds 980000000..980001000: 1000 ran to a value in eval, 7000 schedules, 0 rewrites, 0 distinct disagreements, 402.5 s
+rc 0

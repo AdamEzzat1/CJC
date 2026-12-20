@@ -1,0 +1,2 @@
+20000 programs, profile tensor, seeds 1000000..1020000: 15356 ran to a value in eval, 0 distinct disagreements, 139.9 s
+rc 0

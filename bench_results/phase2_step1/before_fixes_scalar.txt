@@ -1,0 +1,40 @@
+10000 programs, profile scalar, seeds 0..10000: 9076 ran to a value in eval, 4 distinct disagreements, 19.8 s
+
+#0 x2 first seed 3783
+eval=DivisionByZero(runtime error [E#]: division by zero) | mir=DivisionByZero(runtime error [E#]: division by zero) | mir-opt=Unsupported(runtime error: undefined variable `out`) | apart: mir-opt
+let out = [(0 / 0)];
+fn main() -> Any {
+    out
+}
+
+
+#1 x1 first seed 921
+eval=DivisionByZero(runtime error [E#]: division by zero) | mir=DivisionByZero(runtime error [E#]: division by zero) | mir-opt=value | apart: mir-opt
+fn main() -> Any {
+    let v13 = (0 / 0);
+    []
+}
+
+
+#2 x1978 first seed 2
+eval=value | mir=value | mir-opt=Unsupported(runtime error: undefined variable `out`) | apart: mir-opt
+let out = [];
+fn main() -> Any {
+    out
+}
+
+
+#3 x5 first seed 3391
+eval=value | mir=value | mir-opt=value | apart: mir-opt
+let mut v9 = [0];
+if (0.0 >= 0.0) {
+    if true {
+        let mut v9 = (if false { [0] } else { [0] });
+    }
+    v9 = [2];
+}
+let out = [v9, v9, (if false { 0.0 } else { 0.0 })];
+fn main() -> Any {
+    out
+}
+

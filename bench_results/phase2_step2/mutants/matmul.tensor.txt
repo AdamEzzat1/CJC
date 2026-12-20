@@ -1,0 +1,36 @@
+5000 programs, profile tensor, seeds 20000000..20005000: 3813 ran to a value in eval, 0 schedules, 9161 rewrites, 4 distinct disagreements, 86.2 s
+
+#0 x70 first seed 20000097
+rewrite Scalar of `.bmm` changes the result
+fn main() -> Any {
+    let o0 = Tensor.from_vec([1.0, 1.0, 1.0, 1.0, 1.0, 1.0], [1, 2, 3]).bmm(Tensor.from_vec([1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, (-1.409195283933966), 1.0], [1, 3, 3]));
+    [o0]
+}
+
+
+#1 x236 first seed 20000026
+rewrite Scalar of `.matmul` changes the result
+fn main() -> Any {
+    let o0 = Tensor.from_vec([1.0, 1.0, 1.0, 1.0, 1.0], [1, 5]).matmul(Tensor.from_vec([1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, (-13.0), 1.0], [5, 3]));
+    [o0]
+}
+
+
+#2 x147 first seed 20000017
+rewrite Scalar of `matmul()` changes the result
+fn main() -> Any {
+    let o0 = matmul(Tensor.from_vec([1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0], [5, 2]), Tensor.from_vec([1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 4.0, 1.0], [2, 5]));
+    [o0]
+}
+
+
+#3 x1 first seed 20000322
+rewrite Scalar of several operations changes the result
+fn main() -> Any {
+    let mut v0 = Tensor.from_vec([1.0, 1.0, 1.0, 1.0], [2, 2]);
+    let v1 = Tensor.from_vec([(-3.9614657797138153), 1.0, (-4.329843936206266), 1.0], [4]).view_reshape([2, 2]);
+    v0 = v1.matmul(matmul(matmul(Tensor.from_vec([1.0, 1.0, (-11.0), 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, (-12.0)], [2, 5]), Tensor.from_vec([1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000.0, 1.0, 1.0, 1.0, 1.0, (-14.0), 1.0, (-4.0)], [5, 3])), (Tensor.from_vec([1.0, 1.0, 1.0, 1.0, 1.0, 1.0], [3, 2]) - (3.8747920363795174 / 0.0))));
+    let o0 = v0;
+    [o0]
+}
+

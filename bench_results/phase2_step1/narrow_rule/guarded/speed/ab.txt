@@ -1,0 +1,16 @@
+float_div mono                                 old   68.881 ms  new   69.076 ms  new/old 1.003 [0.859, 1.096]  same output True
+float_div opt                                  old   75.129 ms  new   76.423 ms  new/old 1.009 [0.865, 1.053]  same output True
+float_div_body mono                            old  115.167 ms  new  119.513 ms  new/old 1.031 [0.796, 1.125]  same output True
+float_div_body opt                             old  122.606 ms  new  122.903 ms  new/old 0.974 [0.766, 1.355]  same output True
+float_div_unused mono                          old   83.786 ms  new   83.918 ms  new/old 1.019 [0.945, 1.171]  same output True
+float_div_unused opt                           old   78.201 ms  new   72.712 ms  new/old 0.956 [0.770, 1.126]  same output True
+tensor_div mono                                old    2.697 ms  new    2.709 ms  new/old 1.000 [0.708, 1.049]  same output True
+tensor_div opt                                 old    2.632 ms  new    3.067 ms  new/old 1.165 [0.842, 1.730]  same output True
+control_literal mono                           old   75.924 ms  new   71.920 ms  new/old 0.912 [0.792, 1.101]  same output True
+control_literal opt                            old   72.559 ms  new   74.362 ms  new/old 0.998 [0.906, 1.239]  same output True
+control_mul mono                               old   69.237 ms  new   74.427 ms  new/old 1.032 [0.916, 1.131]  same output True
+control_mul opt                                old   72.847 ms  new   76.733 ms  new/old 1.011 [0.915, 1.361]  same output True
+examples/05_transformer_attention.cjcl mono    old    0.590 ms  new    0.571 ms  new/old 0.963 [0.768, 1.122]  same output True
+examples/05_transformer_attention.cjcl opt     old    0.634 ms  new    0.741 ms  new/old 1.111 [0.556, 1.668]  same output True
+examples/transformer_forward.cjcl mono         old    2.274 ms  new    2.234 ms  new/old 0.980 [0.929, 1.437]  same output True
+examples/transformer_forward.cjcl opt          old    2.128 ms  new    2.237 ms  new/old 1.016 [0.696, 1.287]  same output True

@@ -370,6 +370,14 @@ pub fn optimize_program(program: &MirProgram) -> MirProgram {
 /// quality.
 pub fn optimize_program_with_plan(program: &MirProgram, plan: &PassPlan) -> MirProgram {
     let mut optimized = program.clone();
+    let globals = names_read_outside_main(program);
+    let run = |pass: &str, func: &mut MirFunction| {
+        if matches!(pass, "dce" | "dead_code_elimination") && func.name == MAIN {
+            dce_body_in(&mut func.body, Lets::KeepNamed(&globals));
+        } else {
+            apply_pass(pass, func);
+        }
+    };
 
     for func in &mut optimized.functions {
         let passes: &[String] = match plan.per_function.get(&func.name) {
@@ -380,17 +388,30 @@ pub fn optimize_program_with_plan(program: &MirProgram, plan: &PassPlan) -> MirP
                 // would be cleaner but Rust's const surface doesn't
                 // support heap-allocated Strings.)
                 for default_pass in DEFAULT_PASS_SEQUENCE {
-                    apply_pass(default_pass, func);
+                    run(default_pass, func);
                 }
                 continue;
             }
         };
         for pass in passes {
-            apply_pass(pass, func);
+            run(pass, func);
         }
     }
 
     optimized
+}
+
+/// Every name a function other than `__main` reads: the globals that
+/// dead-code elimination must keep.
+fn names_read_outside_main(program: &MirProgram) -> BTreeSet<String> {
+    let mut names = BTreeSet::new();
+    for func in program.functions.iter().filter(|f| f.name != MAIN) {
+        collect_used_vars_body(&func.body, &mut names);
+        for default in func.params.iter().filter_map(|p| p.default.as_ref()) {
+            collect_used_vars_expr(default, &mut names);
+        }
+    }
+    names
 }
 
 /// Optimize ONE function under an explicit pass list, leaving the rest
@@ -402,6 +423,10 @@ pub fn optimize_program_with_plan(program: &MirProgram, plan: &PassPlan) -> MirP
 /// cross-function state, so applying the same list to a lone clone
 /// produces the same function. The equivalence is locked by
 /// `optimize_function_with_passes_matches_whole_program_path` below.
+///
+/// One exception: dead-code elimination in `__main`. Its `let`s are globals
+/// that other functions may read. The program-level path checks which are
+/// read; this one cannot see the other functions, so it keeps them all.
 ///
 /// Same plan semantics as the program-level entry point: passes run in
 /// list order, unknown names are silently skipped, and an EMPTY list
@@ -712,10 +737,8 @@ fn fold_int_binop(op: BinOp, a: i64, b: i64) -> Option<MirExprKind> {
             if b < 0 {
                 None // Negative exponent on ints — let runtime handle
             } else {
-                // Must be bit-identical to the executors' `binop_int` Pow,
-                // which goes through f64 (saturating on overflow). An exact
-                // `wrapping_pow` fold diverged for results beyond 2^53.
-                Some(MirExprKind::IntLit((a as f64).det_powf(b as f64) as i64))
+                // The same function as the executors' `binop_int`.
+                Some(MirExprKind::IntLit(cjc_repro::dmath::int_pow(a, b)))
             }
         }
         BinOp::BitAnd => Some(MirExprKind::IntLit(a & b)),
@@ -779,11 +802,37 @@ fn try_fold_unary(op: UnaryOp, operand: &MirExpr) -> Option<MirExpr> {
 // Dead Code Elimination
 // ===========================================================================
 
+/// The synthetic function that holds the top-level statements.
+const MAIN: &str = "__main";
+
+/// Which `let`s of a body dead-code elimination must keep even if the body
+/// itself never reads them.
+#[derive(Clone, Copy)]
+enum Lets<'a> {
+    KeepNone,
+    KeepAll,
+    KeepNamed(&'a BTreeSet<String>),
+}
+
 fn dce_fn(func: &mut MirFunction) {
-    dce_body(&mut func.body);
+    // The `let`s of `__main` are the program's globals, and this pass cannot
+    // see whether another function reads them. Deleting them made
+    // `let k = 3; fn f() -> i64 { k }` fail under `--mir-opt` with "undefined
+    // variable" (Phase 2 step 1).
+    let lets = if func.name == MAIN { Lets::KeepAll } else { Lets::KeepNone };
+    dce_body_in(&mut func.body, lets);
 }
 
 fn dce_body(body: &mut MirBody) {
+    dce_body_in(body, Lets::KeepNone);
+}
+
+fn dce_body_in(body: &mut MirBody, lets: Lets) {
+    // A body without a result expression yields its last statement's value,
+    // which is `Void` unless that statement is an `if`. `void_tail`: the last
+    // statement was such a `Void` one and is gone, so an earlier `if` must not
+    // become the value in its place.
+    let mut void_tail = false;
     // Collect variables that are read in the body.
     let mut used_vars = BTreeSet::new();
     for stmt in &body.stmts {
@@ -795,15 +844,20 @@ fn dce_body(body: &mut MirBody) {
 
     // Remove dead Let bindings: `let x = <pure_expr>` where x is never read.
     body.stmts.retain(|stmt| {
-        match stmt {
+        let dead = match stmt {
             MirStmt::Let { name, init, .. } => {
-                if !used_vars.contains(name.as_str()) && is_pure_expr(init) {
-                    return false; // Dead code: remove
-                }
-                true
+                let keep = match lets {
+                    Lets::KeepNone => false,
+                    Lets::KeepAll => true,
+                    Lets::KeepNamed(names) => names.contains(name),
+                };
+                !keep && !used_vars.contains(name.as_str()) && is_removable_expr(init)
             }
-            _ => true,
-        }
+            _ => false,
+        };
+        // Ends up describing the last statement.
+        void_tail = dead;
+        !dead
     });
 
     // Recursively apply DCE to sub-bodies.
@@ -813,7 +867,10 @@ fn dce_body(body: &mut MirBody) {
 
     // Dead if-branches: if condition is a constant bool literal.
     let mut new_stmts = Vec::new();
-    for stmt in std::mem::take(&mut body.stmts) {
+    let count = body.stmts.len();
+    for (i, stmt) in std::mem::take(&mut body.stmts).into_iter().enumerate() {
+        let is_value = i + 1 == count && !void_tail && body.result.is_none();
+        let emitted = new_stmts.len();
         match stmt {
             MirStmt::If {
                 cond,
@@ -821,20 +878,15 @@ fn dce_body(body: &mut MirBody) {
                 else_body,
             } => {
                 if let MirExprKind::BoolLit(b) = &cond.kind {
-                    if *b {
-                        // Always true: inline then_body statements and result.
-                        new_stmts.extend(then_body.stmts);
-                        if let Some(result_expr) = then_body.result {
-                            new_stmts.push(MirStmt::Expr(*result_expr));
-                        }
-                    } else if let Some(eb) = else_body {
-                        // Always false: inline else_body statements and result.
-                        new_stmts.extend(eb.stmts);
-                        if let Some(result_expr) = eb.result {
-                            new_stmts.push(MirStmt::Expr(*result_expr));
+                    // No branch taken (`if false` without `else`): remove.
+                    if let Some(branch) = if *b { Some(then_body) } else { else_body } {
+                        let value = inline_branch(branch, &mut new_stmts);
+                        if is_value {
+                            body.result = value.map(Box::new);
+                        } else {
+                            new_stmts.extend(value.map(MirStmt::Expr));
                         }
                     }
-                    // else: always false with no else branch => remove entirely
                 } else {
                     new_stmts.push(MirStmt::If {
                         cond,
@@ -853,8 +905,26 @@ fn dce_body(body: &mut MirBody) {
             }
             other => new_stmts.push(other),
         }
+        void_tail |= is_value && new_stmts.len() == emitted;
+    }
+    if void_tail && body.result.is_none() && matches!(new_stmts.last(), Some(MirStmt::If { .. })) {
+        body.result = Some(Box::new(MirExpr { kind: MirExprKind::Void }));
     }
     body.stmts = new_stmts;
+}
+
+/// Append the statements of a branch that is always taken, and return its
+/// value expression.
+///
+/// A branch is a scope. In `__main` `let`s bind by name (`slot: None`), so
+/// inlining one flat would overwrite an outer variable of the same name; such
+/// a branch becomes a block, as in [`try_unroll`]. Slots are already distinct.
+fn inline_branch(branch: MirBody, out: &mut Vec<MirStmt>) -> Option<MirExpr> {
+    if branch.stmts.iter().any(|s| matches!(s, MirStmt::Let { slot: None, .. })) {
+        return Some(MirExpr { kind: MirExprKind::Block(branch) });
+    }
+    out.extend(branch.stmts);
+    branch.result.map(|r| *r)
 }
 
 fn dce_stmt(stmt: &mut MirStmt) {
@@ -928,6 +998,53 @@ fn is_pure_expr(expr: &MirExpr) -> bool {
         | MirExprKind::LinalgCholesky { .. }
         | MirExprKind::LinalgInv { .. }
         | MirExprKind::Broadcast { .. } => false,
+    }
+}
+
+/// Whether `expr` may be deleted, or evaluated when the program would not have
+/// evaluated it: it is pure and holds no division or modulo that could be an
+/// integer one by zero.
+///
+/// Owner decision (Phase 2 step 1, journal 0008, B6): only division by zero is
+/// protected. Type and shape errors (`"a" - 1`, adding tensors whose shapes do
+/// not match) may still disappear, because ruling them out needs types that
+/// MIR does not have.
+fn is_removable_expr(expr: &MirExpr) -> bool {
+    is_pure_expr(expr) && !may_divide_by_zero(expr)
+}
+
+/// For pure expressions; every other kind counts as `true`.
+fn may_divide_by_zero(expr: &MirExpr) -> bool {
+    match &expr.kind {
+        MirExprKind::Binary { op, left, right } => {
+            let divides = matches!(op, BinOp::Div | BinOp::Mod)
+                && !matches!(right.kind, MirExprKind::IntLit(n) if n != 0)
+                && !is_surely_float(left)
+                && !is_surely_float(right);
+            divides || may_divide_by_zero(left) || may_divide_by_zero(right)
+        }
+        MirExprKind::Unary { operand, .. } => may_divide_by_zero(operand),
+        MirExprKind::Field { object, .. } => may_divide_by_zero(object),
+        MirExprKind::TupleLit(es)
+        | MirExprKind::ArrayLit(es)
+        | MirExprKind::VariantLit { fields: es, .. } => es.iter().any(may_divide_by_zero),
+        MirExprKind::TensorLit { rows } => rows.iter().flatten().any(may_divide_by_zero),
+        MirExprKind::StructLit { fields, .. } => fields.iter().any(|(_, e)| may_divide_by_zero(e)),
+        _ => !is_pure_expr(expr),
+    }
+}
+
+/// Arithmetic with a float literal in it never yields an Int.
+fn is_surely_float(expr: &MirExpr) -> bool {
+    match &expr.kind {
+        MirExprKind::FloatLit(_) => true,
+        MirExprKind::Unary { op: UnaryOp::Neg, operand } => is_surely_float(operand),
+        MirExprKind::Binary {
+            op: BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Mod | BinOp::Pow,
+            left,
+            right,
+        } => is_surely_float(left) || is_surely_float(right),
+        _ => false,
     }
 }
 
@@ -1581,12 +1698,24 @@ fn licm_body(body: &mut MirBody) -> usize {
             for (j, n) in names.iter().enumerate() {
                 if j != i { outside.extend(n.iter().cloned()); }
             }
-            let (hoisted, remaining_body) = hoist_invariants(&cond, loop_body, &outside);
+            let Hoisted { free, guarded, body: remaining_body } =
+                hoist_invariants(&cond, loop_body, &outside);
             // Each hoisted statement is one rewrite opportunity — the
             // deterministic LICM training signal.
-            count += hoisted.len();
-            new_stmts.extend(hoisted);
-            new_stmts.push(MirStmt::While { cond, body: remaining_body });
+            count += free.len() + guarded.len();
+            new_stmts.extend(free);
+            if guarded.is_empty() {
+                new_stmts.push(MirStmt::While { cond, body: remaining_body });
+            } else {
+                // `if cond { <guarded>; while cond { .. } }`
+                let mut stmts = guarded;
+                stmts.push(MirStmt::While { cond: cond.clone(), body: remaining_body });
+                new_stmts.push(MirStmt::If {
+                    cond,
+                    then_body: MirBody { stmts, result: None },
+                    else_body: None,
+                });
+            }
         } else {
             new_stmts.push(stmt);
         }
@@ -1595,10 +1724,25 @@ fn licm_body(body: &mut MirBody) -> usize {
     count
 }
 
+/// What [`hoist_invariants`] took out of a loop.
+struct Hoisted {
+    /// Cannot divide by zero: placed before the loop.
+    free: Vec<MirStmt>,
+    /// May divide by zero: placed before the loop, but only evaluated if the
+    /// loop runs at least once.
+    guarded: Vec<MirStmt>,
+    body: MirBody,
+}
+
 /// Try to hoist loop-invariant let-bindings out of a while body.
 ///
 /// A `let` binding is hoisted only if ALL of the following hold:
-/// 1. Its initializer is pure (no side effects).
+/// 1. Its initializer is pure. If it may divide by zero
+///    ([`may_divide_by_zero`]) it is only evaluated when the loop runs
+///    (`guarded`), and then only if the first iteration was bound to reach
+///    it: the condition is pure, since the guard evaluates it once more, and
+///    every statement before the `let` is [`is_plain_stmt`], so none can
+///    leave the loop, print or fail with another error first.
 /// 2. The initializer reads no variable that the loop (condition, body or
 ///    tail expression) binds or writes, where a write to `p.f` or `p[i]`
 ///    writes `p`. Finding M2 (Phase 1 step 4): field writes were not
@@ -1620,12 +1764,14 @@ fn hoist_invariants(
     cond: &MirExpr,
     loop_body: MirBody,
     outside: &BTreeSet<String>,
-) -> (Vec<MirStmt>, MirBody) {
+) -> Hoisted {
     let mut changed = VarEffects::default();
     effects_expr(cond, &mut changed);
     effects_body(&loop_body, &mut changed);
 
-    let mut hoisted = Vec::new();
+    let mut free = Vec::new();
+    let mut guarded = Vec::new();
+    let mut always_reached = is_pure_expr(cond);
     let mut remaining: Vec<MirStmt> = Vec::new();
     let mut read_so_far = BTreeSet::new();
 
@@ -1633,14 +1779,17 @@ fn hoist_invariants(
         if let MirStmt::Let { ref name, ref init, mutable, alloc_hint, slot } = stmt {
             let mut reads = BTreeSet::new();
             collect_used_vars_expr(init, &mut reads);
+            let can_fail = may_divide_by_zero(init);
             if is_pure_expr(init)
+                && (!can_fail || always_reached)
                 && !reads.iter().any(|r| changed.touches(r))
                 && changed.bound_count(name) == 1
                 && !changed.assigned.contains(name)
                 && !read_so_far.contains(name)
                 && !outside.contains(name)
             {
-                hoisted.push(MirStmt::Let {
+                let to = if can_fail { &mut guarded } else { &mut free };
+                to.push(MirStmt::Let {
                     name: name.clone(),
                     mutable,
                     init: init.clone(),
@@ -1651,10 +1800,24 @@ fn hoist_invariants(
             }
         }
         collect_used_vars_stmt(&stmt, &mut read_so_far);
+        always_reached &= is_plain_stmt(&stmt);
         remaining.push(stmt);
     }
 
-    (hoisted, MirBody { stmts: remaining, result: loop_body.result })
+    Hoisted { free, guarded, body: MirBody { stmts: remaining, result: loop_body.result } }
+}
+
+/// `let x = e` or `x = e` with a pure `e`: control always continues after it
+/// and it has no effect outside the program's variables.
+fn is_plain_stmt(stmt: &MirStmt) -> bool {
+    match stmt {
+        MirStmt::Let { init, .. } => is_pure_expr(init),
+        MirStmt::Expr(MirExpr { kind: MirExprKind::Assign { target, value } }) => {
+            matches!(target.kind, MirExprKind::Var(_) | MirExprKind::VarLocal { .. })
+                && is_pure_expr(value)
+        }
+        _ => false,
+    }
 }
 
 /// Every name a statement reads, binds or writes.

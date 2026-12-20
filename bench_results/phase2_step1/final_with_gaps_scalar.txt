@@ -1,0 +1,36 @@
+20000 programs, profile scalar, seeds 3000000..3020000: 18182 ran to a value in eval, 4 distinct disagreements, 63.1 s
+
+#0 x2 first seed 3005079
+eval=DivisionByZero(runtime error [E#]: division by zero) | mir=DivisionByZero(runtime error [E#]: division by zero) | mir-opt=Index(runtime error [E#]: index # out of bounds for array of length #) | mir-mono=Index(runtime error [E#]: index # out of bounds for array of length #) | differ from eval: mir-opt, mir-mono
+fn main() -> Any {
+    let v18 = [0, (0 / 0)];
+    if [false][1] {
+    }
+    []
+}
+
+
+#1 x3 first seed 3005794
+eval=DivisionByZero(runtime error [E#]: division by zero) | mir=DivisionByZero(runtime error [E#]: division by zero) | mir-opt=value | mir-mono=value | differ from eval: mir-opt, mir-mono
+fn main() -> Any {
+    let v3 = (0 / 0);
+    []
+}
+
+
+#2 x2 first seed 3011460
+eval=DivisionByZero(runtime error: modulo by zero) | mir=DivisionByZero(runtime error: modulo by zero) | mir-opt=Index(runtime error [E#]: index # out of bounds for array of length #) | mir-mono=Index(runtime error [E#]: index # out of bounds for array of length #) | differ from eval: mir-opt, mir-mono
+fn main() -> Any {
+    let v2 = (0 % 0);
+    let v6 = [0.0, 0.0, 0.0][4];
+    []
+}
+
+
+#3 x2 first seed 3007931
+eval=DivisionByZero(runtime error: modulo by zero) | mir=DivisionByZero(runtime error: modulo by zero) | mir-opt=value | mir-mono=value | differ from eval: mir-opt, mir-mono
+fn main() -> Any {
+    let v10 = (0 >= (0 % 0));
+    []
+}
+

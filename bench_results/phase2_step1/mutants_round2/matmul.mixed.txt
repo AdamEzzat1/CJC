@@ -1,0 +1,2 @@
+20000 programs, profile mixed, seeds 1000000..1020000: 16590 ran to a value in eval, 0 distinct disagreements, 81.6 s
+rc 0

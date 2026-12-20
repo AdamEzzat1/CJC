@@ -170,7 +170,7 @@ pub mod kernel {
     pub fn relu_raw(data: &[f64], out: &mut [f64]) {
         debug_assert_eq!(data.len(), out.len());
         for (o, &x) in out.iter_mut().zip(data.iter()) {
-            *o = if x > 0.0 { x } else { 0.0 };
+            *o = crate::extremum::relu(x);
         }
     }
 

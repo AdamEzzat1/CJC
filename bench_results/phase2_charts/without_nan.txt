@@ -1,0 +1,1 @@
+7920 charts of 33 kinds without NaN, old against new: 0 differ

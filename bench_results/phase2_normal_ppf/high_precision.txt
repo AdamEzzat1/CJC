@@ -1,0 +1,22 @@
+# old code (63fbe65)
+largest relative error. mpmath 1.3.0, SciPy 1.16.1, seed 1
+normal_cdf          -37.5 to -8:  1.9e-13  SciPy  2.2e-13  0 of 1000 above 1e-12
+normal_cdf              -8 to 8:  9.3e-15  SciPy  1.1e-14  0 of 1000 above 1e-12
+normal_ppf         below 1e-307:  1.5e-09  SciPy  2.9e-16  0 of 1000 above 2e-09
+normal_ppf      1e-307 to 1e-10:  1.1e-09  SciPy  2.9e-16  1000 of 1000 above 4e-15
+normal_ppf       1e-10 to 0.001:  1.1e-09  SciPy  2.8e-16  1000 of 1000 above 4e-15
+normal_ppf       0.001 to 0.999:  1.1e-09  SciPy  5.4e-16  1000 of 1000 above 4e-15
+normal_ppf   0.5 -+ 1e-15..0.01:  1.1e-09  SciPy  2.4e-16  1000 of 1000 above 4e-15
+normal_ppf   1 - (1e-16..0.001):  1.1e-09  SciPy  2.6e-16  1000 of 1000 above 4e-15
+normal_ppf    where pieces meet:  1.1e-09  SciPy  2.9e-16  116 of 117 above 4e-15
+# new code
+largest relative error. mpmath 1.3.0, SciPy 1.16.1, seed 1
+normal_cdf          -37.5 to -8:  1.9e-13  SciPy  2.2e-13  0 of 1000 above 1e-12
+normal_cdf              -8 to 8:  9.3e-15  SciPy  1.1e-14  0 of 1000 above 1e-12
+normal_ppf         below 1e-307:  1.5e-09  SciPy  2.9e-16  0 of 1000 above 2e-09
+normal_ppf      1e-307 to 1e-10:  8.0e-16  SciPy  2.9e-16  0 of 1000 above 4e-15
+normal_ppf       1e-10 to 0.001:  2.4e-16  SciPy  2.8e-16  0 of 1000 above 4e-15
+normal_ppf       0.001 to 0.999:  3.1e-16  SciPy  5.4e-16  0 of 1000 above 4e-15
+normal_ppf   0.5 -+ 1e-15..0.01:  2.9e-16  SciPy  2.4e-16  0 of 1000 above 4e-15
+normal_ppf   1 - (1e-16..0.001):  2.3e-16  SciPy  2.6e-16  0 of 1000 above 4e-15
+normal_ppf    where pieces meet:  2.2e-16  SciPy  2.9e-16  0 of 117 above 4e-15

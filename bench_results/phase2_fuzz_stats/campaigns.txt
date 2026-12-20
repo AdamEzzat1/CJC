@@ -1,0 +1,3 @@
+20000 programs, profile stats, seeds 950000000..950020000: 17348 ran to a value in eval, 0 schedules, 10307 rewrites, 0 distinct disagreements, 90.8 s
+20000 programs, profile stats, seeds 950020000..950040000: 17259 ran to a value in eval, 0 schedules, 10025 rewrites, 0 distinct disagreements, 90.9 s
+20000 programs, profile stats, seeds 950040000..950060000: 17339 ran to a value in eval, 0 schedules, 10126 rewrites, 0 distinct disagreements, 91.0 s

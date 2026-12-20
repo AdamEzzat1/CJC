@@ -1,0 +1,1 @@
+60 programs, profile parallel, seeds 20000000..20000060: 60 ran to a value in eval, 420 schedules, 0 rewrites, 0 distinct disagreements, 35.2 s

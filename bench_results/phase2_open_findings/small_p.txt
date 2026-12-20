@@ -1,0 +1,22 @@
+mpmath 1.3.0, SciPy 1.16.1, seed 1. Wrong: relative error above 1e-9
+test                   values  wrong  0 for a tail  largest error  smallest exact
+t_test                    300      0             0        5.5e-14        4.3e-137
+t_test_two_sample         300      0             0        1.4e-12        2.5e-220
+t_test_paired             300      0             0        6.8e-14        8.0e-134
+lm                        600      0             0        3.1e-13        2.6e-132
+anova_oneway              300      0             0        1.6e-13         0.0e+00
+levene_test               300      0             0        6.4e-14         1.0e-19
+f_test                    300      0             0        5.7e-14        7.1e-128
+chi_squared_test          300      0             0        5.1e-14         0.0e+00
+kruskal_wallis            300      0             0        9.4e-15         1.3e-31
+bartlett_test             300      0             0        2.4e-14        4.0e-127
+mann_whitney              300      0             0        9.3e-15         4.7e-16
+wilcoxon_signed_rank      300      0             0        4.7e-15         7.6e-10
+logistic_regression       600      0             0        3.2e-15         9.5e-07
+tukey_hsd                 606      0             0        6.1e-10        7.2e-194
+anderson_darling          300      0             0        1.1e-13         1.4e-01
+  tukey_hsd: 331 values not judged
+
+real	0m21.203s
+user	0m0.061s
+sys	0m0.015s

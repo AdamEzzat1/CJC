@@ -49,6 +49,7 @@ use crate::buffer::Buffer;
 use crate::dispatch;
 use crate::error::RuntimeError;
 use crate::kernel as kernel_fns;
+use crate::stats::order;
 use crate::tensor_simd::{self, BinOp, UnaryOp};
 
 // ---------------------------------------------------------------------------
@@ -661,12 +662,12 @@ impl Tensor {
 
     /// Element-wise minimum.
     pub fn elem_min(&self, other: &Tensor) -> Result<Tensor, RuntimeError> {
-        self.elementwise_binop(other, |a, b| a.min(b))
+        self.elementwise_binop(other, crate::extremum::min)
     }
 
     /// Element-wise maximum.
     pub fn elem_max(&self, other: &Tensor) -> Result<Tensor, RuntimeError> {
-        self.elementwise_binop(other, |a, b| a.max(b))
+        self.elementwise_binop(other, crate::extremum::max)
     }
 
     /// Element-wise atan2(self, other).
@@ -898,6 +899,11 @@ impl Tensor {
     /// underlying buffer is shared, `make_unique()` deep-copies first.
     pub fn add_assign_unchecked(&mut self, other: &Tensor) {
         assert_eq!(self.shape, other.shape, "Tensor::add_assign shape mismatch");
+        if !self.is_contiguous() || !other.is_contiguous() {
+            // A view, such as a transpose, holds its elements in another order.
+            *self = self.add_unchecked(other);
+            return;
+        }
         self.buffer.make_unique();
         let other_data = other.buffer.borrow_data();
         let mut self_data = self.buffer.borrow_data_mut();
@@ -1223,7 +1229,7 @@ impl Tensor {
 
     /// ReLU activation: `max(0, x)` element-wise.
     pub fn relu(&self) -> Tensor {
-        self.map_elementwise(|x| if x > 0.0 { x } else { 0.0 })
+        self.map_elementwise(crate::extremum::relu)
     }
 
     /// Sigmoid activation: 1 / (1 + exp(-x)) element-wise.
@@ -1259,12 +1265,13 @@ impl Tensor {
     }
 
     /// Argmax: index of the maximum element (first occurrence, deterministic).
+    /// The index of the first NaN, if there is one.
     pub fn argmax(&self) -> usize {
         let data = self.to_vec();
         let mut best_idx = 0;
         let mut best_val = f64::NEG_INFINITY;
         for (i, &v) in data.iter().enumerate() {
-            if v > best_val || (v == best_val && i < best_idx) {
+            if crate::extremum::above(v, best_val) {
                 best_val = v;
                 best_idx = i;
             }
@@ -1273,12 +1280,13 @@ impl Tensor {
     }
 
     /// Argmin: index of the minimum element (first occurrence, deterministic).
+    /// The index of the first NaN, if there is one.
     pub fn argmin(&self) -> usize {
         let data = self.to_vec();
         let mut best_idx = 0;
         let mut best_val = f64::INFINITY;
         for (i, &v) in data.iter().enumerate() {
-            if v < best_val || (v == best_val && i < best_idx) {
+            if crate::extremum::below(v, best_val) {
                 best_val = v;
                 best_idx = i;
             }
@@ -1286,10 +1294,10 @@ impl Tensor {
         best_idx
     }
 
-    /// Clamp all elements to [min, max].
+    /// Clamp all elements to [min, max]. NaN stays NaN.
     pub fn clamp(&self, min: f64, max: f64) -> Tensor {
         let data = self.to_vec();
-        let result: Vec<f64> = data.iter().map(|&x| x.max(min).min(max)).collect();
+        let result: Vec<f64> = data.iter().map(|&x| crate::extremum::clamp(x, min, max)).collect();
         Tensor::from_vec(result, &self.shape).unwrap()
     }
 
@@ -1414,7 +1422,7 @@ impl Tensor {
         Tensor::from_vec(result, &out_shape)
     }
 
-    /// Top-k values and indices (largest k values from flat data).
+    /// Top-k values and indices (largest k values from flat data). NaN is the largest value.
     pub fn topk(&self, k: usize) -> Result<(Tensor, Vec<usize>), RuntimeError> {
         let data = self.to_vec();
         let n = data.len();
@@ -1424,7 +1432,7 @@ impl Tensor {
             ));
         }
         let mut indexed: Vec<(usize, f64)> = data.into_iter().enumerate().collect();
-        indexed.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+        indexed.sort_by(|a, b| order(&b.1, &a.1).then(a.0.cmp(&b.0)));
         let top_k: Vec<(usize, f64)> = indexed[..k].to_vec();
         let values: Vec<f64> = top_k.iter().map(|&(_, v)| v).collect();
         let indices: Vec<usize> = top_k.iter().map(|&(i, _)| i).collect();
@@ -1955,11 +1963,11 @@ impl Tensor {
     // -----------------------------------------------------------------------
 
     /// Returns indices that would sort the flattened tensor in ascending order.
-    /// Uses f64::total_cmp for deterministic ordering of NaN.
+    /// NaN comes last, and equal values keep their order.
     pub fn argsort(&self) -> Tensor {
         let data = self.to_vec();
         let mut indices: Vec<usize> = (0..data.len()).collect();
-        indices.sort_by(|&a, &b| data[a].total_cmp(&data[b]));
+        indices.sort_by(|&a, &b| order(&data[a], &data[b]));
         let result: Vec<f64> = indices.iter().map(|&i| i as f64).collect();
         Tensor::from_vec_unchecked(result, &[data.len()])
     }
@@ -2254,6 +2262,7 @@ impl Tensor {
     /// Max along an axis with optional keepdim. Return `(values, indices)`.
     ///
     /// Ties are broken by choosing the first occurrence (smallest index).
+    /// NaN wins: the result is the first NaN, if there is one.
     pub fn max_axis(&self, axis: usize, keepdim: bool) -> Result<(Tensor, Tensor), RuntimeError> {
         let ndim = self.ndim();
         if axis >= ndim {
@@ -2287,7 +2296,7 @@ impl Tensor {
                     flat += idx * logical_strides[d];
                 }
                 let v = data[flat];
-                if v > best_val {
+                if crate::extremum::above(v, best_val) {
                     best_val = v;
                     best_idx = k;
                 }
@@ -2313,6 +2322,7 @@ impl Tensor {
     /// Min along an axis with optional keepdim. Return `(values, indices)`.
     ///
     /// Ties are broken by choosing the first occurrence (smallest index).
+    /// NaN wins: the result is the first NaN, if there is one.
     pub fn min_axis(&self, axis: usize, keepdim: bool) -> Result<(Tensor, Tensor), RuntimeError> {
         let ndim = self.ndim();
         if axis >= ndim {
@@ -2346,7 +2356,7 @@ impl Tensor {
                     flat += idx * logical_strides[d];
                 }
                 let v = data[flat];
-                if v < best_val {
+                if crate::extremum::below(v, best_val) {
                     best_val = v;
                     best_idx = k;
                 }
@@ -2375,61 +2385,14 @@ impl Tensor {
     /// Uses [`BinnedAccumulatorF64`](crate::accumulator::BinnedAccumulatorF64)
     /// for the squared-differences summation.
     pub fn var_axis(&self, axis: usize, keepdim: bool) -> Result<Tensor, RuntimeError> {
-        let mean_t = self.mean_axis(axis, true)?;
-        let ndim = self.ndim();
-        if axis >= ndim {
-            return Err(RuntimeError::IndexOutOfBounds { index: axis, length: ndim });
-        }
-        let axis_len = self.shape[axis];
-        let mut out_shape = self.shape.clone();
-        out_shape[axis] = 1;
-        let out_numel = Self::shape_numel(&out_shape);
-        let out_strides = Self::compute_strides(&out_shape);
-        let data = self.to_vec();
-        // `data` is in logical row-major order (to_vec applies offset and strides),
-        // so index it with logical strides, not the view's physical ones.
-        let logical_strides = Self::compute_strides(&self.shape);
-        let mean_data = mean_t.to_vec();
-        let mut result = Vec::with_capacity(out_numel);
-        let mut indices = vec![0usize; ndim];
-
-        for out_idx in 0..out_numel {
-            let mut remaining = out_idx;
-            for d in 0..ndim {
-                indices[d] = remaining / out_strides[d];
-                remaining %= out_strides[d];
-            }
-            let mu = mean_data[out_idx];
-            let mut acc = BinnedAccumulatorF64::new();
-            for k in 0..axis_len {
-                let mut flat = 0;
-                for d in 0..ndim {
-                    let idx = if d == axis { k } else { indices[d] };
-                    flat += idx * logical_strides[d];
-                }
-                let diff = data[flat] - mu;
-                acc.add(diff * diff);
-            }
-            result.push(acc.finalize() / axis_len as f64);
-        }
-
-        let final_shape = if keepdim {
-            out_shape
-        } else {
-            let mut s: Vec<usize> = self.shape.iter().enumerate()
-                .filter(|&(i, _)| i != axis).map(|(_, &v)| v).collect();
-            if s.is_empty() { s.push(1); }
-            s
-        };
-        Tensor::from_vec(result, &final_shape)
+        self.reduce_axis(axis, keepdim, |lane| crate::stats::pop_variance(lane).unwrap_or(f64::NAN))
     }
 
     /// Standard deviation along an axis with optional keepdim.
     ///
-    /// Computed as `sqrt(var_axis(axis, keepdim))`.
+    /// The square root of [`Tensor::var_axis`], also where that overflows.
     pub fn std_axis(&self, axis: usize, keepdim: bool) -> Result<Tensor, RuntimeError> {
-        let var = self.var_axis(axis, keepdim)?;
-        Ok(var.map(|x| x.sqrt()))
+        self.reduce_axis(axis, keepdim, |lane| crate::stats::pop_sd(lane).unwrap_or(f64::NAN))
     }
 
     /// Product along an axis with optional keepdim.
@@ -2452,8 +2415,8 @@ impl Tensor {
     /// Sort along an axis (stable sort). Return the sorted tensor.
     ///
     /// For N-D tensors, independently sorts each 1-D slice along the specified
-    /// axis. Uses `f64::partial_cmp` with deterministic tie-breaking by
-    /// original index position.
+    /// axis. Equal values keep their order. NaN is the largest value: last in
+    /// ascending order, first in descending order.
     pub fn sort_axis(&self, axis: usize, descending: bool) -> Result<Tensor, RuntimeError> {
         let ndim = self.ndim();
         if axis >= ndim {
@@ -2519,10 +2482,10 @@ impl Tensor {
 
             // Stable sort with deterministic tie-breaking by original index
             if descending {
-                vals.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal)
+                vals.sort_by(|a, b| order(&b.0, &a.0)
                     .then(a.1.cmp(&b.1)));
             } else {
-                vals.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal)
+                vals.sort_by(|a, b| order(&a.0, &b.0)
                     .then(a.1.cmp(&b.1)));
             }
 
@@ -2605,10 +2568,10 @@ impl Tensor {
             }
 
             if descending {
-                vals.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal)
+                vals.sort_by(|a, b| order(&b.0, &a.0)
                     .then(a.1.cmp(&b.1)));
             } else {
-                vals.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal)
+                vals.sort_by(|a, b| order(&a.0, &b.0)
                     .then(a.1.cmp(&b.1)));
             }
 

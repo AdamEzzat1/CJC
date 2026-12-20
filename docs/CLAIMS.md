@@ -127,13 +127,15 @@ Evidence paths are relative to the repo root. Scholium ledger tips refer to
   `sum-cancel-001` (exact 2.0 under catastrophic cancellation), `sum-scholium-job0004`,
   `sum-uniform-1000`. Julia, NumPy and PyTorch are off by up to 2.25e15 ulp on the first;
   R (long-double accumulator) and JAX were also exact there
-  (`bench_results/oracles/*/report.md`).
+  (`bench_results/oracles/*/report.md`). Since 2026-12-19 also 3,310 generated `sum`, `binned_sum` and
+  `sum_axis` cases, all within 0.5 ulp of the exact sum (journal 0011).
 
 ### C-04 "dmath: ≤ 1 ulp for exp/log1p/expm1/sin, ≤ 2 for tanh" (`docs/julia_comparison/ACCURACY_HARNESS_PLAN.md` §5)
 - **Verdict:** QUALIFIED (36 edge points)
 - **As tested:** max 0.674 ulp (`exp`), 0.426 (`expm1`), 0.289 (`log1p`), 0.222 (`sin`, incl.
   `sin(1e22)`), 0.435 (`tanh`) against mpmath double-double. Not correctly rounded (`exp` 0.674
-  where the teachers give 0.326). Only edge grids, not a sweep.
+  where the teachers give 0.326). Only edge grids, not a sweep. Generated programs (journal 0011): `exp` 0.81 ulp over
+  569 cases, `tanh` 1.58 ulp over 571.
 
 ### C-16 "`dot` is exact"
 - **Verdict:** QUALIFIED
@@ -369,3 +371,182 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
   header. Link by test: `tests/lean_model_bridge.rs` checks Rust's split point equals Lean's for
   n ≤ 2^16 and near 2^17..2^40, and `fixed_tree_reduce`'s shapes equal Lean's for n = 1..64 (a
   balanced-split mutant fails at n = 3).
+
+## Phase 2 step 1 (journal 0008)
+
+### C-36 "`cjc-eval`, MIR, `--mir-opt` and `--mir-mono` give the same result, to the bit"
+- **Verdict:** QUALIFIED · ENFORCED (fixed corpus) · TESTED (campaign)
+- **As tested:** `cjc-difffuzz`, 180,000 generated programs (3 profiles, seeds from 6,000,000 and
+  7,000,000), no disagreement; 1,500 programs rerun by `fuzz/difffuzz/tests/tier_a.rs`.
+- **Scope:** scalars, strings, arrays, tensors, helpers, `if`, counted loops. No structs, closures,
+  `match` or gradients. Accepted exception (owner decision 2026-12-19): the optimizer may delete or
+  move a type or shape error, but not a division by zero (journal 0008, B6). Agreement does not show that a kernel
+  shared by the executors is right.
+- **Rule (journal 0045):** values by bits, errors by kind, errors of kind `Other` by their text, panics never.
+  41,000 more programs with that rule, from seed 980,000,000: no disagreement.
+
+### C-37 "The fuzzer finds planted optimizer bugs"
+- **Verdict:** QUALIFIED · CHECKED
+- **As tested:** of the three H-15 miscompiles put back one at a time, 60,000 programs found one
+  (round 1), then two after harness fixes (round 2). The third needed 300,000 more. Both
+  single-executor mutants were found in both rounds. Three shared-kernel mutants are invisible to
+  this comparison. Evidence: `bench_results/phase2_step1/`.
+
+### C-38 "A program's result does not depend on the schedule, to the bit"
+- **Verdict:** QUALIFIED · ENFORCED (12 programs) · TESTED (campaign)
+- **As tested:** `cjc-difffuzz --profile parallel`, 400 generated programs under 2,800 schedules
+  (thread counts, throttle patterns, forced unit orders), no difference. Extends C-33 from single
+  kernels to whole programs.
+- **Scope:** one machine; plain MIR; `matmul`, `bmm` and element-wise operations on tensors of
+  102,400 elements.
+
+### C-39 "A tensor operation equals the same scalar operation on each element, to the bit"
+- **Verdict:** QUALIFIED · ENFORCED (1,200 programs) · TESTED (campaign)
+- **As tested:** 90,000 generated programs with 113,181 rewrites found one difference, tensor / scalar,
+  now fixed (journal 0010); then 40,000 programs with 76,327 rewrites and no known gap, no difference.
+- **Scope:** axes of at most 17; `+ - * /`, negation, `abs`, `matmul`, `bmm`, transpose, reshape,
+  slice, `set`; `mean_axis` against `sum_axis / n`. The same runs check a view against its copy and a row against that row alone.
+
+### C-40 "CJC's numeric operations give the right answer, judged by NumPy, Julia and exact arithmetic"
+- **Verdict:** QUALIFIED · TESTED (campaign)
+- **As tested:** 116,168 operations from 8,000 generated programs. `+ - * / %`, `sqrt` and `floor` give
+  the nearest f64; inexact operations stay inside their error bounds (`oracles/fuzz.py`). Integer `**`
+  was wrong above 2^53 and is now exact (journal 0012; 60,298 more operations). NaN in `max`,
+  `min` and `relu` now gives NaN (journal 0020; 232,988 operations), and so do `clamp`,
+  `argmax`, `cummax` and the windows (journal 0022, `oracles/extremum.py`). `var` and `std` no
+  longer overflow needlessly (journal 0021).
+- **Scope:** tensors of at most 17 per axis. `gelu` and `softmax` are checked against CJC's own formula.
+
+### C-41 "Data-frame verbs agree with dplyr"
+- **Verdict:** QUALIFIED · ENFORCED (executors only, 600 chains) · TESTED (dplyr campaign)
+- **As tested:** 8,000 chains of 11 verbs, no difference after applying CJC's rules for group order and NaN in a
+  filter. NaN in a descending sort now follows dplyr (journal 0012), and so does a missing cell of a left join:
+  NaN, no longer 0 (journal 0023). Group keys keep the type of their column (journal 0025). Both zeros are one key
+  (journal 0026). 10,000 more chains since then, with -0 in the data: no difference.
+- **Scope:** CSV frames without missing values; one join key. Categorical columns are covered
+  by Rust tests only (T6, fixed in journal 0012).
+
+### C-42 "CJC's first-order gradients are right, judged by exact arithmetic, PyTorch and JAX"
+- **Verdict:** QUALIFIED · ENFORCED (CJC against itself, 1,500 graphs) · TESTED (campaign)
+- **As tested:** 11,941 random graphs over all 38 operations, after three fixes (journal 0013),
+  and 6,000 more after the `cross_entropy` fix (journal 0016). Against itself 99,529 graphs, equal to
+  the bit except the sign of zeros (journal 0017). `pow(x, 0)` at 0 is fixed (journal 0018), and so is
+  `batch_norm` (journal 0019). Exception: lost digits in tails such as `1 - tanh^2` (Scholium job 0001).
+- **Scope:** small tensors. Not at kinks such as `relu(0)`. No second derivatives.
+
+### C-43 "CJC's unsafe code makes no bad memory access"
+- **Verdict:** QUALIFIED · ENFORCED (bounds tests) · TESTED (AddressSanitizer, by hand)
+- **As tested:** clean after four fixes (journal 0014): 1,972 tests of the crates with unsafe numeric
+  code, 5,060 fuzzer programs and 3,984 gradient graphs. The code before the fixes is the control, and all four errors were reported.
+- **Scope:** Windows, AVX2 and AVX-512 paths of this machine. Not aliasing, not data races, not
+  `cjc-cli` or `polytrace`.
+
+### C-44 "The fuzzer reaches most of CJC"
+- **Verdict:** REFUTED
+- **As tested:** it reaches 9% of the lines of `cjc-runtime`, 26% of `cjc-mir-exec`, and none of
+  `cjc-quantum` or the type checker (journal 0014). A clean campaign says nothing about the rest. With the statistics
+  functions it is 21% of `cjc-runtime` (journal 0043).
+
+### C-45 "Random search finds the planted faults within 4,000 programs"
+- **Verdict:** QUALIFIED · TESTED (20 starts per fault)
+- **As tested:** 12 of 15 faults in every start. `zero` in 13 of 20, `cse` in 1, `licm` in none (journal 0015).
+- **Scope:** this is the baseline for an evolved search. It depends only on the seeds.
+
+### C-46 "The CSV reader types columns as pandas does"
+- **Verdict:** QUALIFIED · ENFORCED (15 columns) · TESTED (pandas campaign)
+- **As tested:** 9,000 random columns, no difference after one CJC rule: booleans with a missing cell become 1, 0 and NaN
+  (journal 0024, `oracles/csv_types.py`). The old reader got 3,069 of them wrong.
+- **Scope:** columns of 1 to 6 cells. `NA` is text in CJC. Not `StreamingCsvProcessor`, not `cjcl locke`.
+
+### C-47 "Ranks and the statistics built on them agree with SciPy"
+- **Verdict:** QUALIFIED · ENFORCED (11 tests) · TESTED (SciPy campaign)
+- **As tested:** 14 functions on 6,000 random inputs with ties and both zeros, no difference (journals 0027 to
+  0029, `oracles/ranks.py`). Before, -0 and 0 were not tied, `auc_roc` ignored all ties, and the p-values of the
+  three rank tests were not corrected for them.
+- **Scope:** up to 11 values. For NaN see C-50. The p-values are the large-sample approximations, without continuity correction.
+
+### C-48 "A LazyView gives the same result as its steps run one by one"
+- **Verdict:** QUALIFIED · ENFORCED (8 tests) · TESTED (random chains)
+- **As tested:** 1,000,000 random chains of up to six steps, through `collect` and `collect_batched`, no difference in names, types
+  or bits (journal 0030, `tests/lazy_view.rs`). Before, 45,260 of 200,000 differed.
+- **Scope:** steps that are valid one by one. Not summaries that stream, which have their own order of groups. A computed column
+  without rows is Float.
+
+### C-49 "Grouped medians, quantiles and IQRs agree with NumPy"
+- **Verdict:** QUALIFIED · ENFORCED (3 tests) · TESTED (NumPy campaign)
+- **As tested:** 100,000 random groups, 41,898 with a NaN, no difference and no effect of the order of rows
+  (journal 0031, `oracles/medians.py`). Before, 27,863 panicked and 10,450 were wrong.
+- **Scope:** up to 60 finite values or NaN per group. Not infinities. Rust only.
+
+### C-50 "The sign of a NaN changes no sort, rank or statistic"
+- **Verdict:** QUALIFIED · ENFORCED (5 tests) · TESTED (SciPy and NumPy campaign)
+- **As tested:** 166,744 calls of 26 kinds on arrays with NaN of both signs, no difference (journal 0032, `oracles/ranks.py --nan`).
+  NaN is the largest value in sorts and ranks, and a statistic of data with a NaN is NaN. Before, 65,364 differed.
+- **Scope:** the functions listed in journal 0032. Charts: see C-51. Not `cjc-abng`.
+
+### C-51 "A chart of data with missing values is the chart without them"
+- **Verdict:** QUALIFIED · ENFORCED (7 tests)
+- **As tested:** 40 random data sets in 21 kinds of chart, byte for byte (journal 0033, `tests/chart_nan.rs`). Lines, areas and steps have a
+  gap instead. Before, some charts panicked and others wrote `NaN` into the file.
+- **Scope:** rows where all values are missing. A row with one good value still counts for the range of its axis.
+
+### C-52 "A test of data with a NaN never prints a p-value"
+- **Verdict:** QUALIFIED · ENFORCED (3 tests)
+- **As tested:** 20 kinds of call with a NaN at every position, in both executors (journal 0034, `tests/p_values.rs`). `fdr_bh` and
+  `bonferroni` agree with `p.adjust` in R on 20,000 random lists.
+- **Scope:** NaN in the data only. It does not say that a p-value of other data is right.
+
+### C-53 "Bartlett's test agrees with R and SciPy"
+- **Verdict:** VERIFIED · ENFORCED (4 tests)
+- **As tested:** 2,000 random calls against SciPy to 1e-10, two answers of R to 1e-12, and the same bits in three units of the data
+  (journal 0035, `tests/bartlett.rs`, `oracles/tests_scipy.py`). Before, every call was wrong.
+- **Scope:** `bartlett_test`.
+
+### C-54 "The F-test agrees with R and SciPy"
+- **Verdict:** VERIFIED · ENFORCED (4 tests)
+- **As tested:** 4,000 random calls against SciPy to 1e-10, four answers of R to 1e-12, and 5,000 random pairs in both orders (journal 0036,
+  `tests/f_test.rs`, `oracles/tests_scipy.py`). Before, 185 of the 4,000 p-values were above 1.
+- **Scope:** `f_test`, also for a group without variance.
+
+### C-55 "Distribution functions are right at infinity, NaN and 0"
+- **Verdict:** QUALIFIED · ENFORCED (4 tests)
+- **As tested:** 680 edge calls of 21 functions against SciPy (journal 0037, `tests/distribution_edges.rs`, `oracles/distributions.py`).
+- **Scope:** the edges only. Large parameters: see C-56. Quantiles: see C-57.
+
+### C-56 "Chi-squared, t and F are accurate up to 1e12 degrees of freedom"
+- **Verdict:** VERIFIED · ENFORCED (6 tests)
+- **As tested:** 280 calls against integrals in 40 digits: errors up to 6e-10 for `chi2_cdf`, 7e-16 for `t_cdf` and 4e-11 for `f_cdf`
+  (journal 0038, `tests/large_parameters.rs`, `oracles/large_parameters.py`). Before, up to 0.5, 6e-4 and 96.
+- **Scope:** absolute error of the cdf from 3,000 to 1e12 degrees of freedom. `gamma_cdf` and `beta_cdf` use the same code, and agree with
+  SciPy for parameters up to 200,000.
+
+### C-57 "Quantiles of t, chi-squared and F are accurate for any p"
+- **Verdict:** VERIFIED · ENFORCED (6 tests)
+- **As tested:** 1,080 calls for p from 1e-300 to 1 - 1e-15, checked with 50-digit tail probabilities: relative errors up to 1e-12. Before,
+  357 were wrong by more than 1e-9 (journal 0039, `tests/quantiles.rs`, `oracles/quantiles.py`).
+- **Scope:** 0.5 to 5,000 degrees of freedom. For `normal_ppf`, see C-58.
+
+### C-58 "The normal quantile is accurate to the last digits"
+- **Verdict:** VERIFIED · ENFORCED (6 tests)
+- **As tested:** 5,117 calls against 60 digits: relative errors up to 8.0e-16. Before, up to 1.1e-9 (journal 0040,
+  `tests/normal_quantile.rs`, `oracles/normal.py`).
+- **Scope:** p from 1e-307 to 1 - 1e-16. Below, the error is up to 2e-9.
+
+### C-59 "Very small p-values keep their digits"
+- **Verdict:** VERIFIED · ENFORCED (8 tests, 1 unit test)
+- **As tested:** 5,437 p-values of 14 tests against 50 digits: relative errors up to 1.4e-12. Before, 1,398 were wrong by more than 1e-9, and
+  953 of them were 0 (journal 0042, `tests/small_p_values.rs`, `oracles/small_p.py`).
+- **Scope:** the step from the statistic to the p-value, down to 1e-300. `tukey_hsd` and `anderson_darling` still approximate.
+
+### C-60 "The fuzzer tests the statistics functions"
+- **Verdict:** QUALIFIED · ENFORCED (4 of the fuzzer's tests)
+- **As tested:** 83 functions in 60,000 programs without a disagreement. Of six planted faults it found five, all within the first 254
+  programs (journal 0043, `bench_results/phase2_fuzz_stats/`).
+- **Scope:** differences between executors, and the effect of the order of the data on 11 functions. A formula that is wrong everywhere in the
+  same way is invisible to it.
+
+### C-61 "The p-value of `tukey_hsd` is exact, also when it is tiny"
+- **Verdict:** SUPPORTED · ENFORCED (`tests/open_findings_phase2.rs`)
+- **As tested:** relative error at most 4.9e-9 against the exact k = 2 identity on 120 cases down to p = 4e-272, 2.5e-15 against
+  mpmath on 7 cases with k = 3 to 20; 606 values of `oracles/small_p.py` within 6.1e-10 (journal 0044).
+- **Scope:** df >= 1. SciPy is reliable only for p > 1e-5 here and R's `ptukey` is wrong in heavy tails; neither is the judge.

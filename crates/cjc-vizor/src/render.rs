@@ -321,9 +321,31 @@ fn render_axes(scene: &mut Scene, layout: &LayoutResult, theme: &crate::theme::T
     }
 }
 
+/// The x and y column. A text column gives the position of each row.
+fn columns(spec: &PlotSpec) -> (Vec<f64>, Vec<f64>) {
+    let get = |name| spec.data.get(name).map(|c| c.to_f64()).unwrap_or_default();
+    (get("x"), get("y"))
+}
+
+/// The points that can be drawn.
+fn points(spec: &PlotSpec) -> (Vec<f64>, Vec<f64>) {
+    let (x, y) = columns(spec);
+    stats::finite_pairs(&x, &y)
+}
+
+/// The points of a line, split where one is missing: a line across the gap would show values
+/// nobody measured.
+fn runs(x: &[f64], y: &[f64]) -> Vec<Vec<(f64, f64)>> {
+    let points: Vec<(f64, f64)> = x.iter().copied().zip(y.iter().copied()).collect();
+    points
+        .split(|p| !p.0.is_finite() || !p.1.is_finite())
+        .filter(|run| !run.is_empty())
+        .map(|run| run.to_vec())
+        .collect()
+}
+
 fn render_points(scene: &mut Scene, spec: &PlotSpec, layout: &LayoutResult, _layer_idx: usize, color: Color) {
-    let x_col = spec.data.get("x").map(|c| c.to_f64()).unwrap_or_default();
-    let y_col = spec.data.get("y").map(|c| c.to_f64()).unwrap_or_default();
+    let (x_col, y_col) = points(spec);
     let n = x_col.len().min(y_col.len());
 
     for i in 0..n {
@@ -344,15 +366,9 @@ fn render_points(scene: &mut Scene, spec: &PlotSpec, layout: &LayoutResult, _lay
 }
 
 fn render_line(scene: &mut Scene, spec: &PlotSpec, layout: &LayoutResult, _layer_idx: usize, color: Color) {
-    let x_col = spec.data.get("x").map(|c| c.to_f64()).unwrap_or_default();
-    let y_col = spec.data.get("y").map(|c| c.to_f64()).unwrap_or_default();
-    let n = x_col.len().min(y_col.len());
-
-    let points: Vec<(f64, f64)> = (0..n)
-        .map(|i| (layout.map_x(x_col[i]), layout.map_y(y_col[i])))
-        .collect();
-
-    if !points.is_empty() {
+    let (x_col, y_col) = columns(spec);
+    for run in runs(&x_col, &y_col) {
+        let points = run.iter().map(|&(x, y)| (layout.map_x(x), layout.map_y(y))).collect();
         scene.push(SceneElement::Polyline {
             points,
             stroke: color,
@@ -363,8 +379,7 @@ fn render_line(scene: &mut Scene, spec: &PlotSpec, layout: &LayoutResult, _layer
 }
 
 fn render_bars(scene: &mut Scene, spec: &PlotSpec, layout: &LayoutResult, _layer_idx: usize, color: Color) {
-    let x_col = spec.data.get("x").map(|c| c.to_f64()).unwrap_or_default();
-    let y_col = spec.data.get("y").map(|c| c.to_f64()).unwrap_or_default();
+    let (x_col, y_col) = points(spec);
     let n = x_col.len().min(y_col.len());
 
     let bar_width_data = 0.8;
@@ -437,7 +452,7 @@ fn render_density(
     layer: &crate::spec::Layer,
     color: Color,
 ) {
-    let x_col = spec.data.get("x").map(|c| c.to_f64()).unwrap_or_default();
+    let x_col = stats::finite(&columns(spec).0);
     if x_col.len() < 2 { return; }
 
     let n_points = layer.params.n_grid_points.unwrap_or(200);
@@ -484,37 +499,36 @@ fn render_area(
     _layer_idx: usize,
     color: Color,
 ) {
-    let x_col = spec.data.get("x").map(|c| c.to_f64()).unwrap_or_default();
-    let y_col = spec.data.get("y").map(|c| c.to_f64()).unwrap_or_default();
-    let n = x_col.len().min(y_col.len());
-    if n == 0 { return; }
+    let (x_col, y_col) = columns(spec);
+    for run in runs(&x_col, &y_col) {
+        let n = run.len();
+        // Build closed polygon from (x0, 0) → curve → (xn, 0).
+        let baseline_y = layout.map_y(0.0_f64.max(layout.y_min));
+        let mut points = Vec::with_capacity(n + 2);
+        points.push((layout.map_x(run[0].0), baseline_y));
+        for i in 0..n {
+            points.push((layout.map_x(run[i].0), layout.map_y(run[i].1)));
+        }
+        points.push((layout.map_x(run[n - 1].0), baseline_y));
 
-    // Build closed polygon from (x0, 0) → curve → (xn, 0).
-    let baseline_y = layout.map_y(0.0_f64.max(layout.y_min));
-    let mut points = Vec::with_capacity(n + 2);
-    points.push((layout.map_x(x_col[0]), baseline_y));
-    for i in 0..n {
-        points.push((layout.map_x(x_col[i]), layout.map_y(y_col[i])));
+        scene.push(SceneElement::Polyline {
+            points: points.clone(),
+            stroke: color,
+            width: 0.0,
+            fill: Some(color.with_alpha(0.3)),
+        });
+
+        // Stroke line on top.
+        let curve_points: Vec<(f64, f64)> = (0..n)
+            .map(|i| (layout.map_x(run[i].0), layout.map_y(run[i].1)))
+            .collect();
+        scene.push(SceneElement::Polyline {
+            points: curve_points,
+            stroke: color,
+            width: spec.theme.line_width,
+            fill: None,
+        });
     }
-    points.push((layout.map_x(x_col[n - 1]), baseline_y));
-
-    scene.push(SceneElement::Polyline {
-        points: points.clone(),
-        stroke: color,
-        width: 0.0,
-        fill: Some(color.with_alpha(0.3)),
-    });
-
-    // Stroke line on top.
-    let curve_points: Vec<(f64, f64)> = (0..n)
-        .map(|i| (layout.map_x(x_col[i]), layout.map_y(y_col[i])))
-        .collect();
-    scene.push(SceneElement::Polyline {
-        points: curve_points,
-        stroke: color,
-        width: spec.theme.line_width,
-        fill: None,
-    });
 }
 
 fn render_rug(
@@ -582,7 +596,7 @@ fn render_ecdf(
     layout: &LayoutResult,
     color: Color,
 ) {
-    let x_col = spec.data.get("x").map(|c| c.to_f64()).unwrap_or_default();
+    let x_col = stats::finite(&columns(spec).0);
     if x_col.is_empty() { return; }
 
     let (step_x, step_y) = stats::ecdf(&x_col);
@@ -619,7 +633,16 @@ fn group_by_x_category(spec: &PlotSpec) -> (Vec<String>, Vec<Vec<f64>>) {
             let x_labels = x.labels();
             let y_vals = y.to_f64();
             let n = x_labels.len().min(y_vals.len());
-            stats::group_by_category(&x_labels[..n], &y_vals[..n])
+            // A number that is not finite is no category.
+            let (x_labels, y_vals): (Vec<String>, Vec<f64>) = match x {
+                crate::spec::DataColumn::Float(v) => {
+                    (0..n).filter(|&i| v[i].is_finite()).map(|i| (x_labels[i].clone(), y_vals[i])).unzip()
+                }
+                _ => (x_labels[..n].to_vec(), y_vals[..n].to_vec()),
+            };
+            let (labels, groups) = stats::group_by_category(&x_labels, &y_vals);
+            // A category without a value stays, so the others keep their places.
+            (labels, groups.iter().map(|g| stats::finite(g)).collect())
         }
         _ => (vec![], vec![]),
     }
@@ -773,8 +796,7 @@ fn render_violin(
         });
 
         // Median line
-        let mut sorted_vals = values.clone();
-        sorted_vals.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        let sorted_vals = stats::sorted(values);
         let med = stats::quantile(&sorted_vals, 0.5);
         let py_med = layout.map_y(med);
 
@@ -922,8 +944,7 @@ fn render_boxen(
         }
 
         // Median line
-        let mut sorted = values.clone();
-        sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        let sorted = stats::sorted(values);
         let med = stats::quantile(&sorted, 0.5);
         let py_med = layout.map_y(med);
         let px_left = layout.map_x(cx - cat_w / 2.0);
@@ -984,6 +1005,7 @@ fn render_tile(
 
     // Choose color mapping based on scale.
     let color_fn = |val: f64| -> Color {
+        if val.is_nan() { return Color::rgb(127, 127, 127); }
         let t = ((val - vmin) / vrange).clamp(0.0, 1.0);
         match &spec.scales.color {
             crate::spec::ColorScale::Diverging => color::diverging_palette(t),
@@ -1069,8 +1091,7 @@ fn render_regression_line(
     layout: &LayoutResult,
     color: Color,
 ) {
-    let x_col = spec.data.get("x").map(|c| c.to_f64()).unwrap_or_default();
-    let y_col = spec.data.get("y").map(|c| c.to_f64()).unwrap_or_default();
+    let (x_col, y_col) = points(spec);
     if x_col.len() < 2 || y_col.len() < 2 { return; }
 
     let (slope, intercept, _) = stats::linear_regression(&x_col, &y_col);
@@ -1097,8 +1118,7 @@ fn render_residual(
     layout: &LayoutResult,
     color: Color,
 ) {
-    let x_col = spec.data.get("x").map(|c| c.to_f64()).unwrap_or_default();
-    let y_col = spec.data.get("y").map(|c| c.to_f64()).unwrap_or_default();
+    let (x_col, y_col) = points(spec);
     let n = x_col.len().min(y_col.len());
     if n < 2 { return; }
 
@@ -1853,8 +1873,7 @@ fn render_density2d(
     layer: &crate::spec::Layer,
     _layer_idx: usize,
 ) {
-    let x_col = spec.data.get("x").map(|c| c.to_f64()).unwrap_or_default();
-    let y_col = spec.data.get("y").map(|c| c.to_f64()).unwrap_or_default();
+    let (x_col, y_col) = points(spec);
     let n = x_col.len().min(y_col.len());
     if n < 3 { return; }
 
@@ -1926,8 +1945,7 @@ fn render_contour(
     layer: &crate::spec::Layer,
     _layer_idx: usize,
 ) {
-    let x_col = spec.data.get("x").map(|c| c.to_f64()).unwrap_or_default();
-    let y_col = spec.data.get("y").map(|c| c.to_f64()).unwrap_or_default();
+    let (x_col, y_col) = points(spec);
     let n = x_col.len().min(y_col.len());
     if n < 3 { return; }
 
@@ -2044,13 +2062,14 @@ fn render_errorbar(
         None => return,
     };
 
-    let n = x_data.len().min(y_data.len()).min(err_data.len());
+    let rows: Vec<(f64, f64, f64)> = x_data.iter().zip(&y_data).zip(&err_data)
+        .map(|((&x, &y), &e)| (x, y, e.abs()))
+        .filter(|r| r.0.is_finite() && r.1.is_finite() && r.2.is_finite())
+        .collect();
+    let n = rows.len();
     let cap_half_w = layer.params.cap_width * 0.5;
 
-    for i in 0..n {
-        let x = x_data[i];
-        let y = y_data[i];
-        let err = err_data[i].abs();
+    for (x, y, err) in rows {
 
         let px = layout.map_x(x);
         let py_lo = layout.map_y(y - err);
@@ -2122,36 +2141,39 @@ fn render_step(
     if n < 2 { return; }
 
     // Sort by x.
-    let mut indices: Vec<usize> = (0..n).collect();
+    let mut indices: Vec<usize> = (0..n).filter(|&i| x_data[i].is_finite()).collect();
     indices.sort_by(|&a, &b| x_data[a].partial_cmp(&x_data[b]).unwrap());
 
-    // Build step-post polyline: (x0,y0) → (x1,y0) → (x1,y1) → (x2,y1) → ...
-    let mut points = Vec::with_capacity(n * 2);
-    for (step_i, &idx) in indices.iter().enumerate() {
-        let px = layout.map_x(x_data[idx]);
-        let py = layout.map_y(y_data[idx]);
+    // One staircase for each part without a missing y.
+    for run in indices.split(|&i| !y_data[i].is_finite()).filter(|run| !run.is_empty()) {
+        // Build step-post polyline: (x0,y0) → (x1,y0) → (x1,y1) → (x2,y1) → ...
+        let mut points = Vec::with_capacity(n * 2);
+        for (step_i, &idx) in run.iter().enumerate() {
+            let px = layout.map_x(x_data[idx]);
+            let py = layout.map_y(y_data[idx]);
 
-        if step_i > 0 {
-            // Horizontal segment: extend previous y to current x.
-            let prev_py = points.last().map(|&(_, y): &(f64, f64)| y).unwrap_or(py);
-            if layer.params.step_post {
-                // Step-post: horizontal first, then vertical.
-                points.push((px, prev_py));
-            } else {
-                // Step-pre: vertical first, then horizontal.
-                let prev_px = points.last().map(|&(x, _): &(f64, f64)| x).unwrap_or(px);
-                points.push((prev_px, py));
+            if step_i > 0 {
+                // Horizontal segment: extend previous y to current x.
+                let prev_py = points.last().map(|&(_, y): &(f64, f64)| y).unwrap_or(py);
+                if layer.params.step_post {
+                    // Step-post: horizontal first, then vertical.
+                    points.push((px, prev_py));
+                } else {
+                    // Step-pre: vertical first, then horizontal.
+                    let prev_px = points.last().map(|&(x, _): &(f64, f64)| x).unwrap_or(px);
+                    points.push((prev_px, py));
+                }
             }
+            points.push((px, py));
         }
-        points.push((px, py));
-    }
 
-    scene.push(SceneElement::Polyline {
-        points,
-        stroke: layer_color,
-        width: layer.params.line_width,
-        fill: None,
-    });
+        scene.push(SceneElement::Polyline {
+            points,
+            stroke: layer_color,
+            width: layer.params.line_width,
+            fill: None,
+        });
+    }
 }
 
 #[cfg(test)]

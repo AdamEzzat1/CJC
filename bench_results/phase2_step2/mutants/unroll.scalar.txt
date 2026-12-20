@@ -1,0 +1,16 @@
+10000 programs, profile scalar, seeds 20000000..20010000: 8896 ran to a value in eval, 0 schedules, 0 rewrites, 1 distinct disagreements, 31.0 s
+
+#0 x7 first seed 20001999
+eval=value | mir=value | mir-opt=value | mir-mono=value | differ from eval: mir-opt, mir-mono
+let v8 = [0.0, 0.0, 0.0, 0.0];
+let mut k9 = 0;
+while k9 < 1 {
+    let v8 = [0.0, 0.0, v8[0], (-0.0)];
+    k9 = k9 + 1;
+}
+let o0 = v8;
+let out = [o0];
+fn main() -> Any {
+    out
+}
+
