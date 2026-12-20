@@ -486,3 +486,9 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **As tested:** 40 random data sets in 21 kinds of chart, byte for byte (journal 0033, `tests/chart_nan.rs`). Lines, areas and steps have a
   gap instead. Before, some charts panicked and others wrote `NaN` into the file.
 - **Scope:** rows where all values are missing. A row with one good value still counts for the range of its axis.
+
+### C-52 "A test of data with a NaN never prints a p-value"
+- **Verdict:** QUALIFIED · ENFORCED (3 tests)
+- **As tested:** 20 kinds of call with a NaN at every position, in both executors (journal 0034, `tests/p_values.rs`). `fdr_bh` and
+  `bonferroni` agree with `p.adjust` in R on 20,000 random lists.
+- **Scope:** NaN in the data only. It does not say that a p-value of other data is right: `bartlett_test` is wrong.

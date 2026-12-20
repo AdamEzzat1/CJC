@@ -1,0 +1,1 @@
+36000 calls without NaN, old against new: 0 print another result

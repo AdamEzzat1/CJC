@@ -40,3 +40,4 @@ not copied, and an interview version that serves as the answer key for the learn
 | [0031](0031-grouped-median-nan.md) | a group with a NaN has no median | 2026-12-20 | C-49 |
 | [0032](0032-nan-order.md) | NaN has one place in every sort | 2026-12-20 | C-50 |
 | [0033](0033-charts-missing-values.md) | charts leave out missing values | 2026-12-20 | C-51 |
+| [0034](0034-nan-p-values.md) | an unknown p-value stays NaN | 2026-12-20 | C-52 |

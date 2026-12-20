@@ -334,7 +334,7 @@ pub fn lm(x_flat: &[f64], y: &[f64], n: usize, p: usize) -> Result<LmResult, Str
     }
     let ss_tot = ss_tot_acc.finalize();
 
-    let r_squared = if ss_tot > 0.0 { 1.0 - ss_res / ss_tot } else { 0.0 };
+    let r_squared = if ss_tot == 0.0 { 0.0 } else { 1.0 - ss_res / ss_tot };
     let adj_r_squared = 1.0 - (1.0 - r_squared) * ((n - 1) as f64) / ((n - pp) as f64);
 
     // Standard errors of coefficients
@@ -363,7 +363,7 @@ pub fn lm(x_flat: &[f64], y: &[f64], n: usize, p: usize) -> Result<LmResult, Str
         }
         let se = (diag * mse).sqrt();
         std_errors.push(se);
-        let t = if se > 0.0 { beta[i] / se } else { 0.0 };
+        let t = if se == 0.0 { 0.0 } else { beta[i] / se };
         t_values.push(t);
         let pv = 2.0 * (1.0 - t_cdf(t.abs(), df));
         p_values.push(pv);
@@ -372,10 +372,10 @@ pub fn lm(x_flat: &[f64], y: &[f64], n: usize, p: usize) -> Result<LmResult, Str
     // F-statistic
     let ss_reg = ss_tot - ss_res;
     let df_reg = (pp - 1) as f64;
-    let f_stat = if df_reg > 0.0 && mse > 0.0 {
-        (ss_reg / df_reg) / mse
-    } else {
+    let f_stat = if df_reg == 0.0 || mse == 0.0 {
         0.0
+    } else {
+        (ss_reg / df_reg) / mse
     };
     let f_p = 1.0 - f_cdf(f_stat, df_reg, df);
 
@@ -482,7 +482,7 @@ pub fn tukey_hsd(groups: &[&[f64]]) -> Result<Vec<TukeyHsdPair>, String> {
             // Approximate p-value using normal approximation for studentized range
             // p ≈ k * (k-1) * (1 - Φ(q / sqrt(2)))
             let raw_p = (k as f64) * ((k - 1) as f64) * (1.0 - normal_cdf(q / 2.0_f64.sqrt()));
-            let p = raw_p.min(1.0).max(0.0);
+            let p = raw_p.clamp(0.0, 1.0); // keeps NaN, as `min` and `max` would not
             results.push(TukeyHsdPair { group_i: i, group_j: j, mean_diff, se, q_statistic: q, p_value: p });
         }
     }
@@ -674,18 +674,18 @@ pub fn wilcoxon_signed_rank(x: &[f64], y: &[f64]) -> Result<WilcoxonResult, Stri
 }
 
 /// Bonferroni correction: adjusted_p[i] = min(p[i] * m, 1.0).
+/// NaN is no test: it stays NaN and does not count in m, as in R.
 pub fn bonferroni(p_values: &[f64]) -> Vec<f64> {
-    let m = p_values.len() as f64;
-    p_values.iter().map(|&p| (p * m).min(1.0)).collect()
+    let m = p_values.iter().filter(|p| !p.is_nan()).count() as f64;
+    p_values.iter().map(|&p| if p.is_nan() { p } else { (p * m).min(1.0) }).collect()
 }
 
 /// Benjamini-Hochberg FDR correction.
+/// NaN is no test: it stays NaN and does not count, as in R.
 pub fn fdr_bh(p_values: &[f64]) -> Vec<f64> {
-    let m = p_values.len();
-    if m == 0 { return vec![]; }
-
     // Sort p-values keeping track of original index
-    let mut indexed: Vec<(usize, f64)> = p_values.iter().copied().enumerate().collect();
+    let mut indexed: Vec<(usize, f64)> = p_values.iter().copied().enumerate().filter(|p| !p.1.is_nan()).collect();
+    let m = indexed.len();
     indexed.sort_by(|a, b| order(&a.1, &b.1).then(a.0.cmp(&b.0)));
 
     // Adjust: p_adj[i] = p[i] * m / rank
@@ -696,14 +696,14 @@ pub fn fdr_bh(p_values: &[f64]) -> Vec<f64> {
     }
 
     // Enforce monotonicity (backwards)
-    for i in (0..m - 1).rev() {
+    for i in (0..m.saturating_sub(1)).rev() {
         if adjusted_sorted[i] > adjusted_sorted[i + 1] {
             adjusted_sorted[i] = adjusted_sorted[i + 1];
         }
     }
 
     // Map back to original order
-    let mut result = vec![0.0; m];
+    let mut result = p_values.to_vec();
     for (rank_0, &(orig_idx, _)) in indexed.iter().enumerate() {
         result[orig_idx] = adjusted_sorted[rank_0];
     }
@@ -765,7 +765,7 @@ pub fn logistic_regression(
             }
             mu[i] = 1.0 / (1.0 + (-eta).det_exp());
             // Clamp for numerical stability
-            mu[i] = mu[i].max(1e-10).min(1.0 - 1e-10);
+            mu[i] = mu[i].clamp(1e-10, 1.0 - 1e-10);
         }
 
         // W = diag(mu * (1 - mu))
@@ -812,7 +812,7 @@ pub fn logistic_regression(
         let mut eta = 0.0;
         for j in 0..pp { eta += x[i * pp + j] * beta[j]; }
         mu[i] = 1.0 / (1.0 + (-eta).det_exp());
-        mu[i] = mu[i].max(1e-10).min(1.0 - 1e-10);
+        mu[i] = mu[i].clamp(1e-10, 1.0 - 1e-10);
     }
 
     // Log-likelihood
@@ -838,9 +838,9 @@ pub fn logistic_regression(
     let mut z_values = Vec::with_capacity(pp);
     let mut p_values = Vec::with_capacity(pp);
     for j in 0..pp {
-        let se = inv[j * pp + j].max(0.0).sqrt();
+        let se = inv[j * pp + j].clamp(0.0, f64::INFINITY).sqrt();
         std_errors.push(se);
-        let z = if se > 0.0 { beta[j] / se } else { 0.0 };
+        let z = if se == 0.0 { 0.0 } else { beta[j] / se };
         z_values.push(z);
         let pv = 2.0 * (1.0 - normal_cdf(z.abs()));
         p_values.push(pv);

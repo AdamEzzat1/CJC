@@ -44,6 +44,9 @@ const DF_CV_TREND: &[(f64, f64)] = &[
 
 /// Interpolate p-value from DF critical value table.
 fn df_pvalue(stat: f64, n: usize, table: &[(f64, f64)]) -> f64 {
+    if stat.is_nan() {
+        return f64::NAN;
+    }
     // Small sample adjustment (Schwert-style)
     let adj = if n < 100 { 0.05 } else if n < 250 { 0.02 } else { 0.0 };
     let s = stat - adj;

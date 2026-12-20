@@ -40,7 +40,7 @@ fn nan_is_the_largest_value() {
         ("tensor_argsort_axis(Tensor.from_vec([2.0, n, 1.0], [3]), 0, false).to_vec()", "[2, 0, 1]"),
         ("mode([n, p, 2.0])", "NaN"),
         ("mode([n, 1.0, p, 2.0, 2.0])", "2"),
-        ("fdr_bh([n, 0.01, 0.04])", "[1, 0.03, 0.06]"),
+        ("fdr_bh([n, 0.01, 0.04])", "[NaN, 0.02, 0.04]"),
         // Zeros are tied and keep their order, as in `row_number`.
         ("argsort(Tensor.from_vec([0.0, -0.0, -1.0], [3])).to_vec()", "[2, 0, 1]"),
     ] {
