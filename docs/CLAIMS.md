@@ -468,3 +468,9 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
   or bits (journal 0030, `tests/lazy_view.rs`). Before, 45,260 of 200,000 differed.
 - **Scope:** steps that are valid one by one. Not summaries that stream, which have their own order of groups. A computed column
   without rows is Float.
+
+### C-49 "Grouped medians, quantiles and IQRs agree with NumPy"
+- **Verdict:** QUALIFIED · ENFORCED (3 tests) · TESTED (NumPy campaign)
+- **As tested:** 100,000 random groups, 41,898 with a NaN, no difference and no effect of the order of rows
+  (journal 0031, `oracles/medians.py`). Before, 27,863 panicked and 10,450 were wrong.
+- **Scope:** up to 60 finite values or NaN per group. Not infinities. Rust only.

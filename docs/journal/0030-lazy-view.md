@@ -58,5 +58,5 @@ Evidence: `bench_results/phase2_lazy/`.
 
 - The grouped `median`, `quantile` and `iqr` of data frames sort with a comparison that calls NaN equal to everything. With NaN in a
   group the result can depend on the row order, and the sort can panic, which the random test hit. Rust only: scripts have no such
-  summaries. Open.
+  summaries. Fixed in journal 0031.
 - `summarise` accepts a summary with the name of a key and then has two columns of that name. The streaming version refuses.

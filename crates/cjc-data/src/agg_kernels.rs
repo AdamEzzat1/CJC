@@ -93,17 +93,26 @@ pub fn agg_sd_f64(data: &[f64], segments: &[(usize, usize)]) -> Vec<f64> {
         .collect()
 }
 
-/// Median via sort per segment. Returns NAN for empty segments.
+/// Sort the values of a group. False if it is empty or holds a NaN, which has no place in an order:
+/// the median, quantile and IQR are then NaN.
+pub(crate) fn sort_numbers(values: &mut [f64]) -> bool {
+    if values.is_empty() || values.iter().any(|v| v.is_nan()) {
+        return false;
+    }
+    values.sort_by(f64::total_cmp);
+    true
+}
+
+/// Median via sort per segment. Returns NAN for segments that are empty or hold a NaN.
 pub fn agg_median_f64(data: &[f64], segments: &[(usize, usize)]) -> Vec<f64> {
     segments
         .iter()
         .map(|&(start, end)| {
             let n = end - start;
-            if n == 0 {
+            let mut buf: Vec<f64> = data[start..end].to_vec();
+            if !sort_numbers(&mut buf) {
                 return f64::NAN;
             }
-            let mut buf: Vec<f64> = data[start..end].to_vec();
-            buf.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
             if n % 2 == 1 {
                 buf[n / 2]
             } else {
@@ -113,17 +122,16 @@ pub fn agg_median_f64(data: &[f64], segments: &[(usize, usize)]) -> Vec<f64> {
         .collect()
 }
 
-/// Quantile via sort + linear interpolation. Returns NAN for empty segments.
+/// Quantile via sort + linear interpolation. Returns NAN for segments that are empty or hold a NaN.
 pub fn agg_quantile_f64(data: &[f64], p: f64, segments: &[(usize, usize)]) -> Vec<f64> {
     segments
         .iter()
         .map(|&(start, end)| {
             let n = end - start;
-            if n == 0 {
+            let mut buf: Vec<f64> = data[start..end].to_vec();
+            if !sort_numbers(&mut buf) {
                 return f64::NAN;
             }
-            let mut buf: Vec<f64> = data[start..end].to_vec();
-            buf.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
             let p = p.clamp(0.0, 1.0);
             let idx = p * (n - 1) as f64;
             let lo = idx.floor() as usize;

@@ -4098,20 +4098,18 @@ fn agg_reduce_slice(agg: &TidyAgg, values: &mut [f64]) -> Result<f64, TidyError>
             }
         }
         TidyAgg::Median(_) => {
-            if values.is_empty() {
+            if !agg_kernels::sort_numbers(values) {
                 Ok(f64::NAN)
             } else {
-                values.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
                 let n = values.len();
                 if n % 2 == 1 { Ok(values[n / 2]) }
                 else { Ok((values[n / 2 - 1] + values[n / 2]) / 2.0) }
             }
         }
         TidyAgg::Quantile(_, p) => {
-            if values.is_empty() {
+            if !agg_kernels::sort_numbers(values) {
                 Ok(f64::NAN)
             } else {
-                values.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
                 let n = values.len();
                 if n == 1 { return Ok(values[0]); }
                 let pos = p * (n as f64 - 1.0);
@@ -4126,10 +4124,9 @@ fn agg_reduce_slice(agg: &TidyAgg, values: &mut [f64]) -> Result<f64, TidyError>
             Ok(cjc_runtime::stats::n_distinct(&values) as f64)
         }
         TidyAgg::Iqr(_) => {
-            if values.is_empty() {
+            if !agg_kernels::sort_numbers(values) {
                 Ok(f64::NAN)
             } else {
-                values.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
                 let n = values.len();
                 if n == 1 { return Ok(0.0); }
                 let q1 = {
@@ -4216,20 +4213,6 @@ fn agg_reduce(
             }
         }
         TidyAgg::Count => Ok(values.len() as f64),
-        TidyAgg::Median(_) => {
-            if values.is_empty() {
-                Ok(f64::NAN)
-            } else {
-                let mut sorted = values.clone();
-                sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-                let n = sorted.len();
-                if n % 2 == 1 {
-                    Ok(sorted[n / 2])
-                } else {
-                    Ok((sorted[n / 2 - 1] + sorted[n / 2]) / 2.0)
-                }
-            }
-        }
         TidyAgg::Var(_) => {
             if values.len() < 2 {
                 Ok(f64::NAN)
@@ -4250,58 +4233,11 @@ fn agg_reduce(
                 Ok((kahan_sum_f64(&sq_diffs) / (n - 1.0)).sqrt())
             }
         }
-        TidyAgg::Quantile(_, p) => {
-            if values.is_empty() {
-                Ok(f64::NAN)
-            } else {
-                let mut sorted = values.clone();
-                sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-                let n = sorted.len();
-                if n == 1 {
-                    return Ok(sorted[0]);
-                }
-                let pos = p * (n as f64 - 1.0);
-                let lo = pos.floor() as usize;
-                let hi = pos.ceil() as usize;
-                let frac = pos - lo as f64;
-                if lo == hi || hi >= n {
-                    Ok(sorted[lo.min(n - 1)])
-                } else {
-                    Ok(sorted[lo] + frac * (sorted[hi] - sorted[lo]))
-                }
-            }
-        }
         TidyAgg::NDistinct(_) => {
             Ok(cjc_runtime::stats::n_distinct(&values) as f64)
         }
-        TidyAgg::Iqr(_) => {
-            if values.is_empty() {
-                Ok(f64::NAN)
-            } else {
-                let mut sorted = values.clone();
-                sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-                let n = sorted.len();
-                if n == 1 {
-                    return Ok(0.0);
-                }
-                let q1 = {
-                    let pos = 0.25 * (n as f64 - 1.0);
-                    let lo = pos.floor() as usize;
-                    let hi = pos.ceil() as usize;
-                    let frac = pos - lo as f64;
-                    if lo == hi || hi >= n { sorted[lo.min(n - 1)] }
-                    else { sorted[lo] + frac * (sorted[hi] - sorted[lo]) }
-                };
-                let q3 = {
-                    let pos = 0.75 * (n as f64 - 1.0);
-                    let lo = pos.floor() as usize;
-                    let hi = pos.ceil() as usize;
-                    let frac = pos - lo as f64;
-                    if lo == hi || hi >= n { sorted[lo.min(n - 1)] }
-                    else { sorted[lo] + frac * (sorted[hi] - sorted[lo]) }
-                };
-                Ok(q3 - q1)
-            }
+        TidyAgg::Median(_) | TidyAgg::Quantile(..) | TidyAgg::Iqr(_) => {
+            agg_reduce_slice(agg, &mut values.clone())
         }
     }
 }
@@ -4325,13 +4261,13 @@ pub enum TidyAgg {
     First(String),
     /// Last row's value (error for empty groups).
     Last(String),
-    /// Median of a numeric column.
+    /// Median of a numeric column. NaN if the group holds a NaN.
     Median(String),
     /// Sample standard deviation (Kahan-based).
     Sd(String),
     /// Sample variance (Kahan-based).
     Var(String),
-    /// Quantile at probability p ∈ [0, 1], using linear interpolation.
+    /// Quantile at probability p ∈ [0, 1], using linear interpolation. NaN if the group holds a NaN.
     Quantile(String, f64),
     /// Count of distinct values (uses BTreeSet).
     NDistinct(String),

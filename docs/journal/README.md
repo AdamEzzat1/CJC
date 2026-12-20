@@ -37,3 +37,4 @@ not copied, and an interview version that serves as the answer key for the learn
 | [0028](0028-auc-ties.md) | `auc_roc` counts a tie as half a win | 2026-12-19 | C-47 |
 | [0029](0029-rank-test-ties.md) | p-values of the rank tests are corrected for ties | 2026-12-19 | C-47 |
 | [0030](0030-lazy-view.md) | a lazy view gives what its steps give | 2026-12-19 | C-48 |
+| [0031](0031-grouped-median-nan.md) | a group with a NaN has no median | 2026-12-20 | C-49 |

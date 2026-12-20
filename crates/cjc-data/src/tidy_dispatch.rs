@@ -1206,12 +1206,10 @@ pub fn dispatch_tidy_builtin(name: &str, args: &[Value]) -> Result<Option<Value>
 
         "median" => {
             if args.len() != 1 { return Err("median requires 1 arg: numeric array".into()); }
-            let nums = value_to_f64_vec(&args[0])?;
-            if nums.is_empty() {
+            let mut sorted = value_to_f64_vec(&args[0])?;
+            if !crate::agg_kernels::sort_numbers(&mut sorted) {
                 return Ok(Some(Value::Float(f64::NAN)));
             }
-            let mut sorted = nums;
-            sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
             let mid = sorted.len() / 2;
             let med = if sorted.len() % 2 == 0 {
                 (sorted[mid - 1] + sorted[mid]) / 2.0
