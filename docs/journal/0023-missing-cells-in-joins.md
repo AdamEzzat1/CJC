@@ -52,4 +52,4 @@ Evidence: `bench_results/phase2_joins/`.
 - `distinct` tells -0 from 0, dplyr does not (one chain). Also older, and open.
 - **`LazyView`, which scripts cannot reach, gives wrong rows for a filter after a left join.** The optimizer moves a filter on a
   right-hand column into the right frame, so rows that should go come back as unmatched: 3 rows instead of 1 in the probe.
-  Older than this change, and open.
+  Older than this change. (Fixed in journal 0030.)

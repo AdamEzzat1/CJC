@@ -2,6 +2,9 @@
 //!
 //! A `LazyView` captures a chain of operations as a tree of `ViewNode`s.
 //! On `.collect()`, the tree is optimized by rule-based passes, then executed.
+//! If the steps are valid one by one, the result is the same as theirs (`tests/lazy_view.rs`).
+//! Two exceptions: a summary that streams has its groups in key order, and a computed column
+//! is Float if a filter that moved below it leaves no rows.
 //!
 //! # Determinism
 //!
@@ -314,10 +317,11 @@ fn merge_filters(plan: ViewNode) -> ViewNode {
         ViewNode::Filter { input, predicate } => {
             let merged_input = merge_filters(*input);
             match merged_input {
+                // The first filter may protect a division in the second.
                 ViewNode::Filter {
                     input: inner,
                     predicate: inner_pred,
-                } => {
+                } if !divides(&predicate) => {
                     // Combine: inner_pred AND predicate
                     let combined = DExpr::BinOp {
                         op: DBinOp::And,
@@ -385,8 +389,11 @@ fn merge_filters(plan: ViewNode) -> ViewNode {
 ///
 /// Rules:
 /// - Filter past Select: always safe (filter refs columns that must exist).
-/// - Filter past Mutate: only if predicate does NOT reference any mutated column.
-/// - Filter into Join: push to the side that owns ALL referenced columns.
+/// - Filter past Mutate: only if predicate does NOT reference any mutated column, and
+///   each new value depends on its own row alone (not `cumsum`, `lag`, `rank`, ...).
+/// - Filter into Join: push to the side that owns ALL referenced columns. Only the left
+///   side of a semi or anti join. Not into a left join: which rows match decides the types
+///   of the right columns. Not if the predicate divides: the join may remove the zeros.
 /// - Filter past Arrange: always safe (sort order preserved after filter).
 /// - Do NOT push past GroupSummarise (aggregation changes row identity).
 /// - Do NOT push past Distinct (distinct changes row identity).
@@ -457,7 +464,8 @@ fn push_filter_into(node: ViewNode, predicate: DExpr) -> ViewNode {
         },
 
         // Push filter past Mutate only if the predicate does NOT reference
-        // any column that Mutate introduces/replaces.
+        // any column that Mutate introduces/replaces, and no new value
+        // depends on other rows.
         ViewNode::Mutate {
             input,
             assignments,
@@ -467,8 +475,7 @@ fn push_filter_into(node: ViewNode, predicate: DExpr) -> ViewNode {
                 assignments.iter().map(|(name, _)| name.clone()).collect();
             let references_mutated = pred_cols.iter().any(|c| mutated_cols.contains(c));
 
-            if references_mutated {
-                // Cannot push -- predicate depends on mutated columns.
+            if references_mutated || !assignments.iter().all(|(_, e)| is_row_wise(e)) {
                 ViewNode::Filter {
                     input: Box::new(ViewNode::Mutate {
                         input,
@@ -487,6 +494,7 @@ fn push_filter_into(node: ViewNode, predicate: DExpr) -> ViewNode {
 
         // Push filter into Join: if predicate references only left-side columns,
         // push into left; if only right-side, push into right; otherwise keep above.
+        // See `push_predicates_down` for the exceptions.
         ViewNode::Join {
             left,
             right,
@@ -494,11 +502,18 @@ fn push_filter_into(node: ViewNode, predicate: DExpr) -> ViewNode {
             kind,
         } => {
             let pred_cols = expr_columns(&predicate);
-            let left_cols = node_output_columns(&left);
-            let right_cols = node_output_columns(&right);
+            let movable = kind != JoinType::Left && !divides(&predicate);
+            let owns = |side: &ViewNode| {
+                let cols = node_output_columns(side);
+                pred_cols.iter().all(|c| cols.contains(c))
+            };
 
-            let all_in_left = pred_cols.iter().all(|c| left_cols.contains(c));
-            let all_in_right = pred_cols.iter().all(|c| right_cols.contains(c));
+            let all_in_left = movable && owns(&left);
+            // The join drops the right keys, so a filter on one is an error.
+            let all_in_right = movable
+                && kind == JoinType::Inner
+                && !on.iter().any(|(_, r)| pred_cols.contains(r))
+                && owns(&right);
 
             if all_in_left {
                 ViewNode::Join {
@@ -515,7 +530,6 @@ fn push_filter_into(node: ViewNode, predicate: DExpr) -> ViewNode {
                     kind,
                 }
             } else {
-                // Predicate spans both sides -- keep above.
                 ViewNode::Filter {
                     input: Box::new(ViewNode::Join {
                         left,
@@ -538,19 +552,14 @@ fn push_filter_into(node: ViewNode, predicate: DExpr) -> ViewNode {
 
 // ── Pass 3: Redundant Select Elimination ─────────────────────────────────────
 
-/// Remove Select nodes that select all columns from their input
-/// (i.e., the select list matches the input's output columns exactly).
+/// Remove Select nodes that select all columns from their input, in the same order.
 fn eliminate_redundant_selects(plan: ViewNode) -> ViewNode {
     match plan {
         ViewNode::Select { input, columns } => {
             let optimized_input = eliminate_redundant_selects(*input);
             let input_cols = node_output_columns(&optimized_input);
 
-            // If the select list matches all input columns (same set), remove it.
-            let select_set: BTreeSet<&str> = columns.iter().map(|s| s.as_str()).collect();
-            let input_set: BTreeSet<&str> = input_cols.iter().map(|s| s.as_str()).collect();
-
-            if select_set == input_set {
+            if columns == input_cols {
                 optimized_input
             } else {
                 ViewNode::Select {
@@ -735,6 +744,27 @@ fn expr_columns(expr: &DExpr) -> BTreeSet<String> {
     cols
 }
 
+/// True if the value of `expr` in a row depends on that row alone. Window functions and
+/// aggregations also look at other rows.
+fn is_row_wise(expr: &DExpr) -> bool {
+    match expr {
+        DExpr::Col(_) | DExpr::LitInt(_) | DExpr::LitFloat(_) | DExpr::LitBool(_) | DExpr::LitStr(_) => true,
+        DExpr::BinOp { left, right, .. } => is_row_wise(left) && is_row_wise(right),
+        DExpr::FnCall(_, args) => args.iter().all(is_row_wise),
+        _ => false,
+    }
+}
+
+/// True if `expr` divides. An integer division by zero is an error, so such a filter must
+/// not see rows that an earlier step removes.
+fn divides(expr: &DExpr) -> bool {
+    match expr {
+        DExpr::BinOp { op, left, right } => *op == DBinOp::Div || divides(left) || divides(right),
+        DExpr::FnCall(_, args) => args.iter().any(divides),
+        _ => false,
+    }
+}
+
 fn collect_expr_cols(expr: &DExpr, cols: &mut BTreeSet<String>) {
     match expr {
         DExpr::Col(name) => {
@@ -780,61 +810,38 @@ fn collect_expr_cols(expr: &DExpr, cols: &mut BTreeSet<String>) {
 
 // ── Helper: infer output columns of a ViewNode ───────────────────────────────
 
-/// Return the set of column names that a node produces.
+/// Return the column names that a node produces, in order.
 ///
 /// For Scan nodes, reads from the DataFrame directly.
 /// For others, infers from the node type.
-fn node_output_columns(node: &ViewNode) -> BTreeSet<String> {
+fn node_output_columns(node: &ViewNode) -> Vec<String> {
     match node {
         ViewNode::Scan { df } => df.column_names().into_iter().map(|s| s.to_string()).collect(),
-        ViewNode::Filter { input, .. } => node_output_columns(input),
-        ViewNode::Select { columns, .. } => columns.iter().cloned().collect(),
-        ViewNode::Mutate {
-            input,
-            assignments,
-        } => {
+        ViewNode::Filter { input, .. }
+        | ViewNode::Arrange { input, .. }
+        | ViewNode::Distinct { input, .. } => node_output_columns(input),
+        ViewNode::Select { columns, .. } => columns.clone(),
+        ViewNode::Mutate { input, assignments } => {
             let mut cols = node_output_columns(input);
             for (name, _) in assignments {
-                cols.insert(name.clone());
-            }
-            cols
-        }
-        ViewNode::Arrange { input, .. } => node_output_columns(input),
-        ViewNode::GroupSummarise {
-            group_keys,
-            aggregations,
-            ..
-        } => {
-            let mut cols: BTreeSet<String> = group_keys.iter().cloned().collect();
-            for (name, _) in aggregations {
-                cols.insert(name.clone());
-            }
-            cols
-        }
-        ViewNode::StreamingGroupSummarise {
-            group_keys,
-            aggregations,
-            ..
-        } => {
-            let mut cols: BTreeSet<String> = group_keys.iter().cloned().collect();
-            for (name, _) in aggregations {
-                cols.insert(name.clone());
-            }
-            cols
-        }
-        ViewNode::Distinct { input, .. } => node_output_columns(input),
-        ViewNode::Join {
-            left, right, on, ..
-        } => {
-            let mut cols = node_output_columns(left);
-            let right_cols = node_output_columns(right);
-            // Right join keys that duplicate left keys are excluded in output
-            let left_keys: BTreeSet<&str> = on.iter().map(|(l, _)| l.as_str()).collect();
-            let right_keys: BTreeSet<&str> = on.iter().map(|(_, r)| r.as_str()).collect();
-            for c in &right_cols {
-                if !right_keys.contains(c.as_str()) || !left_keys.contains(c.as_str()) {
-                    cols.insert(c.clone());
+                if !cols.contains(name) {
+                    cols.push(name.clone());
                 }
+            }
+            cols
+        }
+        ViewNode::GroupSummarise { group_keys, aggregations, .. } => {
+            group_keys.iter().chain(aggregations.iter().map(|(name, _)| name)).cloned().collect()
+        }
+        ViewNode::StreamingGroupSummarise { group_keys, aggregations, .. } => {
+            group_keys.iter().chain(aggregations.iter().map(|(name, _)| name)).cloned().collect()
+        }
+        ViewNode::Join { left, right, on, kind } => {
+            let mut cols = node_output_columns(left);
+            if matches!(kind, JoinType::Inner | JoinType::Left) {
+                // The right keys are not in the output.
+                let right = node_output_columns(right);
+                cols.extend(right.into_iter().filter(|c| !on.iter().any(|(_, r)| r == c)));
             }
             cols
         }
@@ -1110,15 +1117,17 @@ enum StreamableOp {
 }
 
 /// Returns true if the node is a pipeline breaker (requires full materialization).
+/// A Mutate with a window function is one, because a window may reach into another batch.
 fn is_pipeline_breaker(node: &ViewNode) -> bool {
-    matches!(
-        node,
+    match node {
+        ViewNode::Mutate { assignments, .. } => !assignments.iter().all(|(_, e)| is_row_wise(e)),
         ViewNode::Arrange { .. }
-            | ViewNode::GroupSummarise { .. }
-            | ViewNode::StreamingGroupSummarise { .. }
-            | ViewNode::Distinct { .. }
-            | ViewNode::Join { .. }
-    )
+        | ViewNode::GroupSummarise { .. }
+        | ViewNode::StreamingGroupSummarise { .. }
+        | ViewNode::Distinct { .. }
+        | ViewNode::Join { .. } => true,
+        _ => false,
+    }
 }
 
 /// Walk the plan tree and collect a chain of streamable operations from the top.
@@ -1140,7 +1149,7 @@ fn collect_streamable_chain(node: ViewNode) -> (Vec<StreamableOp>, Box<ViewNode>
                 ops.push(StreamableOp::Select { columns });
                 current = *input;
             }
-            ViewNode::Mutate { input, assignments } => {
+            ViewNode::Mutate { input, assignments } if assignments.iter().all(|(_, e)| is_row_wise(e)) => {
                 ops.push(StreamableOp::Mutate { assignments });
                 current = *input;
             }
@@ -1177,20 +1186,12 @@ fn apply_op_to_batch(batch: Batch, op: &StreamableOp) -> Result<Batch, TidyError
             })
         }
         StreamableOp::Select { columns } => {
-            // Keep only the named columns, in the requested order.
-            let selected: Vec<(String, Column)> = columns
-                .iter()
-                .filter_map(|name| {
-                    batch
-                        .columns
-                        .iter()
-                        .find(|(n, _)| n == name)
-                        .cloned()
-                })
-                .collect();
+            let frame = TidyFrame::from_df(batch.into_dataframe());
+            let names: Vec<&str> = columns.iter().map(|s| s.as_str()).collect();
+            let selected = frame.view().select(&names)?.materialize()?;
             Ok(Batch {
-                nrows: batch.nrows,
-                columns: selected,
+                nrows: selected.nrows(),
+                columns: selected.columns,
             })
         }
         StreamableOp::Mutate { assignments } => {
@@ -1227,6 +1228,7 @@ fn apply_chain_batched(
     let batches = split_batches(&df);
 
     let mut result_batches: Vec<Batch> = Vec::new();
+    let mut empty = None;
     for batch in batches {
         let mut current = batch;
         for op in chain {
@@ -1234,41 +1236,14 @@ fn apply_chain_batched(
         }
         if current.nrows > 0 {
             result_batches.push(current);
+        } else {
+            empty = Some(current);
         }
     }
 
+    // Without rows, an empty batch still has the columns.
     if result_batches.is_empty() {
-        // Preserve schema from original DataFrame but with zero rows.
-        let empty_df = DataFrame {
-            columns: df
-                .columns
-                .iter()
-                .map(|(name, col)| {
-                    (name.clone(), slice_column(col, 0, 0))
-                })
-                .collect(),
-        };
-        // If chain includes a Select, apply column pruning to the empty frame.
-        let mut result_cols: Option<Vec<String>> = None;
-        for op in chain {
-            if let StreamableOp::Select { columns } = op {
-                result_cols = Some(columns.clone());
-            }
-        }
-        if let Some(cols) = result_cols {
-            let pruned: Vec<(String, Column)> = cols
-                .iter()
-                .filter_map(|name| {
-                    empty_df
-                        .columns
-                        .iter()
-                        .find(|(n, _)| n == name)
-                        .cloned()
-                })
-                .collect();
-            return Ok(TidyFrame::from_df(DataFrame { columns: pruned }));
-        }
-        return Ok(TidyFrame::from_df(empty_df));
+        result_batches.extend(empty);
     }
 
     let merged = merge_batches(result_batches)?;

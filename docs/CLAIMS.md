@@ -461,3 +461,10 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
   0029, `oracles/ranks.py`). Before, -0 and 0 were not tied, `auc_roc` ignored all ties, and the p-values of the
   three rank tests were not corrected for them.
 - **Scope:** up to 11 values, no NaN. The p-values are the large-sample approximations, without continuity correction.
+
+### C-48 "A LazyView gives the same result as its steps run one by one"
+- **Verdict:** QUALIFIED · ENFORCED (8 tests) · TESTED (random chains)
+- **As tested:** 1,000,000 random chains of up to six steps, through `collect` and `collect_batched`, no difference in names, types
+  or bits (journal 0030, `tests/lazy_view.rs`). Before, 45,260 of 200,000 differed.
+- **Scope:** steps that are valid one by one. Not summaries that stream, which have their own order of groups. A computed column
+  without rows is Float.
