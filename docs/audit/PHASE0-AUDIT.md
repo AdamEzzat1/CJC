@@ -91,7 +91,8 @@ builtins.** `oracles/` (Phase 0 step 6b) is the start of that oracle.
 
 ### A-02 [S0] `sort` with NaN returns unsorted, input-order-dependent output
 
-*Status 2026-12-20:* fixed in the runtime and in data frames (journals 0031 and 0032). Open in `cjc-vizor` and `cjc-abng`.
+*Status 2026-12-20:* fixed in the runtime and in data frames (journals 0031 and 0032) and in charts (journal 0033).
+Open in `cjc-abng`.
 
 - **Where:** `crates/cjc-runtime/src/builtins.rs:852`
   (`fa.partial_cmp(&fb).unwrap_or(Ordering::Equal)`).

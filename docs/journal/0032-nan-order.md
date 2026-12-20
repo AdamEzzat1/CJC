@@ -74,4 +74,4 @@ build without LTO:
 - `fdr_bh` and `bonferroni` turn a NaN p-value into 1 and count it as a test. R keeps it NaN and does not count it. Not changed.
 - `cut` puts a NaN into the highest bin. Not changed.
 - `sort` leaves strings in their old order without an error. Not changed.
-- The charts (`cjc-vizor`) and one sort in `cjc-abng` still treat NaN as equal to every number. A step chart with a NaN panics.
+- One sort in `cjc-abng` still treats NaN as equal to every number. So did the charts (`cjc-vizor`), fixed in journal 0033.

@@ -479,4 +479,10 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **Verdict:** QUALIFIED · ENFORCED (5 tests) · TESTED (SciPy and NumPy campaign)
 - **As tested:** 166,744 calls of 26 kinds on arrays with NaN of both signs, no difference (journal 0032, `oracles/ranks.py --nan`).
   NaN is the largest value in sorts and ranks, and a statistic of data with a NaN is NaN. Before, 65,364 differed.
-- **Scope:** the functions listed in journal 0032. Not charts, not `cjc-abng`.
+- **Scope:** the functions listed in journal 0032. Charts: see C-51. Not `cjc-abng`.
+
+### C-51 "A chart of data with missing values is the chart without them"
+- **Verdict:** QUALIFIED · ENFORCED (7 tests)
+- **As tested:** 40 random data sets in 21 kinds of chart, byte for byte (journal 0033, `tests/chart_nan.rs`). Lines, areas and steps have a
+  gap instead. Before, some charts panicked and others wrote `NaN` into the file.
+- **Scope:** rows where all values are missing. A row with one good value still counts for the range of its axis.
