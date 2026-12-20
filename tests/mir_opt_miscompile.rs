@@ -1,0 +1,215 @@
+//! `--mir-opt` must never change what a program computes (Phase 1 step 4,
+//! findings M1 and M2; `docs/program/PHASE1-STEP4-DESIGN.md`).
+//!
+//! M1: CSE merged two identical `let`s even when a variable the expression
+//! reads was reassigned in between. M2: LICM did not count `p.x = ..` as a
+//! write to `p`, and missed writes nested inside expression-position `if`,
+//! blocks and tail expressions, so it hoisted loads that then went stale. M3: loop unrolling spliced the
+//! body copies flat, so a `let` in the body leaked into the next copy and
+//! past the loop in top-level code.
+//!
+//! Every program runs four ways: AST eval, plain MIR, `--mir-opt` (CANA's
+//! plan) and the full default pass sequence. It then runs once per explicit
+//! pass order below, because CANA reorders passes by predicted benefit and
+//! a bug can depend on the order (CSE after loop unrolling sees the
+//! repeated `let`s that unrolling creates).
+
+type Outcome = Result<Vec<String>, String>;
+
+fn parse(src: &str) -> cjc_ast::Program {
+    let (program, diags) = cjc_parser::parse_source(src);
+    assert!(!diags.has_errors(), "parse errors in {src:?}");
+    program
+}
+
+fn run_eval(src: &str) -> Outcome {
+    let mut interp = cjc_eval::Interpreter::new(42);
+    interp.exec(&parse(src)).map(|_| interp.output.clone()).map_err(|e| format!("{e:?}"))
+}
+
+fn run_plain(src: &str) -> Outcome {
+    cjc_mir_exec::run_program_with_executor(&parse(src), 42)
+        .map(|(_, e)| e.output)
+        .map_err(|e| format!("{e:?}"))
+}
+
+fn run_cana(src: &str) -> Outcome {
+    cjc_mir_exec::run_program_optimized_with_executor(&parse(src), 42)
+        .map(|(_, e)| e.output)
+        .map_err(|e| format!("{e:?}"))
+}
+
+fn run_default(src: &str) -> Outcome {
+    cjc_mir_exec::run_program_monomorphized_with_executor(&parse(src), 42)
+        .map(|(_, e)| e.output)
+        .map_err(|e| format!("{e:?}"))
+}
+
+/// Lower to MIR, apply exactly `passes` in that order to every function,
+/// and run.
+fn run_passes(src: &str, passes: &[&str]) -> Outcome {
+    let program = parse(src);
+    let hir = cjc_hir::AstLowering::new().lower_program(&program);
+    let mut mir = cjc_mir::HirToMir::new().lower_program(&hir);
+    let passes: Vec<String> = passes.iter().map(|p| p.to_string()).collect();
+    for f in &mut mir.functions {
+        *f = cjc_mir::optimize::optimize_function_with_passes(f, &passes);
+    }
+    cjc_mir::escape::annotate_program(&mut mir);
+    let mut ex = cjc_mir_exec::MirExecutor::new(42);
+    ex.scan_ast_imports(&program);
+    ex.exec(&mir).map(|_| ex.output.clone()).map_err(|e| format!("{e:?}"))
+}
+
+const ORDERS: &[&[&str]] = &[
+    &["cse"],
+    &["licm"],
+    &["loop_unroll", "cse"],
+    &["loop_unroll", "licm", "cse"],
+    &["licm", "cse", "loop_unroll", "cse"],
+    &["constant_fold", "strength_reduce", "dce", "cse", "licm", "loop_unroll", "cf_round_2"],
+];
+
+/// Every pipeline must print `expected`.
+fn assert_all(src: &str, expected: &[&str]) {
+    let want: Outcome = Ok(expected.iter().map(|s| s.to_string()).collect());
+    assert_eq!(run_eval(src), want, "AST eval, program:\n{src}");
+    assert_eq!(run_plain(src), want, "plain MIR, program:\n{src}");
+    assert_eq!(run_cana(src), want, "--mir-opt, program:\n{src}");
+    assert_eq!(run_default(src), want, "default passes, program:\n{src}");
+    for order in ORDERS {
+        assert_eq!(run_passes(src, order), want, "passes {order:?}, program:\n{src}");
+    }
+}
+
+// ── M1: CSE across a reassignment ──────────────────────────────────────
+
+#[test]
+fn cse_does_not_merge_across_reassignment_top_level() {
+    // Printed `3, 3` under --mir-opt before the fix.
+    assert_all(
+        "let mut x = 1.0;\nlet a = x * 3.0;\nx = 2.0;\nlet b = x * 3.0;\nprint(a);\nprint(b);\n",
+        &["3", "6"],
+    );
+}
+
+#[test]
+fn cse_does_not_merge_across_reassignment_in_function() {
+    assert_all(
+        "fn f() -> f64 {\n let mut x = 1.0;\n let a = x * 3.0;\n x = 2.0;\n let b = x * 3.0;\n return a + b;\n}\nprint(f());\n",
+        &["9"],
+    );
+}
+
+#[test]
+fn cse_does_not_merge_across_a_write_inside_an_if() {
+    assert_all(
+        "let mut x = 1.0;\nlet a = x + 1.0;\nif a > 0.0 { x = 5.0; }\nlet b = x + 1.0;\nprint(a);\nprint(b);\n",
+        &["2", "6"],
+    );
+}
+
+#[test]
+fn cse_does_not_merge_across_a_field_write() {
+    assert_all(
+        "struct P { x: f64 }\nlet mut p = P { x: 1.0 };\nlet a = p.x;\np.x = 4.0;\nlet b = p.x;\nprint(a);\nprint(b);\n",
+        &["1", "4"],
+    );
+}
+
+#[test]
+fn cse_does_not_rename_a_shadowed_binding() {
+    // `b` is a duplicate of `a`, but a later `let b` rebinds the name:
+    // renaming every `b` to `a` would print 3 instead of 5.
+    assert_all(
+        "let x = 1.0;\nlet a = x * 3.0;\nlet b = x * 3.0;\nprint(b);\nlet b = 5.0;\nprint(b);\n",
+        &["3", "5"],
+    );
+}
+
+#[test]
+fn cse_still_merges_when_nothing_changed() {
+    // The pass must keep working: an unchanged duplicate is still merged,
+    // and output is unchanged either way.
+    assert_all(
+        "let x = 2.0;\nlet a = x * 3.0;\nlet b = x * 3.0;\nprint(a + b);\n",
+        &["12"],
+    );
+}
+
+// ── M2: LICM hoisting a load past a write it did not see ───────────────
+
+#[test]
+fn licm_does_not_hoist_a_field_read_past_a_field_write() {
+    // Printed 3 under --mir-opt before the fix.
+    assert_all(
+        "struct P { x: f64 }\nfn main() {\n let mut p = P { x: 1.0 };\n let mut s = 0.0;\n let mut i = 0;\n while i < 3 {\n  let v = p.x;\n  s = s + v;\n  p.x = p.x + 1.0;\n  i = i + 1;\n }\n print(s);\n}\n",
+        &["6"],
+    );
+}
+
+#[test]
+fn licm_does_not_hoist_past_a_write_in_an_if_expression() {
+    assert_all(
+        "fn main() {\n let mut x = 1.0;\n let mut s = 0.0;\n let mut i = 0;\n while i < 3 {\n  let v = x * 2.0;\n  s = s + v;\n  let t = if i < 10 { x = x + 1.0; 0.0 } else { 0.0 };\n  s = s + t;\n  i = i + 1;\n }\n print(s);\n}\n",
+        &["12"],
+    );
+}
+
+#[test]
+fn licm_does_not_hoist_past_an_index_write() {
+    assert_all(
+        "fn main() {\n let mut a = [1.0, 2.0];\n let mut s = 0.0;\n let mut i = 0;\n while i < 3 {\n  let v = a;\n  s = s + v[0];\n  a[0] = a[0] + 1.0;\n  i = i + 1;\n }\n print(s);\n}\n",
+        &["6"],
+    );
+}
+
+#[test]
+fn licm_hoisted_let_does_not_shadow_an_outer_name_top_level() {
+    // In `__main` lets bind by name. Hoisting `let y = 10.0` out of the
+    // loop must not change what the first iteration reads.
+    //
+    // Loop unrolling used to splice body copies flat, so the copy's
+    // `let y` leaked: every pipeline with `loop_unroll` printed 31, 10.
+    let src = "let y = 1.0;\nlet mut s = 0.0;\nlet mut i = 0;\nwhile i < 2 {\n s = s + y;\n let y = 10.0;\n s = s + y;\n i = i + 1;\n}\nprint(s);\nprint(y);\n";
+    assert_all(src, &["22", "1"]);
+}
+
+#[test]
+fn unrolled_body_let_does_not_leak_into_the_next_copy() {
+    // The body reads `t` (outer) before its own `let t`; the second
+    // unrolled copy must still see the outer `t`.
+    assert_all(
+        "let t = 1.0;\nlet mut s = 0.0;\nlet mut i = 0;\nwhile i < 3 {\n s = s + t;\n let t = 100.0;\n s = s + t;\n i = i + 1;\n}\nprint(s);\n",
+        &["303"],
+    );
+}
+
+#[test]
+fn loop_with_break_in_if_expression_is_not_unrolled_wrongly() {
+    assert_all(
+        "fn main() {\n let mut s = 0;\n let mut i = 0;\n while i < 4 {\n  let t = if i == 2 { break; 0 } else { 1 };\n  s = s + t;\n  i = i + 1;\n }\n print(s);\n}\n",
+        &["2"],
+    );
+}
+
+#[test]
+fn licm_still_hoists_a_true_invariant() {
+    assert_all(
+        "fn main() {\n let k = 3.0;\n let mut s = 0.0;\n let mut i = 0;\n while i < 4 {\n  let c = k * 2.0;\n  s = s + c;\n  i = i + 1;\n }\n print(s);\n}\n",
+        &["24"],
+    );
+}
+
+// ── Determinism ────────────────────────────────────────────────────────
+
+#[test]
+fn optimized_output_is_identical_across_repeated_runs() {
+    let src = "struct P { x: f64 }\nfn main() {\n let mut p = P { x: 0.1 };\n let mut s = 0.0;\n let mut i = 0;\n while i < 5 {\n  let v = p.x * 3.0;\n  s = s + v;\n  p.x = p.x + 0.1;\n  i = i + 1;\n }\n print(s);\n}\n";
+    let first = run_cana(src);
+    for _ in 0..5 {
+        assert_eq!(run_cana(src), first);
+    }
+    assert_eq!(first, run_plain(src));
+}
+

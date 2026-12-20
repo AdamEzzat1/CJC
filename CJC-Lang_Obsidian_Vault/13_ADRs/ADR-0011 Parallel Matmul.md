@@ -51,3 +51,10 @@ Tests comparing serial-vs-parallel must use approximate equality, not bit-equali
 - [[Tensor Runtime]]
 - [[Determinism Contract]]
 - [[ADR Index]]
+
+## Superseded in part by ADR-0059 (2026-12-15)
+
+The size- and feature-dependent path selection (Kahan below 64, tiled, row-parallel Kahan,
+banded) is replaced by one reduction structure: [[ADR-0059 Fixed-Tree Matmul Reduction]].
+Parallelism remains feature-gated, now over fixed 64-row bands that cannot change any entry's
+bits. The `BinnedAccumulatorF64` per-cell design proposed above was never the shipped path.

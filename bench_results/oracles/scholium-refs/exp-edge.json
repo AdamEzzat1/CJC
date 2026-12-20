@@ -1,0 +1,128 @@
+[
+ {
+  "inputs": [
+   [
+    0.0
+   ]
+  ],
+  "reference": [
+   1.0
+  ],
+  "condition": [
+   0.0
+  ],
+  "label": "x=0.0 (oracles/exp-edge, mpmath double-double hi)"
+ },
+ {
+  "inputs": [
+   [
+    1e-300
+   ]
+  ],
+  "reference": [
+   1.0
+  ],
+  "condition": [
+   0.0
+  ],
+  "label": "x=1e-300 (oracles/exp-edge, mpmath double-double hi)"
+ },
+ {
+  "inputs": [
+   [
+    0.5
+   ]
+  ],
+  "reference": [
+   1.6487212707001282
+  ],
+  "condition": [
+   0.0
+  ],
+  "label": "x=0.5 (oracles/exp-edge, mpmath double-double hi)"
+ },
+ {
+  "inputs": [
+   [
+    1.0
+   ]
+  ],
+  "reference": [
+   2.718281828459045
+  ],
+  "condition": [
+   0.0
+  ],
+  "label": "x=1.0 (oracles/exp-edge, mpmath double-double hi)"
+ },
+ {
+  "inputs": [
+   [
+    20.0
+   ]
+  ],
+  "reference": [
+   485165195.4097903
+  ],
+  "condition": [
+   0.0
+  ],
+  "label": "x=20.0 (oracles/exp-edge, mpmath double-double hi)"
+ },
+ {
+  "inputs": [
+   [
+    700.0
+   ]
+  ],
+  "reference": [
+   1.0142320547350045e+304
+  ],
+  "condition": [
+   0.0
+  ],
+  "label": "x=700.0 (oracles/exp-edge, mpmath double-double hi)"
+ },
+ {
+  "inputs": [
+   [
+    709.7
+   ]
+  ],
+  "reference": [
+   1.6549840276802644e+308
+  ],
+  "condition": [
+   0.0
+  ],
+  "label": "x=709.7 (oracles/exp-edge, mpmath double-double hi)"
+ },
+ {
+  "inputs": [
+   [
+    -708.0
+   ]
+  ],
+  "reference": [
+   3.307553003638408e-308
+  ],
+  "condition": [
+   0.0
+  ],
+  "label": "x=-708.0 (oracles/exp-edge, mpmath double-double hi)"
+ },
+ {
+  "inputs": [
+   [
+    -745.0
+   ]
+  ],
+  "reference": [
+   5e-324
+  ],
+  "condition": [
+   0.0
+  ],
+  "label": "x=-745.0 (oracles/exp-edge, mpmath double-double hi)"
+ }
+]

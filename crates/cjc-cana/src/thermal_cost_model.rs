@@ -31,6 +31,7 @@ use cjc_mir::MirProgram;
 
 use crate::cost_model::{CostEstimate, CostModel, CostQuery};
 use crate::features::CanaFeatures;
+use crate::legality::{pass_safety_tier, PassSafetyTier};
 use crate::pressure::PressurePredictor;
 
 // ---------------------------------------------------------------------------
@@ -61,6 +62,13 @@ pub const THERMALLY_AGGRESSIVE_PASSES: &[&str] = &[
     "specialize",
     "monomorphize",
 ];
+
+/// Whether thermal pressure may influence whether `pass_name` runs: only
+/// passes classified [`PassSafetyTier::Universal`] (structurally unable to
+/// change a reduction, so float-exact).
+pub fn thermal_may_steer(pass_name: &str) -> bool {
+    pass_safety_tier(pass_name) == PassSafetyTier::Universal
+}
 
 // ---------------------------------------------------------------------------
 // The wrapper
@@ -123,8 +131,15 @@ impl<M: CostModel, P: PressurePredictor> CostModel for ThermalAwareCostModel<M, 
 
         match query {
             CostQuery::PassBenefit { function_name, pass_name } => {
-                // Only adjust for thermally-aggressive passes.
-                if !THERMALLY_AGGRESSIVE_PASSES.contains(pass_name) {
+                // Only adjust for thermally-aggressive passes, and only for
+                // those that cannot change a float result (`Universal`): the
+                // thermal-layer contract (DAPP Phase 1 step 3) lets thermal
+                // pressure choose among bit-preserving passes only, so it can
+                // never decide whether a reassociating pass (a real
+                // `vectorize`) runs.
+                if !THERMALLY_AGGRESSIVE_PASSES.contains(pass_name)
+                    || !thermal_may_steer(pass_name)
+                {
                     return base;
                 }
                 let thermal_map = self.pressure.predict_thermal(program, features);
@@ -157,7 +172,8 @@ impl<M: CostModel, P: PressurePredictor> CostModel for ThermalAwareCostModel<M, 
     }
 
     fn version(&self) -> u32 {
-        1
+        // 2: the penalty applies only to `Universal` passes (Phase 1 step 3).
+        2
     }
 }
 
@@ -279,6 +295,25 @@ mod tests {
     }
 
     #[test]
+    fn wrapper_never_steers_a_pass_that_can_change_floats() {
+        // `vectorize`, `specialize`, `monomorphize` are thermally aggressive
+        // but not `Universal`: pressure must leave their estimate unchanged.
+        let p = empty_program();
+        let f = extract(&p);
+        let model = ThermalAwareCostModel::new(ConstantCostModel, FixedThermalPredictor {
+            thermal: 0.99,
+        });
+        for &pass in THERMALLY_AGGRESSIVE_PASSES {
+            let q = CostQuery::PassBenefit { function_name: "main", pass_name: pass };
+            let CostEstimate::Estimated { value, .. } = model.query(&p, &f, &q) else { panic!() };
+            let want = if thermal_may_steer(pass) { 0.25 } else { 0.5 };
+            assert_eq!(value, want, "{pass}");
+        }
+        assert!(thermal_may_steer("loop_unroll"));
+        assert!(!thermal_may_steer("vectorize"));
+    }
+
+    #[test]
     fn wrapper_does_not_penalize_non_thermally_aggressive_passes() {
         let p = empty_program();
         let f = extract(&p);
@@ -362,7 +397,9 @@ mod tests {
     fn wrapper_identifies_itself_for_audit() {
         let model = ThermalAwareCostModel::new(NullCostModel, NullPressurePredictor);
         assert_eq!(model.name(), "thermal_aware");
-        assert_eq!(model.version(), 1);
+        // 2 since Phase 1 step 3: the penalty no longer applies to passes that
+        // are not `Universal`, so estimates for them changed.
+        assert_eq!(model.version(), 2);
     }
 
     #[test]

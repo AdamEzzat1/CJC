@@ -1,0 +1,19 @@
+gate: 2 variants bit-identical to the library kernel (serial and banded)
+rounds=15; median CI = order statistics 4..12 (1-based)
+case       variant             median  GFLOP/s   ratio          95% CI  verdict
+s32        c0                  2.78us    23.59   1.000   1.000-1.000    champion
+s32        h1-hybrid           2.90us    22.61   1.006   0.877-1.078    noise
+s64        c0                 25.65us    20.44   1.000   1.000-1.000    champion
+s64        h1-hybrid          27.33us    19.18   1.012   0.857-1.279    noise
+s128       c0                301.94us    13.89   1.000   1.000-1.000    champion
+s128       h1-hybrid         207.85us    20.18   0.698   0.585-1.090    noise
+s256       c0                 1.619ms    20.72   1.000   1.000-1.000    champion
+s256       h1-hybrid          1.441ms    23.29   0.884   0.855-0.972    BETTER
+s512       c0                15.498ms    17.32   1.000   1.000-1.000    champion
+s512       h1-hybrid         17.986ms    14.93   1.276   1.012-1.386    worse
+t4:256     c0                918.91us    36.52   1.000   1.000-1.000    champion
+t4:256     h1-hybrid         837.95us    40.04   0.872   0.778-1.054    noise
+t8:256     c0                660.91us    50.77   1.000   1.000-1.000    champion
+t8:256     h1-hybrid         564.28us    59.46   0.877   0.833-0.915    BETTER
+t8:512     c0                 3.833ms    70.03   1.000   1.000-1.000    champion
+t8:512     h1-hybrid          3.845ms    69.81   0.994   0.946-1.017    noise

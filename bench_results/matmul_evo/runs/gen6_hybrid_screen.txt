@@ -1,0 +1,33 @@
+gate: 5 variants bit-identical to the library kernel (serial and banded)
+rounds=21; median CI = order statistics 6..16 (1-based)
+case       variant             median  GFLOP/s   ratio          95% CI  verdict
+t8:256     c0                673.89us    49.79   1.000   1.000-1.000    champion
+t8:256     c0-aa             661.47us    50.73   1.010   0.947-1.050    A/A ok
+t8:256     h1-hybrid         591.36us    56.74   0.882   0.826-0.955    BETTER
+t8:256     h1-c3             739.42us    45.38   1.013   0.954-1.073    noise
+t8:256     h1-c8             621.90us    53.95   0.936   0.889-0.987    BETTER
+t4:256     c0                 1.319ms    25.44   1.000   1.000-1.000    champion
+t4:256     c0-aa              1.496ms    22.44   0.969   0.883-1.128    A/A ok
+t4:256     h1-hybrid          1.136ms    29.55   0.983   0.746-1.088    noise
+t4:256     h1-c3              1.279ms    26.23   0.983   0.741-1.105    noise
+t4:256     h1-c8              1.327ms    25.29   0.930   0.898-1.097    noise
+t2:256     c0                 1.422ms    23.60   1.000   1.000-1.000    champion
+t2:256     c0-aa              1.344ms    24.96   0.988   0.820-1.043    A/A ok
+t2:256     h1-hybrid          1.273ms    26.36   0.993   0.807-1.194    noise
+t2:256     h1-c3              1.345ms    24.94   1.004   0.773-1.317    noise
+t2:256     h1-c8              1.332ms    25.18   0.950   0.882-1.266    noise
+s256       c0                 1.654ms    20.29   1.000   1.000-1.000    champion
+s256       c0-aa              1.713ms    19.59   0.976   0.842-1.133    A/A ok
+s256       h1-hybrid          1.629ms    20.60   0.910   0.725-1.140    noise
+s256       h1-c3              1.633ms    20.55   0.988   0.763-1.249    noise
+s256       h1-c8              1.573ms    21.33   0.939   0.779-1.141    noise
+s128       c0                179.83us    23.32   1.000   1.000-1.000    champion
+s128       c0-aa             173.55us    24.17   0.970   0.904-1.074    A/A ok
+s128       h1-hybrid         188.56us    22.24   1.045   0.914-1.100    noise
+s128       h1-c3             169.56us    24.74   0.926   0.852-1.012    noise
+s128       h1-c8             181.74us    23.08   0.970   0.909-1.098    noise
+t8:512     c0                 3.655ms    73.45   1.000   1.000-1.000    champion
+t8:512     c0-aa              3.655ms    73.45   0.977   0.958-1.031    A/A ok
+t8:512     h1-hybrid          3.629ms    73.96   0.995   0.938-1.017    noise
+t8:512     h1-c3              3.578ms    75.01   1.004   0.972-1.020    noise
+t8:512     h1-c8              3.769ms    71.22   1.023   0.998-1.069    noise

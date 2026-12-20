@@ -147,6 +147,23 @@ impl LiquidConfig {
                 ),
             });
         }
+        // Stability gate. Each step is h_new = (1 - g)·h + g·act with
+        // g = dt/τ ∈ [dt/tau_max, dt/tau_min] and |act| ≤ 1. For g ≤ 2,
+        // |1 - g| ≤ 1 and |h| grows by at most ~2 per step, so it stays
+        // finite; for g > 2 explicit Euler amplifies h by up to g - 1 > 1
+        // every step and overflows (to ±inf, then inf - inf = NaN, which
+        // reaches τ through W_tau_h · h). A finite ratio is not enough:
+        // the fuzzer found dt/tau_min = 1.3e306, finite and accepted, NaN
+        // after three steps.
+        const MAX_STABLE_STEP: f64 = 2.0;
+        if dt_over_tau_min > MAX_STABLE_STEP {
+            return Err(CronosGanError::InvalidConfig {
+                detail: format!(
+                    "LiquidConfig: dt/tau_min = {}/{} = {} exceeds {} (explicit Euler on h is unstable: |h| grows without bound); pick smaller dt or larger tau_min",
+                    self.dt, self.tau_min, dt_over_tau_min, MAX_STABLE_STEP
+                ),
+            });
+        }
         // Phase 7a.1: init_scale magnitude gate. Astronomical init
         // values (e.g. 1e241) produce parameter matrices whose entries
         // overflow as soon as they multiply each other in subsequent
@@ -562,6 +579,49 @@ mod tests {
             }
             other => panic!("expected InvalidConfig, got {:?}", other),
         }
+    }
+
+    /// The config the bolero fuzzer found on 2026-12-16
+    /// (`BOLERO_RANDOM_SEED=263443645322419550294474056093188758229`):
+    /// dt/tau_min = 1.3e306 is finite, so the overflow gate passed it, but
+    /// explicit Euler with a step that large blew h up to ±inf and τ to
+    /// NaN within four steps. Now rejected by the stability gate.
+    #[test]
+    fn invalid_config_unstable_step_fuzz_2026_12_16() {
+        let cfg = LiquidConfig {
+            state_dim: 2,
+            input_dim: 2,
+            output_dim: 2,
+            dt: 4.440_244_285_369_512_5e275,
+            tau_min: 3.362_131_942_652_321e-31,
+            tau_max: 1.944_082_089_027_302e49,
+            init_scale: 0.000_182_453_816_955_221,
+        };
+        let err = LiquidNetwork::from_seed(cfg, CronosSeed(42)).unwrap_err();
+        match err {
+            CronosGanError::InvalidConfig { detail } => {
+                assert!(detail.contains("dt/tau_min") && detail.contains("unstable"), "{detail}");
+            }
+            other => panic!("expected InvalidConfig, got {:?}", other),
+        }
+    }
+
+    /// The stability bound is inclusive: dt/tau_min = 2 is accepted and
+    /// stays finite over a long rollout; just above 2 is rejected.
+    #[test]
+    fn stability_bound_is_two() {
+        let ok = LiquidConfig::new(4, 2, 1).with_dt(0.1).with_tau_bounds(0.05, 5.0);
+        let model = LiquidNetwork::from_seed(ok, CronosSeed(7)).unwrap();
+        let inputs: Vec<f64> = (0..2 * 500).map(|i| (i as f64 * 0.37).sin()).collect();
+        let r = model.rollout(&LiquidState::zeros(4), &inputs).unwrap();
+        assert!(r.states.iter().all(|s| s.h.iter().all(|h| h.is_finite())));
+        assert!(r.time_constants.iter().all(|tc| tc.tau.iter().all(|t| t.is_finite())));
+
+        let bad = LiquidConfig::new(4, 2, 1).with_dt(0.1).with_tau_bounds(0.0499, 5.0);
+        assert!(matches!(
+            LiquidNetwork::from_seed(bad, CronosSeed(7)),
+            Err(CronosGanError::InvalidConfig { .. })
+        ));
     }
 
     /// Phase 7a.1: init_scale outside the supported [1e-10, 1e10]

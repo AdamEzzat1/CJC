@@ -1,0 +1,100 @@
+[
+ {
+  "inputs": [
+   [
+    1e-300
+   ]
+  ],
+  "reference": [
+   1e-300
+  ],
+  "condition": [
+   0.0
+  ],
+  "label": "x=1e-300 (oracles/log1p-edge, mpmath double-double hi)"
+ },
+ {
+  "inputs": [
+   [
+    1e-17
+   ]
+  ],
+  "reference": [
+   1e-17
+  ],
+  "condition": [
+   0.0
+  ],
+  "label": "x=1e-17 (oracles/log1p-edge, mpmath double-double hi)"
+ },
+ {
+  "inputs": [
+   [
+    1e-08
+   ]
+  ],
+  "reference": [
+   9.999999950000001e-09
+  ],
+  "condition": [
+   0.0
+  ],
+  "label": "x=1e-08 (oracles/log1p-edge, mpmath double-double hi)"
+ },
+ {
+  "inputs": [
+   [
+    0.5
+   ]
+  ],
+  "reference": [
+   0.4054651081081644
+  ],
+  "condition": [
+   0.0
+  ],
+  "label": "x=0.5 (oracles/log1p-edge, mpmath double-double hi)"
+ },
+ {
+  "inputs": [
+   [
+    -0.5
+   ]
+  ],
+  "reference": [
+   -0.6931471805599453
+  ],
+  "condition": [
+   0.0
+  ],
+  "label": "x=-0.5 (oracles/log1p-edge, mpmath double-double hi)"
+ },
+ {
+  "inputs": [
+   [
+    -0.9999999999
+   ]
+  ],
+  "reference": [
+   -23.02585084720009
+  ],
+  "condition": [
+   0.0
+  ],
+  "label": "x=-0.9999999999 (oracles/log1p-edge, mpmath double-double hi)"
+ },
+ {
+  "inputs": [
+   [
+    1e+300
+   ]
+  ],
+  "reference": [
+   690.7755278982137
+  ],
+  "condition": [
+   0.0
+  ],
+  "label": "x=1e+300 (oracles/log1p-edge, mpmath double-double hi)"
+ }
+]

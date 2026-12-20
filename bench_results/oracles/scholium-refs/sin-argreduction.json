@@ -1,0 +1,86 @@
+[
+ {
+  "inputs": [
+   [
+    1e-08
+   ]
+  ],
+  "reference": [
+   1e-08
+  ],
+  "condition": [
+   0.0
+  ],
+  "label": "x=1e-08 (oracles/sin-argreduction, mpmath double-double hi)"
+ },
+ {
+  "inputs": [
+   [
+    1.0
+   ]
+  ],
+  "reference": [
+   0.8414709848078965
+  ],
+  "condition": [
+   0.0
+  ],
+  "label": "x=1.0 (oracles/sin-argreduction, mpmath double-double hi)"
+ },
+ {
+  "inputs": [
+   [
+    3.141592653589793
+   ]
+  ],
+  "reference": [
+   1.2246467991473532e-16
+  ],
+  "condition": [
+   0.0
+  ],
+  "label": "x=3.141592653589793 (oracles/sin-argreduction, mpmath double-double hi)"
+ },
+ {
+  "inputs": [
+   [
+    100000.0
+   ]
+  ],
+  "reference": [
+   0.03574879797201651
+  ],
+  "condition": [
+   0.0
+  ],
+  "label": "x=100000.0 (oracles/sin-argreduction, mpmath double-double hi)"
+ },
+ {
+  "inputs": [
+   [
+    1000000000000000.0
+   ]
+  ],
+  "reference": [
+   0.8582727931702359
+  ],
+  "condition": [
+   0.0
+  ],
+  "label": "x=1000000000000000.0 (oracles/sin-argreduction, mpmath double-double hi)"
+ },
+ {
+  "inputs": [
+   [
+    1e+22
+   ]
+  ],
+  "reference": [
+   -0.8522008497671888
+  ],
+  "condition": [
+   0.0
+  ],
+  "label": "x=1e+22 (oracles/sin-argreduction, mpmath double-double hi)"
+ }
+]

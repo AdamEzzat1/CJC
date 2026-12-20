@@ -1,0 +1,38 @@
+{
+ "schema": "cjc-oracle-case/1",
+ "id": "sigmoid-grad-tail",
+ "area": "autodiff",
+ "op": "sigmoid_grad",
+ "inputs": {
+  "x": {
+   "dtype": "f64",
+   "shape": [
+    6
+   ],
+   "bits": [
+    "c044000000000000",
+    "c034000000000000",
+    "0000000000000000",
+    "3ff0000000000000",
+    "4034000000000000",
+    "4044000000000000"
+   ]
+  }
+ },
+ "teachers": [
+  "julia",
+  "torch",
+  "jax"
+ ],
+ "tolerance": {
+  "metric": "ulp",
+  "max": 4.0,
+  "why": "sigma'(x) = sigma(x) sigma(-x) evaluated from x is well conditioned (|x sigma''/sigma'| <= |x|); a few ulps is achievable. s(1-s) from the output cancels for x >~ 18 (Scholium job 0001)."
+ },
+ "notes": "Scholium job 0001 (open): CJC expected to be BEHIND at x = 20, 40.",
+ "reference": "mpmath",
+ "params": {},
+ "outputs": [
+  "y"
+ ]
+}

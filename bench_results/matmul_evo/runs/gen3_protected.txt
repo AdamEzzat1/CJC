@@ -1,0 +1,27 @@
+gate: 3 variants bit-identical to the library kernel (serial and banded)
+rounds=15; median CI = order statistics 4..12 (1-based)
+case       variant             median  GFLOP/s   ratio          95% CI  verdict
+s32        c0                  2.79us    23.49   1.000   1.000-1.000    champion
+s32        c0-aa               2.63us    24.89   0.952   0.890-1.064    A/A ok
+s32        h1-hybrid           2.71us    24.15   0.985   0.937-1.082    noise
+s64        c0                 23.48us    22.33   1.000   1.000-1.000    champion
+s64        c0-aa              21.82us    24.03   0.906   0.793-0.982    A/A FAIL: case VOID
+s64        h1-hybrid          21.70us    24.16   0.884   0.781-1.054    void
+s128       c0                223.55us    18.76   1.000   1.000-1.000    champion
+s128       c0-aa             216.25us    19.40   0.964   0.913-1.157    A/A ok
+s128       h1-hybrid         212.50us    19.74   0.887   0.710-1.159    noise
+s256       c0                 1.672ms    20.07   1.000   1.000-1.000    champion
+s256       c0-aa              1.602ms    20.95   0.954   0.797-1.238    A/A ok
+s256       h1-hybrid          1.469ms    22.84   0.868   0.706-1.071    noise
+s512       c0                12.994ms    20.66   1.000   1.000-1.000    champion
+s512       c0-aa             12.057ms    22.26   0.900   0.782-1.008    A/A ok
+s512       h1-hybrid         12.619ms    21.27   0.997   0.843-1.132    noise
+t4:256     c0                869.32us    38.60   1.000   1.000-1.000    champion
+t4:256     c0-aa             876.79us    38.27   1.016   0.973-1.056    A/A ok
+t4:256     h1-hybrid         770.97us    43.52   0.879   0.817-0.948    BETTER
+t8:256     c0                693.21us    48.40   1.000   1.000-1.000    champion
+t8:256     c0-aa             688.54us    48.73   0.977   0.861-1.011    A/A ok
+t8:256     h1-hybrid         639.38us    52.48   0.866   0.786-0.922    BETTER
+t8:512     c0                 6.318ms    42.49   1.000   1.000-1.000    champion
+t8:512     c0-aa              6.267ms    42.83   0.993   0.820-1.130    A/A ok
+t8:512     h1-hybrid          6.264ms    42.86   0.907   0.853-1.138    noise

@@ -105,6 +105,8 @@ pub mod sparse;
 pub mod sparse_solvers;
 /// L2-cache-friendly tiled matrix multiplication engine.
 pub mod tensor_tiled;
+
+pub mod fixed_tree;
 /// AVX2 SIMD kernels for element-wise and unary tensor operations.
 pub mod tensor_simd;
 /// Tensor memory pool for reducing allocation pressure in hot loops.
@@ -162,6 +164,9 @@ pub mod profile;
 /// (thread caps, thermal profiles, batch sizing, audit depth) plus a
 /// wall-clock-free energy estimate. The "green compute" control surface.
 pub mod runtime_policy;
+/// Partition and schedule: work splits fixed by the problem, concurrency chosen
+/// by the thermal policy (DAPP Phase 1 step 3, the thermal-layer contract).
+pub mod schedule;
 /// Phase 2b — typed-ID newtypes for ML metadata. Currently provides
 /// only `ParamIdx`, used by `crate::ml::AdamState` and `SgdState`.
 pub mod idx;

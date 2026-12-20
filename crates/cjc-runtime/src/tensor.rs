@@ -43,7 +43,6 @@ use cjc_repro::dmath::DetMath;
 use cjc_repro::Rng;
 
 use crate::accumulator::{binned_sum_f64, BinnedAccumulatorF64};
-use cjc_repro::KahanAccumulatorF64;
 
 use crate::accumulator;
 use crate::buffer::Buffer;
@@ -51,7 +50,6 @@ use crate::dispatch;
 use crate::error::RuntimeError;
 use crate::kernel as kernel_fns;
 use crate::tensor_simd::{self, BinOp, UnaryOp};
-use crate::tensor_tiled::TiledMatmul;
 
 // ---------------------------------------------------------------------------
 // 2. Tensor Runtime
@@ -102,6 +100,27 @@ impl Tensor {
         shape.iter().product()
     }
 
+    /// Element count of an untrusted `shape`, or `None` if the shape cannot
+    /// be represented: the product of its nonzero dimensions overflows
+    /// `usize`. That bound also covers every stride (`compute_strides`
+    /// multiplies suffixes of the shape), so a shape accepted here can be
+    /// stored without overflow even when it contains a zero dimension.
+    ///
+    /// The fallible constructors use this instead of `shape_numel`, whose
+    /// plain product panics on overflow in debug builds and wraps in release.
+    fn checked_shape_numel(shape: &[usize]) -> Option<usize> {
+        let mut nonzero_product = 1usize;
+        let mut has_zero = false;
+        for &d in shape {
+            if d == 0 {
+                has_zero = true;
+            } else {
+                nonzero_product = nonzero_product.checked_mul(d)?;
+            }
+        }
+        Some(if has_zero { 0 } else { nonzero_product })
+    }
+
     /// Create a tensor filled with zeros.
     pub fn zeros(shape: &[usize]) -> Self {
         let numel = Self::shape_numel(shape);
@@ -140,7 +159,11 @@ impl Tensor {
     /// Create a tensor from raw data and a shape. Returns an error if the
     /// number of elements does not match the shape.
     pub fn from_vec(data: Vec<f64>, shape: &[usize]) -> Result<Self, RuntimeError> {
-        let numel = Self::shape_numel(shape);
+        // An unrepresentable shape can never match a real buffer.
+        let numel = Self::checked_shape_numel(shape).ok_or(RuntimeError::ShapeMismatch {
+            expected: usize::MAX,
+            got: data.len(),
+        })?;
         if data.len() != numel {
             return Err(RuntimeError::ShapeMismatch {
                 expected: numel,
@@ -345,7 +368,10 @@ impl Tensor {
     /// Reshape to `new_shape`. The new shape must have the same total number
     /// of elements. The returned tensor **shares** the underlying buffer.
     pub fn reshape(&self, new_shape: &[usize]) -> Result<Tensor, RuntimeError> {
-        let new_numel = Self::shape_numel(new_shape);
+        let new_numel = Self::checked_shape_numel(new_shape).ok_or(RuntimeError::ShapeMismatch {
+            expected: self.len(),
+            got: usize::MAX,
+        })?;
         if new_numel != self.len() {
             return Err(RuntimeError::ShapeMismatch {
                 expected: self.len(),
@@ -372,8 +398,10 @@ impl Tensor {
     ) -> Result<Tensor, RuntimeError> {
         if self.shape == other.shape && self.is_contiguous() && other.is_contiguous() {
             // Fast path: same shape, both contiguous — borrow without cloning
-            let a = self.buffer.borrow_data();
-            let b = other.buffer.borrow_data();
+            // Trim to len(): a contiguous view (e.g. row 0 of a batch) may
+            // sit on a longer buffer.
+            let a = &self.buffer.borrow_data()[..self.len()];
+            let b = &other.buffer.borrow_data()[..other.len()];
             let data: Vec<f64> = a.iter().zip(b.iter()).map(|(&x, &y)| op(x, y)).collect();
             return Ok(Tensor {
                 buffer: Buffer::from_vec(data),
@@ -468,9 +496,10 @@ impl Tensor {
     ) -> Result<Tensor, RuntimeError> {
         if self.shape == other.shape && self.is_contiguous() && other.is_contiguous() {
             // SIMD fast path: same shape, both contiguous
-            let a = self.buffer.borrow_data();
-            let b = other.buffer.borrow_data();
-            let data = tensor_simd::simd_binop(&a, &b, op);
+            // Trim to len(): a contiguous view may sit on a longer buffer.
+            let a = &self.buffer.borrow_data()[..self.len()];
+            let b = &other.buffer.borrow_data()[..other.len()];
+            let data = tensor_simd::simd_binop(a, b, op);
             return Ok(Tensor {
                 buffer: Buffer::from_vec(data),
                 shape: self.shape.clone(),
@@ -514,9 +543,9 @@ impl Tensor {
             ));
         }
         if self.is_contiguous() && b.is_contiguous() && c.is_contiguous() {
-            let a_data = self.buffer.borrow_data();
-            let b_data = b.buffer.borrow_data();
-            let c_data = c.buffer.borrow_data();
+            let a_data = &self.buffer.borrow_data()[..self.len()];
+            let b_data = &b.buffer.borrow_data()[..b.len()];
+            let c_data = &c.buffer.borrow_data()[..c.len()];
             let n = a_data.len();
             let mut out = vec![0.0f64; n];
             // Software FMA: a*b + c (two roundings — NOT hardware FMA which uses one rounding).
@@ -548,8 +577,8 @@ impl Tensor {
             ));
         }
         if self.is_contiguous() && y.is_contiguous() {
-            let x_data = self.buffer.borrow_data();
-            let y_data = y.buffer.borrow_data();
+            let x_data = &self.buffer.borrow_data()[..self.len()];
+            let y_data = &y.buffer.borrow_data()[..y.len()];
             let n = x_data.len();
             let mut out = vec![0.0f64; n];
             for i in 0..n {
@@ -575,9 +604,9 @@ impl Tensor {
             ));
         }
         if self.is_contiguous() && b.is_contiguous() && c.is_contiguous() {
-            let a_data = self.buffer.borrow_data();
-            let b_data = b.buffer.borrow_data();
-            let c_data = c.buffer.borrow_data();
+            let a_data = &self.buffer.borrow_data()[..self.len()];
+            let b_data = &b.buffer.borrow_data()[..b.len()];
+            let c_data = &c.buffer.borrow_data()[..c.len()];
             let n = a_data.len();
             let mut out = vec![0.0f64; n];
             for i in 0..n {
@@ -604,8 +633,8 @@ impl Tensor {
             ));
         }
         if self.is_contiguous() && b.is_contiguous() {
-            let a_data = self.buffer.borrow_data();
-            let b_data = b.buffer.borrow_data();
+            let a_data = &self.buffer.borrow_data()[..self.len()];
+            let b_data = &b.buffer.borrow_data()[..b.len()];
             let n = a_data.len();
             let mut out = vec![0.0f64; n];
             for i in 0..n {
@@ -680,24 +709,32 @@ impl Tensor {
 
     /// Sum of all elements (binned accumulation — order-invariant, deterministic).
     pub fn sum(&self) -> f64 {
-        let data = self.buffer.borrow_data();
-        binned_sum_f64(&data)
+        self.binned_sum()
     }
 
     /// Sum of all elements using BinnedAccumulator (order-invariant, deterministic).
     ///
     /// Bit-identical results regardless of element ordering or reduction schedule.
     pub fn binned_sum(&self) -> f64 {
-        let data = self.buffer.borrow_data();
-        accumulator::binned_sum_f64(&data)
+        // Sum the tensor's logical elements. Reading the raw buffer summed everything
+        // in it, which is wrong for slice and broadcast views (and for buffers with
+        // spare capacity).
+        if self.is_contiguous() {
+            let data = self.buffer.borrow_data();
+            return accumulator::binned_sum_f64(&data[..self.len()]);
+        }
+        accumulator::binned_sum_f64(&self.to_vec())
     }
 
     /// Sum with dispatched strategy based on execution context.
     ///
     /// Uses Kahan in serial mode, Binned in parallel/@nogc/strict/linalg mode.
     pub fn dispatched_sum(&self, ctx: &dispatch::ReductionContext) -> f64 {
-        let data = self.buffer.borrow_data();
-        dispatch::dispatch_sum_f64(&data, ctx)
+        if self.is_contiguous() {
+            let data = self.buffer.borrow_data();
+            return dispatch::dispatch_sum_f64(&data[..self.len()], ctx);
+        }
+        dispatch::dispatch_sum_f64(&self.to_vec(), ctx)
     }
 
     /// Mean of all elements (binned sum / count).
@@ -743,6 +780,9 @@ impl Tensor {
         let out_strides = Self::compute_strides(&out_shape);
 
         let data = self.to_vec();
+        // `data` is in logical row-major order (to_vec applies offset and strides),
+        // so index it with logical strides, not the view's physical ones.
+        let logical_strides = Self::compute_strides(&self.shape);
         let axis_len = self.shape[axis];
         let mut result = vec![0.0f64; out_numel];
 
@@ -761,10 +801,10 @@ impl Tensor {
             let mut acc = BinnedAccumulatorF64::new();
             for k in 0..axis_len {
                 // Compute input flat index with indices[axis] = k
-                let mut flat = self.offset;
+                let mut flat = 0;
                 for d in 0..ndim {
                     let idx = if d == axis { k } else { indices[d] };
-                    flat += idx * self.strides[d];
+                    flat += idx * logical_strides[d];
                 }
                 acc.add(data[flat]);
             }
@@ -906,132 +946,28 @@ impl Tensor {
             });
         }
 
-        let a = self.to_vec();
-        let b = other.to_vec();
-
-        // Parallel path (Mode A): parallelize over output rows when the parallel
-        // feature is enabled and the matrix is large enough (>= 256 in any dim).
-        #[cfg(feature = "parallel")]
-        {
-            if m >= 256 || n >= 256 || k >= 256 {
-                return Self::matmul_parallel_mode_a(&a, &b, m, n, k);
-            }
-        }
-
-        // Tiled path: use L2-friendly tiled matmul for medium-to-large matrices.
-        // Threshold: any dimension >= 64 (the default tile size).
-        // NOTE: tiled path uses naive accumulation (not binned) — different
-        // numerical path for large matrices, but better cache locality.
-        if m >= 64 || n >= 64 || k >= 64 {
-            return Self::matmul_tiled(&a, &b, m, n, k);
-        }
-
-        // Sequential path: single-threaded with binned accumulation.
-        Self::matmul_sequential(&a, &b, m, n, k)
-    }
-
-    /// Sequential matmul (always available, deterministic reference).
-    fn matmul_sequential(
-        a: &[f64], b: &[f64], m: usize, n: usize, k: usize,
-    ) -> Result<Tensor, RuntimeError> {
-        let mut result = vec![0.0f64; m * n];
-        for i in 0..m {
-            for j in 0..n {
-                let mut acc = KahanAccumulatorF64::new();
-                for p in 0..k {
-                    acc.add(a[i * k + p] * b[p * n + j]);
-                }
-                result[i * n + j] = acc.finalize();
-            }
-        }
-        Tensor::from_vec(result, &[m, n])
-    }
-
-    /// Tiled matmul: delegates to `TiledMatmul` for L2-cache-friendly tiling.
-    ///
-    /// Used for medium matrices (any dimension >= 64) where cache locality
-    /// matters but parallel overhead isn't justified. The tiled path uses
-    /// naive accumulation (not binned accumulation), trading a small amount of
-    /// floating-point precision for better cache behavior.
-    fn matmul_tiled(
-        a: &[f64], b: &[f64], m: usize, n: usize, k: usize,
-    ) -> Result<Tensor, RuntimeError> {
-        let engine = TiledMatmul::new();
-        let result = engine.matmul(a, m, k, b, n);
-        Tensor::from_vec(result, &[m, n])
-    }
-
-    /// Parallel matmul Mode A: parallelize over output rows using tiled
-    /// micro-kernels for cache locality.
-    ///
-    /// Deterministic because:
-    /// - Each output row is computed by exactly one thread.
-    /// - Within each row, accumulation uses tiled AXPY (deterministic order).
-    /// - No cross-thread reduction or merge of partial sums.
-    ///
-    /// Uses KahanAccumulatorF64 (lightweight) instead of BinnedAccumulatorF64
-    /// (32KB per accumulator) to avoid massive stack pressure in parallel mode.
-    #[cfg(feature = "parallel")]
-    fn matmul_parallel_mode_a(
-        a: &[f64], b: &[f64], m: usize, n: usize, k: usize,
-    ) -> Result<Tensor, RuntimeError> {
-        use rayon::prelude::*;
-        use cjc_repro::KahanAccumulatorF64;
-
-        // For large matrices, use tiled matmul (sequential but cache-friendly).
-        // The tiling provides far better cache locality than parallel row-wise
-        // with column-strided B access, and avoids the 32KB-per-element
-        // BinnedAccumulator overhead that caused the 128→256 regression.
-        if m >= 512 && n >= 512 {
-            // Only use rayon for very large matrices where thread overhead
-            // is amortized. Split into row-bands, each processed with tiled matmul.
-            // Wrapped in `run_parallel` so the thermal policy throttles
-            // concurrency (band count auto-scales to the live pool's
-            // `current_num_threads()`); the per-band tiled result is identical
-            // regardless of how the rows are banded, so output is bit-identical.
-            let result = crate::runtime_policy::run_parallel(|| {
-                let band_size =
-                    ((m + rayon::current_num_threads() - 1) / rayon::current_num_threads()).max(64);
-                let mut result = vec![0.0f64; m * n];
-                result
-                    .par_chunks_mut(band_size * n)
-                    .enumerate()
-                    .for_each(|(band_idx, band)| {
-                        let i_start = band_idx * band_size;
-                        let i_end = (i_start + band_size).min(m);
-                        let band_m = i_end - i_start;
-                        let a_band = &a[i_start * k..i_end * k];
-                        let engine = crate::tensor_tiled::TiledMatmul::new();
-                        let tiled_result = engine.matmul(a_band, band_m, k, b, n);
-                        band[..band_m * n].copy_from_slice(&tiled_result);
-                    });
-                result
-            });
-
-            return Tensor::from_vec(result, &[m, n]);
-        }
-
-        // For medium matrices (256-511), use Kahan accumulator (16 bytes, not 32KB).
-        // Each output row is independent, so throttling concurrency via
-        // `run_parallel` leaves the values bit-identical.
-        let result = crate::runtime_policy::run_parallel(|| {
-            let mut result = vec![0.0f64; m * n];
-            result
-                .par_chunks_mut(n)
-                .enumerate()
-                .for_each(|(i, row)| {
-                    for j in 0..n {
-                        let mut acc = KahanAccumulatorF64::new();
-                        for p in 0..k {
-                            acc.add(a[i * k + p] * b[p * n + j]);
-                        }
-                        row[j] = acc.finalize();
-                    }
-                });
-            result
+        // One reduction structure for every shape, build and thread count
+        // (DAPP Phase 1 step 2, docs/program/PHASE1-STEP2-DESIGN.md): chunks of
+        // K_CHUNK products summed in order, combined on the fixed power-of-two
+        // tree. Row i of the result does not depend on m (Scholium job 0005).
+        // Contiguous inputs are read in place; only views are copied. The
+        // kernel sees the same values either way, so the bits do not change.
+        let result = self.with_row_major(|a| {
+            other.with_row_major(|b| crate::fixed_tree::matmul_fixed_tree(a, b, m, n, k))
         });
-
         Tensor::from_vec(result, &[m, n])
+    }
+
+    /// Run `f` on this tensor's elements in row-major order: borrowed from the
+    /// buffer when the tensor is contiguous, otherwise from a copy (`to_vec`).
+    fn with_row_major<R>(&self, f: impl FnOnce(&[f64]) -> R) -> R {
+        if self.is_contiguous() {
+            let data = self.buffer.borrow_data();
+            // The buffer may hold more than the tensor (Scratchpad capacity).
+            f(&data[..self.len()])
+        } else {
+            f(&self.to_vec())
+        }
     }
 
     // -- Transformer Kernels ------------------------------------------------
@@ -1094,38 +1030,20 @@ impl Tensor {
             let a_slice = &a[batch * mat_a_stride..(batch + 1) * mat_a_stride];
             let b_slice = &b[batch * mat_b_stride..(batch + 1) * mat_b_stride];
 
-            if m >= 64 || n >= 64 || k >= 64 {
-                let engine = crate::tensor_tiled::TiledMatmul::new();
-                let tiled = engine.matmul(a_slice, m, k, b_slice, n);
-                c_slice.copy_from_slice(&tiled);
-            } else {
-                for i in 0..m {
-                    for j in 0..n {
-                        let mut acc = KahanAccumulatorF64::new();
-                        for p in 0..k {
-                            acc.add(a_slice[i * k + p] * b_slice[p * n + j]);
-                        }
-                        c_slice[i * n + j] = acc.finalize();
-                    }
-                }
-            }
+            // Same per-entry structure as 2-D `matmul`, so bmm(A, B)[b] is
+            // bit-identical to matmul(A[b], B[b]) for every shape.
+            let r = crate::fixed_tree::matmul_fixed_tree(a_slice, b_slice, m, n, k);
+            c_slice.copy_from_slice(&r);
         };
 
         // Parallel path: parallelize over batches when workload is large enough
         #[cfg(feature = "parallel")]
         {
-            if batch_size > 1 && m * k >= 4096 {
-                use rayon::prelude::*;
-                // Each batch is independent → throttling concurrency via
-                // `run_parallel` keeps output bit-identical.
-                crate::runtime_policy::run_parallel(|| {
-                    result
-                        .par_chunks_mut(mat_c_stride)
-                        .enumerate()
-                        .for_each(|(batch, c_slice)| {
-                            compute_batch(batch, c_slice);
-                        });
-                });
+            if batch_size > 1 && m * k >= 4096 && mat_c_stride > 0 {
+                // One unit per batch matrix: batches are independent, so the
+                // thermal policy can only change how many run at once.
+                let batches = crate::schedule::Partition::new(result.len(), mat_c_stride);
+                crate::schedule::for_each_unit(&batches, &mut result, compute_batch);
 
                 let mut out_shape = batch_dims_a.to_vec();
                 out_shape.push(m);
@@ -1164,7 +1082,9 @@ impl Tensor {
         let data_vec;
         let data: &[f64] = if self.is_contiguous() && self.offset == 0 {
             data_ref = self.buffer.borrow_data();
-            &data_ref
+            // Trim to len(): a contiguous view (e.g. row 0 of a batch) may
+            // sit on a longer buffer; using all of it broke the row count.
+            &data_ref[..self.len()]
         } else {
             data_vec = self.to_vec();
             &data_vec
@@ -1288,7 +1208,7 @@ impl Tensor {
     fn map_elementwise(&self, f: impl Fn(f64) -> f64) -> Tensor {
         if self.is_contiguous() && self.offset == 0 && self.buffer.refcount() == 1 {
             // Fast path: mutate in place (COW — we're the sole owner)
-            let mut data = self.buffer.borrow_data().clone();
+            let mut data = self.buffer.borrow_data()[..self.len()].to_vec();
             for x in data.iter_mut() {
                 *x = f(*x);
             }
@@ -1881,10 +1801,14 @@ impl Tensor {
     /// The returned tensor **owns** its buffer (copied from the raw bytes)
     /// but performs exactly one allocation for the data vector.
     pub fn from_bytes(bytes: &[u8], shape: &[usize], dtype: &str) -> Result<Tensor, RuntimeError> {
-        let numel = Self::shape_numel(shape);
+        let overflow = RuntimeError::ShapeMismatch {
+            expected: usize::MAX,
+            got: bytes.len(),
+        };
+        let numel = Self::checked_shape_numel(shape).ok_or(overflow.clone())?;
         match dtype {
             "f64" => {
-                let expected = numel * 8;
+                let expected = numel.checked_mul(8).ok_or(overflow.clone())?;
                 if bytes.len() != expected {
                     return Err(RuntimeError::ShapeMismatch {
                         expected,
@@ -1906,7 +1830,7 @@ impl Tensor {
                 })
             }
             "f32" => {
-                let expected = numel * 4;
+                let expected = numel.checked_mul(4).ok_or(overflow)?;
                 if bytes.len() != expected {
                     return Err(RuntimeError::ShapeMismatch {
                         expected,
@@ -2050,12 +1974,7 @@ impl Tensor {
         if self.ndim() == 1 {
             let mut result = Vec::with_capacity(idx_data.len());
             for &idx in &idx_data {
-                let i = idx as usize;
-                if i >= data.len() {
-                    return Err(RuntimeError::InvalidOperation(
-                        format!("gather: index {} out of bounds for size {}", i, data.len()),
-                    ));
-                }
+                let i = checked_index(idx, data.len(), "gather")?;
                 result.push(data[i]);
             }
             Ok(Tensor::from_vec_unchecked(result, indices.shape()))
@@ -2063,26 +1982,15 @@ impl Tensor {
             let rows = self.shape[0];
             let cols = self.shape[1];
             let idx_shape = indices.shape();
-            let out_rows = idx_shape[0];
-            let out_cols = idx_shape[1];
+            let (out_rows, out_cols) = check_index_shape_2d("gather", dim, idx_shape, rows, cols)?;
             let mut result = vec![0.0; out_rows * out_cols];
             for i in 0..out_rows {
                 for j in 0..out_cols {
-                    let idx = idx_data[i * out_cols + j] as usize;
+                    let raw = idx_data[i * out_cols + j];
                     let val = if dim == 0 {
-                        if idx >= rows {
-                            return Err(RuntimeError::InvalidOperation(
-                                format!("gather dim=0: index {} out of bounds for {} rows", idx, rows),
-                            ));
-                        }
-                        data[idx * cols + j]
+                        data[checked_index(raw, rows, "gather dim=0")? * cols + j]
                     } else {
-                        if idx >= cols {
-                            return Err(RuntimeError::InvalidOperation(
-                                format!("gather dim=1: index {} out of bounds for {} cols", idx, cols),
-                            ));
-                        }
-                        data[i * cols + idx]
+                        data[i * cols + checked_index(raw, cols, "gather dim=1")?]
                     };
                     result[i * out_cols + j] = val;
                 }
@@ -2103,40 +2011,32 @@ impl Tensor {
         let mut result = self.to_vec();
         let idx_data = indices.to_vec();
         let src_data = src.to_vec();
+        if src.shape() != indices.shape() {
+            return Err(RuntimeError::InvalidOperation(format!(
+                "scatter: src shape {:?} must equal indices shape {:?}",
+                src.shape(),
+                indices.shape()
+            )));
+        }
         if self.ndim() == 1 {
             for (k, &idx) in idx_data.iter().enumerate() {
-                let i = idx as usize;
-                if i >= result.len() {
-                    return Err(RuntimeError::InvalidOperation(
-                        format!("scatter: index {} out of bounds for size {}", i, result.len()),
-                    ));
-                }
+                let i = checked_index(idx, result.len(), "scatter")?;
                 result[i] = src_data[k];
             }
             Ok(Tensor::from_vec_unchecked(result, self.shape()))
         } else if self.ndim() == 2 {
+            let rows = self.shape[0];
             let cols = self.shape[1];
-            let idx_shape = indices.shape();
-            let out_cols = idx_shape[1];
-            let out_rows = idx_shape[0];
+            let (out_rows, out_cols) =
+                check_index_shape_2d("scatter", dim, indices.shape(), rows, cols)?;
             for i in 0..out_rows {
                 for j in 0..out_cols {
-                    let idx = idx_data[i * out_cols + j] as usize;
+                    let raw = idx_data[i * out_cols + j];
                     let src_val = src_data[i * out_cols + j];
                     if dim == 0 {
-                        if idx >= self.shape[0] {
-                            return Err(RuntimeError::InvalidOperation(
-                                format!("scatter dim=0: index {} out of bounds for {} rows", idx, self.shape[0]),
-                            ));
-                        }
-                        result[idx * cols + j] = src_val;
+                        result[checked_index(raw, rows, "scatter dim=0")? * cols + j] = src_val;
                     } else {
-                        if idx >= cols {
-                            return Err(RuntimeError::InvalidOperation(
-                                format!("scatter dim=1: index {} out of bounds for {} cols", idx, cols),
-                            ));
-                        }
-                        result[i * cols + idx] = src_val;
+                        result[i * cols + checked_index(raw, cols, "scatter dim=1")?] = src_val;
                     }
                 }
             }
@@ -2157,12 +2057,7 @@ impl Tensor {
         if self.ndim() == 1 {
             let mut result = Vec::with_capacity(idx_data.len());
             for &idx in &idx_data {
-                let i = idx as usize;
-                if i >= data.len() {
-                    return Err(RuntimeError::InvalidOperation(
-                        format!("index_select: index {} out of bounds for size {}", i, data.len()),
-                    ));
-                }
+                let i = checked_index(idx, data.len(), "index_select")?;
                 result.push(data[i]);
             }
             Ok(Tensor::from_vec_unchecked(result, &[idx_data.len()]))
@@ -2170,15 +2065,15 @@ impl Tensor {
             let rows = self.shape[0];
             let cols = self.shape[1];
             let n = idx_data.len();
+            if dim > 1 {
+                return Err(RuntimeError::InvalidOperation(format!(
+                    "index_select: dim {dim} out of range for a 2-D tensor"
+                )));
+            }
             if dim == 0 {
                 let mut result = Vec::with_capacity(n * cols);
                 for &idx in &idx_data {
-                    let i = idx as usize;
-                    if i >= rows {
-                        return Err(RuntimeError::InvalidOperation(
-                            format!("index_select dim=0: index {} out of bounds for {} rows", i, rows),
-                        ));
-                    }
+                    let i = checked_index(idx, rows, "index_select dim=0")?;
                     for j in 0..cols {
                         result.push(data[i * cols + j]);
                     }
@@ -2188,12 +2083,7 @@ impl Tensor {
                 let mut result = Vec::with_capacity(rows * n);
                 for i in 0..rows {
                     for &idx in &idx_data {
-                        let j = idx as usize;
-                        if j >= cols {
-                            return Err(RuntimeError::InvalidOperation(
-                                format!("index_select dim=1: index {} out of bounds for {} cols", j, cols),
-                            ));
-                        }
+                        let j = checked_index(idx, cols, "index_select dim=1")?;
                         result.push(data[i * cols + j]);
                     }
                 }
@@ -2303,6 +2193,9 @@ impl Tensor {
         let out_strides = Self::compute_strides(&out_shape);
 
         let data = self.to_vec();
+        // `data` is in logical row-major order (to_vec applies offset and strides),
+        // so index it with logical strides, not the view's physical ones.
+        let logical_strides = Self::compute_strides(&self.shape);
         let mut result = Vec::with_capacity(out_numel);
         let mut indices = vec![0usize; ndim];
 
@@ -2319,10 +2212,10 @@ impl Tensor {
             // Gather values along the reduction axis
             let mut vals = Vec::with_capacity(axis_len);
             for k in 0..axis_len {
-                let mut flat = self.offset;
+                let mut flat = 0;
                 for d in 0..ndim {
                     let idx = if d == axis { k } else { indices[d] };
-                    flat += idx * self.strides[d];
+                    flat += idx * logical_strides[d];
                 }
                 vals.push(data[flat]);
             }
@@ -2372,6 +2265,9 @@ impl Tensor {
         let out_numel = Self::shape_numel(&out_shape);
         let out_strides = Self::compute_strides(&out_shape);
         let data = self.to_vec();
+        // `data` is in logical row-major order (to_vec applies offset and strides),
+        // so index it with logical strides, not the view's physical ones.
+        let logical_strides = Self::compute_strides(&self.shape);
         let mut values = Vec::with_capacity(out_numel);
         let mut idx_vals = Vec::with_capacity(out_numel);
         let mut indices = vec![0usize; ndim];
@@ -2385,10 +2281,10 @@ impl Tensor {
             let mut best_val = f64::NEG_INFINITY;
             let mut best_idx = 0usize;
             for k in 0..axis_len {
-                let mut flat = self.offset;
+                let mut flat = 0;
                 for d in 0..ndim {
                     let idx = if d == axis { k } else { indices[d] };
-                    flat += idx * self.strides[d];
+                    flat += idx * logical_strides[d];
                 }
                 let v = data[flat];
                 if v > best_val {
@@ -2428,6 +2324,9 @@ impl Tensor {
         let out_numel = Self::shape_numel(&out_shape);
         let out_strides = Self::compute_strides(&out_shape);
         let data = self.to_vec();
+        // `data` is in logical row-major order (to_vec applies offset and strides),
+        // so index it with logical strides, not the view's physical ones.
+        let logical_strides = Self::compute_strides(&self.shape);
         let mut values = Vec::with_capacity(out_numel);
         let mut idx_vals = Vec::with_capacity(out_numel);
         let mut indices = vec![0usize; ndim];
@@ -2441,10 +2340,10 @@ impl Tensor {
             let mut best_val = f64::INFINITY;
             let mut best_idx = 0usize;
             for k in 0..axis_len {
-                let mut flat = self.offset;
+                let mut flat = 0;
                 for d in 0..ndim {
                     let idx = if d == axis { k } else { indices[d] };
-                    flat += idx * self.strides[d];
+                    flat += idx * logical_strides[d];
                 }
                 let v = data[flat];
                 if v < best_val {
@@ -2487,6 +2386,9 @@ impl Tensor {
         let out_numel = Self::shape_numel(&out_shape);
         let out_strides = Self::compute_strides(&out_shape);
         let data = self.to_vec();
+        // `data` is in logical row-major order (to_vec applies offset and strides),
+        // so index it with logical strides, not the view's physical ones.
+        let logical_strides = Self::compute_strides(&self.shape);
         let mean_data = mean_t.to_vec();
         let mut result = Vec::with_capacity(out_numel);
         let mut indices = vec![0usize; ndim];
@@ -2500,10 +2402,10 @@ impl Tensor {
             let mu = mean_data[out_idx];
             let mut acc = BinnedAccumulatorF64::new();
             for k in 0..axis_len {
-                let mut flat = self.offset;
+                let mut flat = 0;
                 for d in 0..ndim {
                     let idx = if d == axis { k } else { indices[d] };
-                    flat += idx * self.strides[d];
+                    flat += idx * logical_strides[d];
                 }
                 let diff = data[flat] - mu;
                 acc.add(diff * diff);
@@ -2557,7 +2459,14 @@ impl Tensor {
         if axis >= ndim {
             return Err(RuntimeError::IndexOutOfBounds { index: axis, length: ndim });
         }
+        // An empty tensor has nothing to sort (the loop below would index into it).
+        if self.len() == 0 {
+            return Tensor::from_vec(Vec::new(), &self.shape);
+        }
         let data = self.to_vec();
+        // `data` is in logical row-major order (to_vec applies offset and strides),
+        // so index it with logical strides, not the view's physical ones.
+        let logical_strides = Self::compute_strides(&self.shape);
         let axis_len = self.shape[axis];
         let out_shape = self.shape.clone();
         let out_numel = Self::shape_numel(&out_shape);
@@ -2600,10 +2509,10 @@ impl Tensor {
             // Gather values along axis
             let mut vals: Vec<(f64, usize)> = Vec::with_capacity(axis_len);
             for k in 0..axis_len {
-                let mut flat = self.offset;
+                let mut flat = 0;
                 for d in 0..ndim {
                     let idx = if d == axis { k } else { pos[d] };
-                    flat += idx * self.strides[d];
+                    flat += idx * logical_strides[d];
                 }
                 vals.push((data[flat], k));
             }
@@ -2641,7 +2550,14 @@ impl Tensor {
         if axis >= ndim {
             return Err(RuntimeError::IndexOutOfBounds { index: axis, length: ndim });
         }
+        // An empty tensor has nothing to sort (the loop below would index into it).
+        if self.len() == 0 {
+            return Ok(self.to_contiguous());
+        }
         let data = self.to_vec();
+        // `data` is in logical row-major order (to_vec applies offset and strides),
+        // so index it with logical strides, not the view's physical ones.
+        let logical_strides = Self::compute_strides(&self.shape);
         let axis_len = self.shape[axis];
         let out_shape = self.shape.clone();
         let out_numel = Self::shape_numel(&out_shape);
@@ -2680,10 +2596,10 @@ impl Tensor {
 
             let mut vals: Vec<(f64, usize)> = Vec::with_capacity(axis_len);
             for k in 0..axis_len {
-                let mut flat = self.offset;
+                let mut flat = 0;
                 for d in 0..ndim {
                     let idx = if d == axis { k } else { pos[d] };
-                    flat += idx * self.strides[d];
+                    flat += idx * logical_strides[d];
                 }
                 vals.push((data[flat], k));
             }
@@ -2974,3 +2890,54 @@ impl Tensor {
     }
 }
 
+/// Convert an f64 index read from an index tensor to `usize`, refusing
+/// anything that is not an exact non-negative integer below `bound`.
+///
+/// `gather`, `scatter` and `index_select` used `idx as usize`, which maps
+/// -1.0 and NaN to 0 and truncates 1.7 to 1: a wrong element, silently
+/// (Phase 1 step 4, decision D4).
+fn checked_index(v: f64, bound: usize, op: &str) -> Result<usize, RuntimeError> {
+    if !(v.is_finite() && v >= 0.0 && v.fract() == 0.0) {
+        return Err(RuntimeError::InvalidOperation(format!(
+            "{op}: index {v} is not a non-negative integer"
+        )));
+    }
+    if v >= bound as f64 {
+        return Err(RuntimeError::InvalidOperation(format!(
+            "{op}: index {v} out of bounds for size {bound}"
+        )));
+    }
+    Ok(v as usize)
+}
+
+/// Shape rules for 2-D `gather` / `scatter` (PyTorch's): `dim` is 0 or 1,
+/// the index tensor is 2-D, and on the axis that is *not* indexed it
+/// covers at most the input's extent. Returns `(rows, cols)` of the index
+/// tensor. Without this check `gather` with `dim = 0` read past the end of
+/// a row when the index tensor had more columns than the input.
+fn check_index_shape_2d(
+    op: &str,
+    dim: usize,
+    idx_shape: &[usize],
+    rows: usize,
+    cols: usize,
+) -> Result<(usize, usize), RuntimeError> {
+    if dim > 1 {
+        return Err(RuntimeError::InvalidOperation(format!(
+            "{op}: dim {dim} out of range for a 2-D tensor"
+        )));
+    }
+    if idx_shape.len() != 2 {
+        return Err(RuntimeError::InvalidOperation(format!(
+            "{op}: a 2-D input needs a 2-D index tensor, got shape {idx_shape:?}"
+        )));
+    }
+    let (out_rows, out_cols) = (idx_shape[0], idx_shape[1]);
+    let fits = if dim == 0 { out_cols <= cols } else { out_rows <= rows };
+    if !fits {
+        return Err(RuntimeError::InvalidOperation(format!(
+            "{op}: index shape {idx_shape:?} does not fit input shape [{rows}, {cols}] off dim {dim}"
+        )));
+    }
+    Ok((out_rows, out_cols))
+}

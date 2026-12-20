@@ -298,14 +298,12 @@ pub fn secant(
 
 /// Deterministic L2 norm of a vector using binned summation.
 fn norm_l2(v: &[f64]) -> f64 {
-    let sq: Vec<f64> = v.iter().map(|&x| x * x).collect();
-    binned_sum_f64(&sq).sqrt()
+    crate::accumulator::binned_dot_f64(v, v).sqrt()
 }
 
 /// Deterministic dot product using binned summation.
 fn dot(a: &[f64], b: &[f64]) -> f64 {
-    let prods: Vec<f64> = a.iter().zip(b.iter()).map(|(&ai, &bi)| ai * bi).collect();
-    binned_sum_f64(&prods)
+    crate::accumulator::binned_dot_f64(a, b)
 }
 
 /// Armijo (backtracking) line search.

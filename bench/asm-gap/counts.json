@@ -1,0 +1,122 @@
+{
+ "cjc_binned_sum": {
+  "instructions": 100,
+  "int_alu": 33,
+  "cond_branch": 10,
+  "jmp": 6,
+  "calls": {
+   "memset": 1,
+   "_RNvMNtCs1n0CoyDknMs_11cjc_runtime11accumulatorNtB2_20BinnedAccumulatorF648finalize": 1
+  },
+  "uses_ymm": false
+ },
+ "cjc_binned_add_one": {
+  "instructions": 84,
+  "int_alu": 26,
+  "cond_branch": 8,
+  "jmp": 2,
+  "calls": {},
+  "uses_ymm": false
+ },
+ "teacher_sum": {
+  "instructions": 9,
+  "cond_branch": 2,
+  "int_alu": 2,
+  "fp_scalar": 1,
+  "calls": {},
+  "uses_ymm": false
+ },
+ "cjc_kahan_sum": {
+  "instructions": 31,
+  "cond_branch": 6,
+  "int_alu": 3,
+  "jmp": 2,
+  "fp_scalar": 4,
+  "calls": {},
+  "uses_ymm": false
+ },
+ "cjc_dot": {
+  "instructions": 233,
+  "int_alu": 50,
+  "cond_branch": 21,
+  "jmp": 9,
+  "fp_scalar": 1,
+  "calls": {
+   "_RNvCs9wFQrvczXsK_7___rustc35___rust_no_alloc_shim_is_unstable_v2": 3,
+   "_RNvCs9wFQrvczXsK_7___rustc12___rust_alloc": 3,
+   "memcpy": 2,
+   "_RNvNtCs8oYkXk2gzQW_5alloc7raw_vec12handle_error": 3,
+   "memset": 1,
+   "_RNvMNtCs1n0CoyDknMs_11cjc_runtime11accumulatorNtB2_20BinnedAccumulatorF648finalize": 1,
+   "_RNvCs9wFQrvczXsK_7___rustc14___rust_dealloc": 3
+  },
+  "uses_ymm": false
+ },
+ "fused_dot_binned": {
+  "instructions": 111,
+  "int_alu": 32,
+  "cond_branch": 10,
+  "jmp": 6,
+  "fp_scalar": 1,
+  "calls": {
+   "memset": 1,
+   "_RNvMNtCs1n0CoyDknMs_11cjc_runtime11accumulatorNtB2_20BinnedAccumulatorF648finalize": 1
+  },
+  "uses_ymm": false
+ },
+ "teacher_dot": {
+  "instructions": 13,
+  "cond_branch": 2,
+  "int_alu": 2,
+  "fp_scalar": 2,
+  "calls": {},
+  "uses_ymm": false
+ },
+ "cjc_matmul_tiled": {
+  "instructions": 21,
+  "int_alu": 3,
+  "calls": {
+   "_RNvMNtCs1n0CoyDknMs_11cjc_runtime12tensor_tiledNtB2_11TiledMatmul6matmul": 1
+  },
+  "uses_ymm": false
+ },
+ "cjc_axpy": {
+  "instructions": 1,
+  "jmp": 1,
+  "calls": {},
+  "uses_ymm": false
+ },
+ "teacher_matmul_ikj": {
+  "instructions": 170,
+  "int_alu": 35,
+  "cond_branch": 19,
+  "jmp": 5,
+  "fp_scalar": 2,
+  "calls": {
+   "_RNvNtCs8oYkXk2gzQW_5alloc7raw_vec12handle_error": 1,
+   "_RNvCs9wFQrvczXsK_7___rustc35___rust_no_alloc_shim_is_unstable_v2": 1,
+   "_RNvCs9wFQrvczXsK_7___rustc19___rust_alloc_zeroed": 1,
+   "_RNvNtNtCs55qC6OcLGgs_4core5slice5index16slice_index_fail": 2,
+   "_RNvNtCs55qC6OcLGgs_4core9panicking18panic_bounds_check": 1
+  },
+  "uses_ymm": false
+ },
+ "cjc_exp_map": {
+  "instructions": 28,
+  "int_alu": 4,
+  "cond_branch": 2,
+  "calls": {
+   "_RNvNtCseSBhjp32xrN_9cjc_repro5dmath3exp": 1
+  },
+  "uses_ymm": false
+ },
+ "teacher_exp_map": {
+  "instructions": 28,
+  "int_alu": 4,
+  "cond_branch": 2,
+  "calls": {
+   "exp": 1
+  },
+  "uses_ymm": false
+ }
+}

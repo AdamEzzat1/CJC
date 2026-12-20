@@ -1,0 +1,72 @@
+[
+ {
+  "inputs": [
+   [
+    -20.0
+   ]
+  ],
+  "reference": [
+   1.6993417021166355e-17
+  ],
+  "condition": [
+   0.0
+  ],
+  "label": "x=-20.0 (oracles/tanh-grad-tail, mpmath double-double hi)"
+ },
+ {
+  "inputs": [
+   [
+    -1.0
+   ]
+  ],
+  "reference": [
+   0.4199743416140261
+  ],
+  "condition": [
+   0.0
+  ],
+  "label": "x=-1.0 (oracles/tanh-grad-tail, mpmath double-double hi)"
+ },
+ {
+  "inputs": [
+   [
+    0.0
+   ]
+  ],
+  "reference": [
+   1.0
+  ],
+  "condition": [
+   0.0
+  ],
+  "label": "x=0.0 (oracles/tanh-grad-tail, mpmath double-double hi)"
+ },
+ {
+  "inputs": [
+   [
+    1.0
+   ]
+  ],
+  "reference": [
+   0.4199743416140261
+  ],
+  "condition": [
+   0.0
+  ],
+  "label": "x=1.0 (oracles/tanh-grad-tail, mpmath double-double hi)"
+ },
+ {
+  "inputs": [
+   [
+    20.0
+   ]
+  ],
+  "reference": [
+   1.6993417021166355e-17
+  ],
+  "condition": [
+   0.0
+  ],
+  "label": "x=20.0 (oracles/tanh-grad-tail, mpmath double-double hi)"
+ }
+]

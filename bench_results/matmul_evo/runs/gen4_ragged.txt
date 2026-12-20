@@ -1,0 +1,18 @@
+gate: 3 variants bit-identical to the library kernel (serial and banded)
+rounds=15; median CI = order statistics 4..12 (1-based)
+case       variant             median  GFLOP/s   ratio          95% CI  verdict
+r1000x20x150 c0                805.25us     7.45   1.000   1.000-1.000    champion
+r1000x20x150 c0-aa             738.03us     8.13   0.886   0.789-1.029    A/A ok
+r1000x20x150 g6-masked         542.32us    11.06   0.627   0.495-0.742    BETTER
+r300x200x100 c0                623.98us    19.23   1.000   1.000-1.000    champion
+r300x200x100 c0-aa             550.93us    21.78   0.946   0.849-1.083    A/A ok
+r300x200x100 g6-masked         597.13us    20.10   1.018   0.909-1.184    noise
+r77x513x190 c0                682.95us    21.98   1.000   1.000-1.000    champion
+r77x513x190 c0-aa             741.00us    20.26   1.063   1.004-1.138    A/A FAIL: case VOID
+r77x513x190 g6-masked         681.43us    22.03   0.971   0.924-1.116    void
+r333x129x250 c0                 1.365ms    15.74   1.000   1.000-1.000    champion
+r333x129x250 c0-aa              1.404ms    15.30   0.934   0.789-1.097    A/A ok
+r333x129x250 g6-masked          1.146ms    18.75   0.815   0.712-0.879    BETTER
+r1000x64x96 c0                578.47us    21.24   1.000   1.000-1.000    champion
+r1000x64x96 c0-aa             578.85us    21.23   1.014   0.941-1.064    A/A ok
+r1000x64x96 g6-masked         581.00us    21.15   1.049   0.941-1.074    noise

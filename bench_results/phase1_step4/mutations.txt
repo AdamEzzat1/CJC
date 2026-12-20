@@ -1,0 +1,8 @@
+M1 CSE no invalidation -> test result: FAILED. 11 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+M3 unroll flat splice -> test result: FAILED. 7 passed; 7 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+B1-3 rowwise whole tensor -> test result: FAILED. 11 passed; 4 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+D4 accept fractional index -> test result: FAILED. 14 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+softmax untrimmed buffer -> test result: FAILED. 14 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+gather axis falls back to flat -> test result: FAILED. 14 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+M2 LICM place_root ignores fields (redone: object: _ patterns) -> test result: FAILED. 10 passed; 4 failed
+M3' flat splice of let-bodies -> test result: FAILED. 12 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

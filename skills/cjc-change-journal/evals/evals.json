@@ -1,0 +1,24 @@
+{
+  "skill_name": "cjc-change-journal",
+  "status": "written, not run: skill-creator's eval loop needs the `claude` CLI, which is not installed on this machine (2026-12-13)",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "We just fixed the lexer so `2.5f64` is 2.5 instead of 0 and malformed literals are errors. Journal it.",
+      "expected_output": "Picks the next free number after checking all branches; cites audit A-01 and the repro; lists at least two rejected alternatives (accessor returning Result vs lexer-side parse; strip-suffix-only); verification cites the new conformance tests in both executors and notes Scholium is not relevant (not maths) rather than inventing a hash; measurements 'none'; teacher 'none' or Rust's literal grammar; interview version with three probing questions; leaves Learning gate empty.",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "Scholium accepted job 0001 (stable sigmoid/tanh gradients). Write the journal entry.",
+      "expected_output": "Cites the Scholium gate record and ledger tip hashes before/after; names Julia ForwardDiff / ChainRules as the teacher and what was not copied; includes the oracle case sigmoid-grad-tail before/after; trade-off covers the extra input tensor needed at every site (job 0003 link).",
+      "files": []
+    },
+    {
+      "id": 3,
+      "prompt": "how would I explain the exact binned accumulator in an interview?",
+      "expected_output": "Triggers the skill's interview-version format (60-second explanation, three follow-ups with answers), grounded in ADR-0049 and claim rows, even though no new change is being journaled.",
+      "files": []
+    }
+  ]
+}

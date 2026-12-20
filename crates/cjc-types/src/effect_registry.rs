@@ -387,6 +387,13 @@ pub fn builtin_effects() -> BTreeMap<&'static str, EffectSet> {
     m.insert("histogram", alloc);
     // Distributions
     m.insert("normal_cdf", pure);
+    // Philox keys: deterministic functions of their arguments (no NONDET,
+    // unlike the stateful Tensor.randn stream).
+    m.insert("rng_key", pure);
+    m.insert("rng_fold_in", pure);
+    m.insert("rng_split", alloc);
+    m.insert("rng_uniform", alloc);
+    m.insert("rng_normal", alloc);
     m.insert("normal_pdf", pure);
     m.insert("normal_ppf", pure);
     m.insert("t_cdf", pure);

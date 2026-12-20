@@ -1,0 +1,16 @@
+# Change journal
+
+One entry per behaviour-changing CJC change, written with the `cjc-change-journal` skill
+(`skills/cjc-change-journal/`). Each entry carries verification (Scholium ledger hashes, Lean
+theorems, certificates), measurements with noise floor, the teacher consulted and the weakness
+not copied, and an interview version that serves as the answer key for the learning gate.
+
+| # | Title | Date | Findings |
+| --- | --- | --- | --- |
+| [0001](0001-binned-dot-no-alloc.md) | Exact dot without allocation; accumulator bookkeeping out of memory | 2026-12-14 | A-15 (partial), G-1, G-2, G-3, C-21 |
+| [0002](0002-fixed-tree-matmul.md) | Matmul on one fixed reduction tree (batch invariance) | 2026-12-15 | A-05, H-1, Scholium job 0005, C-15, C-22, M3 (partial) |
+| [0003](0003-thermal-layer-contract.md) | Thermal-layer contract: partition vs schedule | 2026-12-16 | H-8, program goal 5 |
+| [0004](0004-determinism-checklist-audit.md) | PyTorch checklist, batch invariance, `--mir-opt` miscompiles | 2026-12-16 | H-12, H-15, H-16, H-17, C-27, C-28, C-29 |
+| [0005](0005-philox-keys-fma-libm-guards.md) | Philox keys; guards for no FMA and no platform libm | 2026-12-17 | H-6, H-7, H-18, C-30, C-31, C-32 |
+| [0006](0006-determinism-property-tests.md) | Determinism property tests; forced-schedule hook; `cjc-detcheck` | 2026-12-17 | H-8, C-33, C-34 |
+| [0007](0007-lean-fixed-tree-scheduler-independence.md) | Lean: fixed-tree reduction is scheduler-independent (model) | 2026-12-18 | C-35, program Phase 1 step 7 |

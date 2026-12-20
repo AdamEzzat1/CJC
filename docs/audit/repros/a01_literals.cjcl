@@ -1,0 +1,17 @@
+// A-01: suffixed, malformed and out-of-range numeric literals (docs/audit/PHASE0-AUDIT.md).
+// Expected per docs/SYNTAX.md:134-147: 2.5, then lex errors for 1e / 3e+ / out-of-range ints.
+// Observed on ebe9cf7 (both executors): 0 0 0 1500 -0 -0 -inf 0 0 9223372036854775807 inf
+fn main() {
+    print(2.5f64);
+    print(1e);
+    print(3e+);
+    print(1.5e3);
+    print(-0.0);
+    let z = 0.0;
+    print(-z);
+    print(1.0 / (-0.0));
+    print(99999999999999999999);
+    print(0xFFFFFFFFFFFFFFFF);
+    print(9223372036854775807);
+    print(1e400);
+}

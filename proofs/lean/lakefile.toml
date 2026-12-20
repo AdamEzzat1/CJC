@@ -1,0 +1,8 @@
+name = "CJCProofs"
+defaultTargets = ["CJCProofs"]
+
+# Core Lean only: no Mathlib. DAPP Phase 1 step 7
+# (docs/program/PHASE1-STEP7-DESIGN.md). Dev-only: nothing in Cargo uses this.
+
+[[lean_lib]]
+name = "CJCProofs"

@@ -46,6 +46,7 @@ From README and survey:
 | ML primitives | 40+ | `relu`, `gelu`, `sigmoid`, `softmax`, `tanh`, `attention`, `conv2d`, `conv1d`, `batch_norm`, `dropout_mask`, `embedding`, `Adam.new`, `binary_cross_entropy` |
 | Signal processing | 14+ | `fft`, `rfft`, `ifft`, `psd`, window functions, `cumsum`, `diff`, `trapz`, `simps` |
 | Data wrangling | 83+ | `filter`, `group_by`, `join`, `pivot_longer`, `pivot_wider`, `window_sum`, `select`, `mutate`, `arrange`, `df_read_csv`, `df_distinct`, `df_rename`, `df_anti_join`, `df_semi_join`, `df_full_join`, `df_fill_na`, `df_drop_na` (see [[DataFrame DSL]]) |
+| Keyed randomness (Philox) | 5 | `rng_key(seed)`, `rng_split(key, n)`, `rng_fold_in(key, data)`, `rng_uniform(key, shape)`, `rng_normal(key, shape)`. Counter-based, JAX-style keys (an `Int`); pure functions of the key, so any thread count or schedule gives the same bits. Added 2026-12-17, Phase 1 step 5 (`docs/program/PHASE1-STEP5-DESIGN.md`) |
 | Regularized regression | 3 | `ridge_regression`, `lasso_regression`, `elastic_net` (see [[Regularized Regression]]) |
 | Date / time | 10+ | `parse_date`, `date_format`, `year`, `month`, `day`, `hour`, `minute`, `second`, `date_diff`, `date_add`, `now` (see [[Date Time Surface]]) |
 | NA handling | 5 | `is_na`, `fill_na`/`fillna`, `drop_na`, `is_not_null`, `coalesce` (see [[NA Handling]]) |

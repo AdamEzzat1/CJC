@@ -39,6 +39,15 @@ pub fn value_to_shape(val: &Value) -> Result<Vec<usize>, String> {
     }
 }
 
+/// A Philox key argument: an `Int` produced by `rng_key`, `rng_split` or
+/// `rng_fold_in` (any `Int` is a valid key).
+fn philox_key_arg(op: &str, val: &Value) -> Result<cjc_repro::philox::Key, String> {
+    match val {
+        Value::Int(i) => Ok(cjc_repro::philox::Key::from_i64(*i)),
+        v => Err(format!("{op}: key must be Int (from rng_key), got {}", v.type_name())),
+    }
+}
+
 /// Convert a `Value::Int` to `usize`, rejecting negatives.
 pub fn value_to_usize(val: &Value) -> Result<usize, String> {
     match val {
@@ -1193,8 +1202,7 @@ pub fn dispatch_builtin(name: &str, args: &[Value]) -> Result<Option<Value>, Str
             }
             let av = a.to_vec();
             let bv = b.to_vec();
-            let products: Vec<f64> = av.iter().zip(bv.iter()).map(|(x, y)| x * y).collect();
-            let sum = crate::accumulator::binned_sum_f64(&products);
+            let sum = crate::accumulator::binned_dot_f64(&av, &bv);
             Ok(Some(Value::Float(sum)))
         }
         // ---- CANA Phase 3.5a: fused matmul+dot ----
@@ -2764,6 +2772,51 @@ pub fn dispatch_builtin(name: &str, args: &[Value]) -> Result<Option<Value>, Str
             let x = value_to_f64_vec(&args[0])?;
             let y = value_to_f64_vec(&args[1])?;
             Ok(Some(Value::Float(crate::stats::cov(&x, &y)?)))
+        }
+        // ── Philox keys (Phase 1 step 5) ────────────────────────────
+        // Counter-based randomness with explicit keys: every result is a
+        // pure function of the arguments, so these need no executor state
+        // and give the same bits in any order or on any worker. A key is
+        // an Int (two 32-bit words, see `cjc_repro::philox::Key::to_i64`).
+        "rng_key" => {
+            if args.len() != 1 { return Err("rng_key requires 1 argument: seed".into()); }
+            let seed = match &args[0] {
+                Value::Int(i) => *i as u64,
+                v => return Err(format!("rng_key: seed must be Int, got {}", v.type_name())),
+            };
+            Ok(Some(Value::Int(cjc_repro::philox::Key::from_seed(seed).to_i64())))
+        }
+        "rng_split" => {
+            if args.len() != 2 { return Err("rng_split requires 2 arguments: key, n".into()); }
+            let key = philox_key_arg("rng_split", &args[0])?;
+            let n = value_to_usize(&args[1])?;
+            let keys: Vec<Value> = key.split(n).into_iter().map(|k| Value::Int(k.to_i64())).collect();
+            Ok(Some(Value::Array(Rc::new(keys))))
+        }
+        "rng_fold_in" => {
+            if args.len() != 2 { return Err("rng_fold_in requires 2 arguments: key, data".into()); }
+            let key = philox_key_arg("rng_fold_in", &args[0])?;
+            let data = match &args[1] {
+                Value::Int(i) => *i as u64,
+                v => return Err(format!("rng_fold_in: data must be Int, got {}", v.type_name())),
+            };
+            Ok(Some(Value::Int(key.fold_in(data).to_i64())))
+        }
+        "rng_uniform" | "rng_normal" => {
+            if args.len() != 2 { return Err(format!("{name} requires 2 arguments: key, shape")); }
+            let key = philox_key_arg(name, &args[0])?;
+            let shape = value_to_shape(&args[1])?;
+            let total = shape
+                .iter()
+                .try_fold(1usize, |a, &d| a.checked_mul(d))
+                .ok_or_else(|| format!("{name}: shape {shape:?} overflows"))?;
+            let mut data = vec![0.0; total];
+            if name == "rng_uniform" {
+                key.fill_uniform_f64(0, &mut data);
+            } else {
+                key.fill_normal_f64(0, &mut data);
+            }
+            Ok(Some(Value::Tensor(Tensor::from_vec(data, &shape).map_err(|e| format!("{name}: {e}"))?)))
         }
         // ── Distribution builtins ────────────────────────────────────
         "normal_cdf" => {
