@@ -89,7 +89,9 @@ impl KahanAccumulatorF64 {
         }
         let y = value - self.compensation;
         let t = self.sum + y;
-        self.compensation = (t - self.sum) - y;
+        // Not finite: `t - sum` would be inf - inf. The sum is already
+        // final (±inf or NaN), so there is nothing left to compensate.
+        self.compensation = if t.is_finite() { (t - self.sum) - y } else { 0.0 };
         self.sum = t;
         self.count += 1;
     }
@@ -227,7 +229,9 @@ impl KahanAccumulatorF32 {
         }
         let y = value - self.compensation;
         let t = self.sum + y;
-        self.compensation = (t - self.sum) - y;
+        // Not finite: `t - sum` would be inf - inf. The sum is already
+        // final (±inf or NaN), so there is nothing left to compensate.
+        self.compensation = if t.is_finite() { (t - self.sum) - y } else { 0.0 };
         self.sum = t;
         self.count += 1;
     }
@@ -376,7 +380,7 @@ impl KahanAccumulatorF64x4 {
             }
             let y = v - self.compensation[i];
             let t = self.sum[i] + y;
-            self.compensation[i] = (t - self.sum[i]) - y;
+            self.compensation[i] = if t.is_finite() { (t - self.sum[i]) - y } else { 0.0 };
             self.sum[i] = t;
         }
         self.count += 4;
@@ -406,7 +410,7 @@ impl KahanAccumulatorF64x4 {
             }
             let y = v - self.compensation[0];
             let t = self.sum[0] + y;
-            self.compensation[0] = (t - self.sum[0]) - y;
+            self.compensation[0] = if t.is_finite() { (t - self.sum[0]) - y } else { 0.0 };
             self.sum[0] = t;
             self.count += 1;
         }
@@ -482,7 +486,7 @@ impl KahanAccumulatorF64x8 {
             }
             let y = v - self.compensation[i];
             let t = self.sum[i] + y;
-            self.compensation[i] = (t - self.sum[i]) - y;
+            self.compensation[i] = if t.is_finite() { (t - self.sum[i]) - y } else { 0.0 };
             self.sum[i] = t;
         }
         self.count += 8;
@@ -507,7 +511,7 @@ impl KahanAccumulatorF64x8 {
             }
             let y = v - self.compensation[0];
             let t = self.sum[0] + y;
-            self.compensation[0] = (t - self.sum[0]) - y;
+            self.compensation[0] = if t.is_finite() { (t - self.sum[0]) - y } else { 0.0 };
             self.sum[0] = t;
             self.count += 1;
         }
