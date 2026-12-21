@@ -50,6 +50,7 @@ Evidence: `bench_results/phase2_g2_g3/`.
 
 - **The two backward passes can still differ in the sign of a zero.** `backward` adds into zeros and never gives
   -0.0; `backward_with_seed` can. The fuzzer skips this on purpose (`plain_zero`), and Scholium reports it for
-  `clamp`: 2 of its 3 remaining failures. The third is the approximate Hessian, Scholium job 0002.
+  `clamp`: 2 of its 3 remaining failures. The third is the approximate Hessian, Scholium job 0002. Fixed in journal
+  0046: there is one backward pass, and `plain_zero` is gone.
 - The speed was not measured. Both changes remove work: one multiplication, and for `ln` one temporary tensor.
 - `log2` computes `g * (1 / (x * ln 2))` in both passes. The bits agree, with one rounding more than needed. Not changed.

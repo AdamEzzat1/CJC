@@ -52,3 +52,4 @@ not copied, and an interview version that serves as the answer key for the learn
 | [0043](0043-fuzzer-statistics.md) | the fuzzer generates statistics functions | 2026-12-20 | C-60 |
 | [0044](0044-open-findings.md) | four open findings of Phase 2, fixed | 2026-12-20 | C-61 |
 | [0045](0045-same-outcome.md) | `same_outcome` is written; Phases 1 and 2 merge before their gates | 2026-12-20 | C-36 |
+| [0046](0046-one-rule-per-op.md) | one copy of each derivative rule, and one backward pass | 2026-12-20 | C-62 |

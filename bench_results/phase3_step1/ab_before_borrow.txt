@@ -1,0 +1,9 @@
+﻿chain_fwd              old_med=   8476.83us new_med=   9536.65us ratio_med=1.106 range=[1.002,1.365] speedup_med=0.90x bits_equal=True
+chain                  old_med=  15559.06us new_med=  16268.12us ratio_med=1.077 range=[0.973,1.233] speedup_med=0.93x bits_equal=True
+tanh_f                 old_med=   2199.37us new_med=   2173.12us ratio_med=1.037 range=[0.857,1.612] speedup_med=0.96x bits_equal=True
+tanh_fb                old_med=   3102.90us new_med=   3893.19us ratio_med=1.195 range=[0.812,1.408] speedup_med=0.84x bits_equal=True
+exp_fb                 old_med=   1924.47us new_med=   2733.68us ratio_med=1.418 range=[1.203,1.695] speedup_med=0.71x bits_equal=True
+mlp_tanh               old_med=   2155.41us new_med=   2194.30us ratio_med=1.051 range=[0.788,1.244] speedup_med=0.95x bits_equal=False
+mlp_sigmoid            old_med=   2254.22us new_med=   2143.39us ratio_med=0.850 range=[0.551,1.113] speedup_med=1.18x bits_equal=False
+layer_tanh             old_med=   1769.82us new_med=   1976.36us ratio_med=1.066 range=[0.973,1.492] speedup_med=0.94x bits_equal=False
+small                  old_med=   2616.86us new_med=   2295.33us ratio_med=0.868 range=[0.775,0.970] speedup_med=1.15x bits_equal=True

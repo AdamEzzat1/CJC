@@ -365,12 +365,6 @@ fn bits(t: &Tensor) -> (Vec<usize>, Vec<u64>) {
 
 type Bits = (Vec<usize>, Vec<u64>);
 
-/// `backward` adds into zeros, so it never gives -0.0; `backward_with_seed` may.
-fn plain_zero(g: Vec<Option<Bits>>) -> Vec<Option<Bits>> {
-    let fix = |b: u64| if b == (-0.0f64).to_bits() { 0 } else { b };
-    g.into_iter().map(|g| g.map(|(s, b)| (s, b.into_iter().map(fix).collect()))).collect()
-}
-
 pub struct Run {
     pub value: Bits,
     /// One per leaf; `None` for inputs.
@@ -442,9 +436,10 @@ impl Graph {
                 let out = g.len() - 1;
                 let seed = tensor(g.tensor(out).shape(), self.seed.clone());
                 g.backward_with_seed(out, &seed);
-                plain_zero(self.grads(&g))
+                self.grads(&g)
             }),
-            &plain_zero(want.grads.clone()),
+            // One backward pass since journal 0046, so the sign of zero agrees too.
+            &want.grads,
         );
         // Gradients add up until `zero_grad`.
         let twice: Vec<Option<Bits>> = want.grads.iter().map(|g| {

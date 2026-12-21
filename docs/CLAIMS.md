@@ -550,3 +550,11 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **As tested:** relative error at most 4.9e-9 against the exact k = 2 identity on 120 cases down to p = 4e-272, 2.5e-15 against
   mpmath on 7 cases with k = 3 to 20; 606 values of `oracles/small_p.py` within 6.1e-10 (journal 0044).
 - **Scope:** df >= 1. SciPy is reliable only for p > 1e-5 here and R's `ptukey` is wrong in heavy tails; neither is the judge.
+
+### C-62 "Each elementwise derivative rule is written once, and the backward pass agrees with itself to the bit"
+- **Verdict:** SUPPORTED · ENFORCED (`crates/cjc-ad/tests/one_rule_per_op.rs`, the gradient fuzzer's self-check)
+- **As tested:** the 16 elementwise ops have one forward rule and one pullback (`crates/cjc-ad/src/rules.rs`), used by the
+  constructors, `reforward`, the backward pass and the fused layers; the rules keep the old formulas' bits on 423 inputs.
+  `backward` is `backward_with_seed(ones)`, to the bit with the sign of zero, on 19,915 fuzzer graphs; fused MLP layers have
+  the gradients of the same layer from separate ops, to the bit, for all 9 activations (journal 0046).
+- **Scope:** reverse mode on `f64`. Structural and row-wise ops were one copy before and are not generic over `Scalar` yet.

@@ -57,7 +57,7 @@ Everything is in `bench_results/phase2_step4/`.
   1.5 times over the estimated rounding (seed 80002099, relative error 1e-13, a small difference of large
   terms). That one counts as rounding; the tolerance was not changed for it.
 - **Scholium:** 800 checks on 28 operations. The 36 failures are G2 and signed zeros: `backward` gives
-  +0.0 where `backward_with_seed` gives -0.0.
+  +0.0 where `backward_with_seed` gives -0.0. Fixed in journal 0046: one backward pass.
 - **Planted faults:** 15 of 15 found, the control is clean. They include a sign error in both backward
   passes, the exit criterion of this step, and the three fixed bugs put back.
 

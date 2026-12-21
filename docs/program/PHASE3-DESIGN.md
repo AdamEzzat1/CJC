@@ -5,6 +5,7 @@
 - **Program:** `docs/program/DAPP-PROGRAM-v2.md`, "Phase 3".
 - **Status:** approved. **Owner decision (2026-12-20):** "Approve recommended": Q1–Q7 all take answer (a).
 - **Branch:** `claude/dapp-phase3-autodiff`, from `master` at `2f38c75`.
+- **Progress:** step 1 (job 0003) done, journal 0046.
 
 ## 1. Where things stand (the code wins)
 

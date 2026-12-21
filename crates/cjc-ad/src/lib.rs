@@ -10,6 +10,9 @@ use cjc_runtime::Tensor;
 pub mod idx;
 pub mod pinn;
 pub mod dispatch;
+pub mod rules;
+
+use rules::Elementwise;
 
 pub use dispatch::dispatch_grad_graph;
 pub use idx::{LayerIdx, NodeIdx, ParamIdx};
@@ -31,7 +34,7 @@ pub use idx::{LayerIdx, NodeIdx, ParamIdx};
 /// assert_eq!(y.value, 9.0);
 /// assert_eq!(y.deriv, 6.0);
 /// ```
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy)]
 pub struct Dual {
     /// The primal (function) value.
     pub value: f64,
@@ -189,7 +192,7 @@ impl Dual {
     pub fn pow(self, n: f64) -> Dual {
         Dual {
             value: self.value.det_powf(n),
-            // Not `pow_slope`: this order of products keeps its bits.
+            // Not the reverse rule's `n * x^(n-1)`: this order of products keeps its bits.
             deriv: if n == 0.0 { self.deriv * 0.0 } else { self.deriv * n * self.value.det_powf(n - 1.0) },
         }
     }
@@ -413,6 +416,17 @@ impl GradGraph {
         idx
     }
 
+    /// Push an elementwise op, computing its value with the shared rule.
+    fn push_elementwise(&mut self, op: GradOp) -> usize {
+        let (a, rule) = elementwise_of(&op).expect("an elementwise op");
+        let result = rule.fwd_tensor(&self.tensors[a]);
+        let idx = self.ops.len();
+        self.ops.push(op);
+        self.tensors.push(result);
+        self.param_grads.push(None);
+        idx
+    }
+
     /// Create an input node (data, no gradient).
     pub fn input(&mut self, tensor: Tensor) -> usize {
         let idx = self.ops.len();
@@ -508,209 +522,70 @@ impl GradGraph {
 
     /// Element-wise sine.
     pub fn sin(&mut self, a: usize) -> usize {
-        let a_t = self.tensors[a].clone();
-        let data = a_t.to_vec();
-        let result = Tensor::from_vec_unchecked(
-            data.iter().map(|&x| x.det_sin()).collect(),
-            a_t.shape(),
-        );
-        let idx = self.ops.len();
-        self.ops.push(GradOp::Sin(a));
-        self.tensors.push(result);
-        self.param_grads.push(None);
-        idx
+        self.push_elementwise(GradOp::Sin(a))
     }
 
     /// Element-wise cosine.
     pub fn cos(&mut self, a: usize) -> usize {
-        let a_t = self.tensors[a].clone();
-        let data = a_t.to_vec();
-        let result = Tensor::from_vec_unchecked(
-            data.iter().map(|&x| x.det_cos()).collect(),
-            a_t.shape(),
-        );
-        let idx = self.ops.len();
-        self.ops.push(GradOp::Cos(a));
-        self.tensors.push(result);
-        self.param_grads.push(None);
-        idx
+        self.push_elementwise(GradOp::Cos(a))
     }
 
     /// Element-wise square root.
     pub fn sqrt(&mut self, a: usize) -> usize {
-        let a_t = self.tensors[a].clone();
-        let data = a_t.to_vec();
-        let result = Tensor::from_vec_unchecked(
-            data.iter().map(|&x| x.sqrt()).collect(),
-            a_t.shape(),
-        );
-        let idx = self.ops.len();
-        self.ops.push(GradOp::Sqrt(a));
-        self.tensors.push(result);
-        self.param_grads.push(None);
-        idx
+        self.push_elementwise(GradOp::Sqrt(a))
     }
 
     /// Element-wise power with constant exponent.
     pub fn pow(&mut self, a: usize, n: f64) -> usize {
-        let a_t = self.tensors[a].clone();
-        let data = a_t.to_vec();
-        let result = Tensor::from_vec_unchecked(
-            data.iter().map(|&x| x.det_powf(n)).collect(),
-            a_t.shape(),
-        );
-        let idx = self.ops.len();
-        self.ops.push(GradOp::Pow(a, n));
-        self.tensors.push(result);
-        self.param_grads.push(None);
-        idx
+        self.push_elementwise(GradOp::Pow(a, n))
     }
 
     /// Sigmoid activation: 1 / (1 + exp(-x)).
     pub fn sigmoid(&mut self, a: usize) -> usize {
-        let a_t = self.tensors[a].clone();
-        let data = a_t.to_vec();
-        let result = Tensor::from_vec_unchecked(
-            data.iter().map(|&x| 1.0 / (1.0 + (-x).det_exp())).collect(),
-            a_t.shape(),
-        );
-        let idx = self.ops.len();
-        self.ops.push(GradOp::Sigmoid(a));
-        self.tensors.push(result);
-        self.param_grads.push(None);
-        idx
+        self.push_elementwise(GradOp::Sigmoid(a))
     }
 
     /// ReLU activation: max(0, x).
     pub fn relu(&mut self, a: usize) -> usize {
-        let a_t = self.tensors[a].clone();
-        let data = a_t.to_vec();
-        let result = Tensor::from_vec_unchecked(
-            data.iter().map(|&x| cjc_runtime::extremum::relu(x)).collect(),
-            a_t.shape(),
-        );
-        let idx = self.ops.len();
-        self.ops.push(GradOp::Relu(a));
-        self.tensors.push(result);
-        self.param_grads.push(None);
-        idx
+        self.push_elementwise(GradOp::Relu(a))
     }
 
     /// Tanh activation.
     pub fn tanh_act(&mut self, a: usize) -> usize {
-        let a_t = self.tensors[a].clone();
-        let data = a_t.to_vec();
-        let result = Tensor::from_vec_unchecked(
-            data.iter().map(|&x| x.det_tanh()).collect(),
-            a_t.shape(),
-        );
-        let idx = self.ops.len();
-        self.ops.push(GradOp::TanhAct(a));
-        self.tensors.push(result);
-        self.param_grads.push(None);
-        idx
+        self.push_elementwise(GradOp::TanhAct(a))
     }
-
-    // SELU constants
-    const SELU_LAMBDA: f64 = 1.0507009873554804934193349852946;
-    const SELU_ALPHA: f64 = 1.6732632423543772848170429916717;
 
     /// GELU activation: x * Φ(x) ≈ 0.5 * x * (1 + tanh(√(2/π) * (x + 0.044715 * x³))).
     pub fn gelu(&mut self, a: usize) -> usize {
-        let a_t = self.tensors[a].clone();
-        let data = a_t.to_vec();
-        let result = Tensor::from_vec_unchecked(
-            data.iter().map(|&x| {
-                let inner = (2.0_f64 / std::f64::consts::PI).sqrt() * (x + 0.044715 * x * x * x);
-                0.5 * x * (1.0 + inner.det_tanh())
-            }).collect(),
-            a_t.shape(),
-        );
-        let idx = self.ops.len();
-        self.ops.push(GradOp::Gelu(a));
-        self.tensors.push(result);
-        self.param_grads.push(None);
-        idx
+        self.push_elementwise(GradOp::Gelu(a))
     }
 
     /// SiLU (Swish) activation: x * sigmoid(x), computed with one division as
     /// `x / (1 + exp(-x))`, like `Tensor::silu` and `reforward`.
     pub fn silu(&mut self, a: usize) -> usize {
-        let a_t = self.tensors[a].clone();
-        let data = a_t.to_vec();
-        let result = Tensor::from_vec_unchecked(
-            data.iter().map(|&x| x / (1.0 + (-x).det_exp())).collect(),
-            a_t.shape(),
-        );
-        let idx = self.ops.len();
-        self.ops.push(GradOp::Silu(a));
-        self.tensors.push(result);
-        self.param_grads.push(None);
-        idx
+        self.push_elementwise(GradOp::Silu(a))
     }
 
     /// ELU activation: x if x>0, else exp(x)-1 (α=1).
     pub fn elu(&mut self, a: usize) -> usize {
-        let a_t = self.tensors[a].clone();
-        let data = a_t.to_vec();
-        let result = Tensor::from_vec_unchecked(
-            data.iter().map(|&x| if x > 0.0 { x } else { x.det_exp() - 1.0 }).collect(),
-            a_t.shape(),
-        );
-        let idx = self.ops.len();
-        self.ops.push(GradOp::Elu(a));
-        self.tensors.push(result);
-        self.param_grads.push(None);
-        idx
+        self.push_elementwise(GradOp::Elu(a))
     }
 
     /// SELU activation: λ * (x if x>0, else α*(exp(x)-1)).
     pub fn selu(&mut self, a: usize) -> usize {
-        let a_t = self.tensors[a].clone();
-        let data = a_t.to_vec();
-        let result = Tensor::from_vec_unchecked(
-            data.iter().map(|&x| {
-                if x > 0.0 { Self::SELU_LAMBDA * x } else { Self::SELU_LAMBDA * Self::SELU_ALPHA * (x.det_exp() - 1.0) }
-            }).collect(),
-            a_t.shape(),
-        );
-        let idx = self.ops.len();
-        self.ops.push(GradOp::Selu(a));
-        self.tensors.push(result);
-        self.param_grads.push(None);
-        idx
+        self.push_elementwise(GradOp::Selu(a))
     }
 
     // ── Phase 8: Extended AD forward ops ──
 
     /// Element-wise absolute value.
     pub fn abs(&mut self, a: usize) -> usize {
-        let a_t = self.tensors[a].clone();
-        let data = a_t.to_vec();
-        let result = Tensor::from_vec_unchecked(
-            data.iter().map(|&x| x.abs()).collect(),
-            a_t.shape(),
-        );
-        let idx = self.ops.len();
-        self.ops.push(GradOp::Abs(a));
-        self.tensors.push(result);
-        self.param_grads.push(None);
-        idx
+        self.push_elementwise(GradOp::Abs(a))
     }
 
     /// Element-wise log base 2.
     pub fn log2(&mut self, a: usize) -> usize {
-        let a_t = self.tensors[a].clone();
-        let data = a_t.to_vec();
-        let result = Tensor::from_vec_unchecked(
-            data.iter().map(|&x| x.det_log2()).collect(),
-            a_t.shape(),
-        );
-        let idx = self.ops.len();
-        self.ops.push(GradOp::Log2(a));
-        self.tensors.push(result);
-        self.param_grads.push(None);
-        idx
+        self.push_elementwise(GradOp::Log2(a))
     }
 
     /// Softmax along the last axis: each row is normalised on its own; a
@@ -799,17 +674,7 @@ impl GradGraph {
 
     /// Element-wise clamp to [min, max].
     pub fn clamp(&mut self, a: usize, min: f64, max: f64) -> usize {
-        let a_t = self.tensors[a].clone();
-        let data = a_t.to_vec();
-        let result = Tensor::from_vec_unchecked(
-            data.iter().map(|&x| cjc_runtime::extremum::clamp(x, min, max)).collect(),
-            a_t.shape(),
-        );
-        let idx = self.ops.len();
-        self.ops.push(GradOp::Clamp { input: a, min, max });
-        self.tensors.push(result);
-        self.param_grads.push(None);
-        idx
+        self.push_elementwise(GradOp::Clamp { input: a, min, max })
     }
 
     /// Conditional select: where(cond, on_true, on_false).
@@ -872,62 +737,7 @@ impl GradGraph {
     /// - `bias`: node index for bias parameter `[out_features]`
     pub fn mlp_layer(&mut self, input: usize, weight: usize, bias: usize, activation: crate::pinn::Activation) -> usize {
         // Forward: activation(input @ weight^T + bias)
-        let input_t = &self.tensors[input];
-        let weight_t = &self.tensors[weight];
-        let bias_t = &self.tensors[bias];
-
-        let wt = weight_t.transpose();
-        let z = input_t.matmul_unchecked(&wt);
-        let z_biased = z.add_unchecked(bias_t);
-
-        let result = match activation {
-            crate::pinn::Activation::Tanh => {
-                let data = z_biased.to_vec();
-                let shape = z_biased.shape().to_vec();
-                Tensor::from_vec_unchecked(data.iter().map(|x| x.det_tanh()).collect(), &shape)
-            }
-            crate::pinn::Activation::Sigmoid => {
-                let data = z_biased.to_vec();
-                let shape = z_biased.shape().to_vec();
-                Tensor::from_vec_unchecked(data.iter().map(|&x| 1.0 / (1.0 + (-x).det_exp())).collect(), &shape)
-            }
-            crate::pinn::Activation::Relu => {
-                let data = z_biased.to_vec();
-                let shape = z_biased.shape().to_vec();
-                Tensor::from_vec_unchecked(data.iter().map(|&x| cjc_runtime::extremum::relu(x)).collect(), &shape)
-            }
-            crate::pinn::Activation::None => z_biased,
-            crate::pinn::Activation::Gelu => {
-                let data = z_biased.to_vec();
-                let shape = z_biased.shape().to_vec();
-                Tensor::from_vec_unchecked(data.iter().map(|&x| {
-                    let inner = (2.0_f64 / std::f64::consts::PI).sqrt() * (x + 0.044715 * x * x * x);
-                    0.5 * x * (1.0 + inner.det_tanh())
-                }).collect(), &shape)
-            }
-            crate::pinn::Activation::Silu => {
-                let data = z_biased.to_vec();
-                let shape = z_biased.shape().to_vec();
-                Tensor::from_vec_unchecked(data.iter().map(|&x| x / (1.0 + (-x).det_exp())).collect(), &shape)
-            }
-            crate::pinn::Activation::Elu => {
-                let data = z_biased.to_vec();
-                let shape = z_biased.shape().to_vec();
-                Tensor::from_vec_unchecked(data.iter().map(|&x| if x > 0.0 { x } else { x.det_exp() - 1.0 }).collect(), &shape)
-            }
-            crate::pinn::Activation::Selu => {
-                let data = z_biased.to_vec();
-                let shape = z_biased.shape().to_vec();
-                Tensor::from_vec_unchecked(data.iter().map(|&x| {
-                    if x > 0.0 { Self::SELU_LAMBDA * x } else { Self::SELU_LAMBDA * Self::SELU_ALPHA * (x.det_exp() - 1.0) }
-                }).collect(), &shape)
-            }
-            crate::pinn::Activation::SinAct => {
-                let data = z_biased.to_vec();
-                let shape = z_biased.shape().to_vec();
-                Tensor::from_vec_unchecked(data.iter().map(|&x| x.det_sin()).collect(), &shape)
-            }
-        };
+        let result = rules::activation_fwd(activation, &self.mlp_affine(input, weight, bias));
 
         let idx = self.ops.len();
         self.ops.push(GradOp::MlpLayer { input, weight, bias, activation });
@@ -957,94 +767,8 @@ impl GradGraph {
         activation: crate::pinn::Activation,
         w2: usize,
     ) -> usize {
-        let input_t = &self.tensors[input];
-        let w1_t = &self.tensors[w1];
-        let b1_t = &self.tensors[b1];
-        let w2_t = &self.tensors[w2];
-
-        // Step 1: z = input @ w1^T + b1  (same as MlpLayer first half)
-        let w1t = w1_t.transpose();
-        let z = input_t.matmul_unchecked(&w1t);
-        let z_biased = z.add_unchecked(b1_t);
-
-        // Step 2: h = activation(z_biased)  (same as MlpLayer activation arm)
-        let h = match activation {
-            crate::pinn::Activation::Tanh => {
-                let data = z_biased.to_vec();
-                let shape = z_biased.shape().to_vec();
-                Tensor::from_vec_unchecked(data.iter().map(|x| x.det_tanh()).collect(), &shape)
-            }
-            crate::pinn::Activation::Sigmoid => {
-                let data = z_biased.to_vec();
-                let shape = z_biased.shape().to_vec();
-                Tensor::from_vec_unchecked(
-                    data.iter().map(|&x| 1.0 / (1.0 + (-x).det_exp())).collect(),
-                    &shape,
-                )
-            }
-            crate::pinn::Activation::Relu => {
-                let data = z_biased.to_vec();
-                let shape = z_biased.shape().to_vec();
-                Tensor::from_vec_unchecked(
-                    data.iter().map(|&x| cjc_runtime::extremum::relu(x)).collect(),
-                    &shape,
-                )
-            }
-            crate::pinn::Activation::None => z_biased,
-            crate::pinn::Activation::Gelu => {
-                let data = z_biased.to_vec();
-                let shape = z_biased.shape().to_vec();
-                Tensor::from_vec_unchecked(
-                    data.iter().map(|&x| {
-                        let inner = (2.0_f64 / std::f64::consts::PI).sqrt()
-                            * (x + 0.044715 * x * x * x);
-                        0.5 * x * (1.0 + inner.det_tanh())
-                    }).collect(),
-                    &shape,
-                )
-            }
-            crate::pinn::Activation::Silu => {
-                let data = z_biased.to_vec();
-                let shape = z_biased.shape().to_vec();
-                Tensor::from_vec_unchecked(
-                    data.iter().map(|&x| x / (1.0 + (-x).det_exp())).collect(),
-                    &shape,
-                )
-            }
-            crate::pinn::Activation::Elu => {
-                let data = z_biased.to_vec();
-                let shape = z_biased.shape().to_vec();
-                Tensor::from_vec_unchecked(
-                    data.iter().map(|&x| if x > 0.0 { x } else { x.det_exp() - 1.0 }).collect(),
-                    &shape,
-                )
-            }
-            crate::pinn::Activation::Selu => {
-                let data = z_biased.to_vec();
-                let shape = z_biased.shape().to_vec();
-                Tensor::from_vec_unchecked(
-                    data.iter().map(|&x| {
-                        if x > 0.0 {
-                            Self::SELU_LAMBDA * x
-                        } else {
-                            Self::SELU_LAMBDA * Self::SELU_ALPHA * (x.det_exp() - 1.0)
-                        }
-                    }).collect(),
-                    &shape,
-                )
-            }
-            crate::pinn::Activation::SinAct => {
-                let data = z_biased.to_vec();
-                let shape = z_biased.shape().to_vec();
-                Tensor::from_vec_unchecked(
-                    data.iter().map(|&x| x.det_sin()).collect(),
-                    &shape,
-                )
-            }
-        };
-
-        // Step 3: output = h @ w2
-        let result = h.matmul_unchecked(w2_t);
+        let h = rules::activation_fwd(activation, &self.mlp_affine(input, w1, b1));
+        let result = h.matmul_unchecked(&self.tensors[w2]);
 
         let idx = self.ops.len();
         self.ops.push(GradOp::MlpLayerMatMul {
@@ -1172,31 +896,13 @@ impl GradGraph {
     /// Element-wise exponential: exp(a).
     /// GradOp::Exp(a) already has backward implementation.
     pub fn exp(&mut self, a: usize) -> usize {
-        let a_tensor = self.tensors[a].clone();
-        let result = Tensor::from_vec_unchecked(
-            a_tensor.to_vec().iter().map(|x| x.det_exp()).collect(),
-            a_tensor.shape(),
-        );
-        let node = GradNode { op: GradOp::Exp(a), tensor: result, grad: None };
-        self.ops.push(node.op);
-        self.tensors.push(node.tensor);
-        self.param_grads.push(node.grad);
-        self.ops.len() - 1
+        self.push_elementwise(GradOp::Exp(a))
     }
 
     /// Element-wise natural logarithm: ln(a).
     /// GradOp::Ln(a) already has backward implementation.
     pub fn ln(&mut self, a: usize) -> usize {
-        let a_tensor = self.tensors[a].clone();
-        let result = Tensor::from_vec_unchecked(
-            a_tensor.to_vec().iter().map(|x| x.det_ln()).collect(),
-            a_tensor.shape(),
-        );
-        let node = GradNode { op: GradOp::Ln(a), tensor: result, grad: None };
-        self.ops.push(node.op);
-        self.tensors.push(node.tensor);
-        self.param_grads.push(node.grad);
-        self.ops.len() - 1
+        self.push_elementwise(GradOp::Ln(a))
     }
 
     /// Get the scalar value from a 1-element tensor node.
@@ -1350,14 +1056,28 @@ impl GradGraph {
         }
     }
 
-    /// Run backward pass from a loss node.
+    /// Run the backward pass from a loss node, with gradient 1 for every
+    /// element of the loss: `backward_with_seed(loss_idx, ones)`.
     ///
-    /// Includes dead-node elimination: only visits nodes reachable from the
-    /// loss node, skipping unreachable branches (e.g. unused policy/value heads).
+    /// Only nodes reachable from the loss are visited, so unreachable
+    /// branches (e.g. unused policy/value heads) cost nothing.
     pub fn backward(&mut self, loss_idx: usize) {
+        let seed = Tensor::ones(self.tensors[loss_idx].shape());
+        self.backward_from(loss_idx, seed);
+    }
+
+    /// Backward pass with a custom gradient seed tensor (for Jacobian computation).
+    pub fn backward_with_seed(&mut self, loss_idx: usize, seed: &Tensor) {
+        self.backward_from(loss_idx, seed.clone());
+    }
+
+    /// The one backward pass (Scholium job 0003). `backward` and
+    /// `backward_with_seed` used to be two copies of it, and differed in the
+    /// sign of zero (journal 0041); elementwise rules live in [`rules`].
+    fn backward_from(&mut self, loss_idx: usize, seed: Tensor) {
         let n = self.ops.len();
 
-        // Phase 1: Build reachability set (O(N) pass)
+        // Reachability from the loss (O(N)): unreached nodes are skipped.
         let mut reachable = vec![false; n];
         reachable[loss_idx] = true;
         for i in (0..=loss_idx).rev() {
@@ -1365,14 +1085,9 @@ impl GradGraph {
             self.mark_children_reachable(i, &mut reachable);
         }
 
-        // Initialize gradients
         let mut grads: Vec<Option<Tensor>> = vec![None; n];
+        grads[loss_idx] = Some(seed);
 
-        // Loss gradient is 1.0
-        let loss_shape = self.tensors[loss_idx].shape().to_vec();
-        grads[loss_idx] = Some(Tensor::ones(&loss_shape));
-
-        // Phase 2: Backward pass — skip unreachable nodes
         for i in (0..=loss_idx).rev() {
             if !reachable[i] { continue; }
             let grad = match grads[i].take() {
@@ -1380,19 +1095,24 @@ impl GradGraph {
                 None => continue,
             };
 
-            // Borrow op and tensor by reference (no clone needed with flat arena)
+            // A node with a gradient slot (every parameter) collects its
+            // gradient. A slot of zeros (new, or after `zero_grad`) takes the
+            // gradient as it is: adding it to +0.0 would turn -0.0 into +0.0.
+            // Later passes add to it.
+            if let Some(existing) = &self.param_grads[i] {
+                let collected = if existing.with_slice(|v| v.iter().all(|&x| x == 0.0)) {
+                    grad.clone()
+                } else {
+                    existing.add_unchecked(&grad)
+                };
+                self.param_grads[i] = Some(collected);
+            }
+
             let op = self.ops[i].clone();
             let node_tensor = self.tensors[i].clone();
 
             match op {
-                GradOp::Input => {}
-                GradOp::Parameter => {
-                    if let Some(ref mut existing_grad) = self.param_grads[i] {
-                        *existing_grad = existing_grad.add_unchecked(&grad);
-                    } else {
-                        self.param_grads[i] = Some(grad);
-                    }
-                }
+                GradOp::Input | GradOp::Parameter => {}
                 // Element-wise binary ops broadcast their operands in the
                 // forward pass, so the upstream gradient has the output
                 // shape; reduce it back to each operand's own shape.
@@ -1472,16 +1192,6 @@ impl GradGraph {
                     let scaled = grad.scalar_mul(s);
                     accumulate_grad(&mut grads, a, &scaled);
                 }
-                GradOp::Exp(a) => {
-                    let grad_a = grad.mul_elem_unchecked(&node_tensor);
-                    accumulate_grad(&mut grads, a, &grad_a);
-                }
-                GradOp::Ln(a) => {
-                    let a_val = self.tensors[a].clone();
-                    let grad_a = grad.div_elem_unchecked(&a_val);
-                    accumulate_grad(&mut grads, a, &grad_a);
-                }
-                // Differentiable container ops: gradient flows back to parent
                 GradOp::StructField { parent, field_index, total_fields } => {
                     let pg = slot_backward(self.tensors[parent].shape(), field_index, total_fields, &grad);
                     accumulate_grad(&mut grads, parent, &pg);
@@ -1490,142 +1200,12 @@ impl GradGraph {
                     let mg = slot_backward(self.tensors[map_node].shape(), key_index, total_keys, &grad);
                     accumulate_grad(&mut grads, map_node, &mg);
                 }
-                // Phase B8: Transcendental & activation backward
-                GradOp::Sin(a) => {
-                    let a_val = self.tensors[a].clone();
-                    let cos_a = Tensor::from_vec_unchecked(
-                        a_val.to_vec().iter().map(|&x| x.det_cos()).collect(),
-                        a_val.shape(),
-                    );
-                    let grad_a = grad.mul_elem_unchecked(&cos_a);
-                    accumulate_grad(&mut grads, a, &grad_a);
-                }
-                GradOp::Cos(a) => {
-                    let a_val = self.tensors[a].clone();
-                    let neg_sin_a = Tensor::from_vec_unchecked(
-                        a_val.to_vec().iter().map(|&x| -x.det_sin()).collect(),
-                        a_val.shape(),
-                    );
-                    let grad_a = grad.mul_elem_unchecked(&neg_sin_a);
-                    accumulate_grad(&mut grads, a, &grad_a);
-                }
-                GradOp::Sqrt(a) => {
-                    // d/dx sqrt(x) = 0.5 / sqrt(x) = 0.5 / node_tensor
-                    let inv_2sqrt = Tensor::from_vec_unchecked(
-                        node_tensor.to_vec().iter().map(|&x| 0.5 / x).collect(),
-                        node_tensor.shape(),
-                    );
-                    let grad_a = grad.mul_elem_unchecked(&inv_2sqrt);
-                    accumulate_grad(&mut grads, a, &grad_a);
-                }
-                GradOp::Pow(a, n) => {
-                    let a_val = self.tensors[a].clone();
-                    let coeff = Tensor::from_vec_unchecked(
-                        a_val.to_vec().iter().map(|&x| pow_slope(x, n)).collect(),
-                        a_val.shape(),
-                    );
-                    let grad_a = grad.mul_elem_unchecked(&coeff);
-                    accumulate_grad(&mut grads, a, &grad_a);
-                }
-                GradOp::Sigmoid(a) => {
-                    // sigmoid'(x) = sigmoid(x) * (1 - sigmoid(x))
-                    let sig = &node_tensor;
-                    let one_minus = Tensor::from_vec_unchecked(
-                        sig.to_vec().iter().map(|&s| 1.0 - s).collect(),
-                        sig.shape(),
-                    );
-                    let local = sig.mul_elem_unchecked(&one_minus);
-                    let grad_a = grad.mul_elem_unchecked(&local);
-                    accumulate_grad(&mut grads, a, &grad_a);
-                }
-                GradOp::Relu(a) => {
-                    let a_val = self.tensors[a].clone();
-                    let mask = Tensor::from_vec_unchecked(
-                        a_val.to_vec().iter().map(|&x| if x > 0.0 { 1.0 } else { 0.0 }).collect(),
-                        a_val.shape(),
-                    );
-                    let grad_a = grad.mul_elem_unchecked(&mask);
-                    accumulate_grad(&mut grads, a, &grad_a);
-                }
-                GradOp::TanhAct(a) => {
-                    // tanh'(x) = 1 - tanh(x)^2
-                    let t = &node_tensor;
-                    let one_minus_sq = Tensor::from_vec_unchecked(
-                        t.to_vec().iter().map(|&x| 1.0 - x * x).collect(),
-                        t.shape(),
-                    );
-                    let grad_a = grad.mul_elem_unchecked(&one_minus_sq);
-                    accumulate_grad(&mut grads, a, &grad_a);
-                }
-                GradOp::Gelu(a) => {
-                    // GELU'(x) ≈ 0.5*(1+tanh(k)) + 0.5*x*(1-tanh(k)²)*k'
-                    // where k = √(2/π)*(x + 0.044715*x³), k' = √(2/π)*(1 + 0.134145*x²)
-                    let a_val = self.tensors[a].clone();
-                    let local = Tensor::from_vec_unchecked(
-                        a_val.to_vec().iter().map(|&x| {
-                            let c = (2.0_f64 / std::f64::consts::PI).sqrt();
-                            let k = c * (x + 0.044715 * x * x * x);
-                            let tanh_k = k.det_tanh();
-                            let dk = c * (1.0 + 3.0 * 0.044715 * x * x);
-                            0.5 * (1.0 + tanh_k) + 0.5 * x * (1.0 - tanh_k * tanh_k) * dk
-                        }).collect(),
-                        a_val.shape(),
-                    );
-                    accumulate_grad(&mut grads, a, &grad.mul_elem_unchecked(&local));
-                }
-                GradOp::Silu(a) => {
-                    // SiLU'(x) = σ(x) + x*σ(x)*(1-σ(x)) = σ(x)*(1 + x*(1-σ(x)))
-                    let a_val = self.tensors[a].clone();
-                    let local = Tensor::from_vec_unchecked(
-                        a_val.to_vec().iter().map(|&x| {
-                            let s = 1.0 / (1.0 + (-x).det_exp());
-                            s * (1.0 + x * (1.0 - s))
-                        }).collect(),
-                        a_val.shape(),
-                    );
-                    accumulate_grad(&mut grads, a, &grad.mul_elem_unchecked(&local));
-                }
-                GradOp::Elu(a) => {
-                    // ELU'(x) = 1 if x>0, else exp(x) (α=1)
-                    let a_val = self.tensors[a].clone();
-                    let local = Tensor::from_vec_unchecked(
-                        a_val.to_vec().iter().map(|&x| if x > 0.0 { 1.0 } else { x.det_exp() }).collect(),
-                        a_val.shape(),
-                    );
-                    accumulate_grad(&mut grads, a, &grad.mul_elem_unchecked(&local));
-                }
-                GradOp::Selu(a) => {
-                    // SELU'(x) = λ if x>0, else λ*α*exp(x)
-                    let a_val = self.tensors[a].clone();
-                    let local = Tensor::from_vec_unchecked(
-                        a_val.to_vec().iter().map(|&x| {
-                            if x > 0.0 { GradGraph::SELU_LAMBDA } else { GradGraph::SELU_LAMBDA * GradGraph::SELU_ALPHA * x.det_exp() }
-                        }).collect(),
-                        a_val.shape(),
-                    );
-                    accumulate_grad(&mut grads, a, &grad.mul_elem_unchecked(&local));
-                }
-                // Phase 8: Extended AD backward
-                GradOp::Abs(a) => {
-                    let a_val = self.tensors[a].clone();
-                    let sign = Tensor::from_vec_unchecked(
-                        a_val.to_vec().iter().map(|&x| {
-                            if x > 0.0 { 1.0 } else if x < 0.0 { -1.0 } else { 0.0 }
-                        }).collect(),
-                        a_val.shape(),
-                    );
-                    let grad_a = grad.mul_elem_unchecked(&sign);
-                    accumulate_grad(&mut grads, a, &grad_a);
-                }
-                GradOp::Log2(a) => {
-                    // d/dx log2(x) = 1 / (x * ln(2))
-                    let a_val = self.tensors[a].clone();
-                    let ln2 = std::f64::consts::LN_2;
-                    let local = Tensor::from_vec_unchecked(
-                        a_val.to_vec().iter().map(|&x| 1.0 / (x * ln2)).collect(),
-                        a_val.shape(),
-                    );
-                    let grad_a = grad.mul_elem_unchecked(&local);
+                GradOp::Exp(a) | GradOp::Ln(a) | GradOp::Log2(a) | GradOp::Sin(a) | GradOp::Cos(a)
+                | GradOp::Sqrt(a) | GradOp::Pow(a, _) | GradOp::Abs(a) | GradOp::Sigmoid(a)
+                | GradOp::Relu(a) | GradOp::TanhAct(a) | GradOp::Gelu(a) | GradOp::Silu(a)
+                | GradOp::Elu(a) | GradOp::Selu(a) | GradOp::Clamp { input: a, .. } => {
+                    let (_, rule) = elementwise_of(&op).expect("an elementwise op");
+                    let grad_a = rule.pullback_tensor(&self.tensors[a], &node_tensor, &grad);
                     accumulate_grad(&mut grads, a, &grad_a);
                 }
                 GradOp::Softmax(a) => {
@@ -1663,18 +1243,6 @@ impl GradGraph {
                     );
                     let dx = Tensor::from_vec_unchecked(dx, av.shape());
                     accumulate_grad(&mut grads, a, &dx);
-                }
-                GradOp::Clamp { input, min, max } => {
-                    // Gradient passes through where input is in [min, max], else 0
-                    let a_val = self.tensors[input].clone();
-                    let mask = Tensor::from_vec_unchecked(
-                        a_val.to_vec().iter().map(|&x| {
-                            if x >= min && x <= max { 1.0 } else { 0.0 }
-                        }).collect(),
-                        a_val.shape(),
-                    );
-                    let grad_a = grad.mul_elem_unchecked(&mask);
-                    accumulate_grad(&mut grads, input, &grad_a);
                 }
                 GradOp::Where { cond, on_true, on_false } => {
                     let cond_data = self.tensors[cond].to_vec();
@@ -1715,372 +1283,51 @@ impl GradGraph {
                     accumulate_grad(&mut grads, input, &Tensor::from_vec_unchecked(g, &input_shape));
                 }
                 GradOp::MlpLayer { input, weight, bias, activation } => {
-                    // Fused backward for activation(input @ weight^T + bias).
-                    //
-                    // Let z = input @ W^T + bias, output = activation(z).
-                    // d_loss/d_z = d_loss/d_output * activation'(z)
-                    // d_loss/d_input = d_z @ W
-                    // d_loss/d_W = d_z^T @ input  (then transpose to match W shape)
-                    // d_loss/d_bias = sum(d_z, axis=0)
-
-                    // Recompute z (pre-activation) from stored input/weight/bias
-                    let input_t = &self.tensors[input];
-                    let weight_t = &self.tensors[weight];
-                    let bias_t = &self.tensors[bias];
-                    let wt = weight_t.transpose();
-                    let z = input_t.matmul_unchecked(&wt).add_unchecked(bias_t);
-
-                    // Apply activation derivative to get d_z
-                    let dz = match activation {
-                        crate::pinn::Activation::Tanh => {
-                            // d/dz tanh(z) = 1 - tanh(z)^2
-                            let output_data = self.tensors[i].to_vec();
-                            let grad_data = grad.to_vec();
-                            let shape = grad.shape().to_vec();
-                            Tensor::from_vec_unchecked(
-                                output_data.iter().zip(grad_data.iter())
-                                    .map(|(&o, &g)| g * (1.0 - o * o))
-                                    .collect(),
-                                &shape,
-                            )
-                        }
-                        crate::pinn::Activation::Sigmoid => {
-                            // d/dz sigmoid(z) = sigmoid(z) * (1 - sigmoid(z))
-                            let output_data = self.tensors[i].to_vec();
-                            let grad_data = grad.to_vec();
-                            let shape = grad.shape().to_vec();
-                            Tensor::from_vec_unchecked(
-                                output_data.iter().zip(grad_data.iter())
-                                    .map(|(&o, &g)| g * o * (1.0 - o))
-                                    .collect(),
-                                &shape,
-                            )
-                        }
-                        crate::pinn::Activation::Relu => {
-                            let z_data = z.to_vec();
-                            let grad_data = grad.to_vec();
-                            let shape = grad.shape().to_vec();
-                            Tensor::from_vec_unchecked(
-                                z_data.iter().zip(grad_data.iter())
-                                    .map(|(&z_val, &g)| if z_val > 0.0 { g } else { 0.0 })
-                                    .collect(),
-                                &shape,
-                            )
-                        }
-                        crate::pinn::Activation::None => grad.clone(),
-                        crate::pinn::Activation::Gelu => {
-                            let z_data = z.to_vec();
-                            let grad_data = grad.to_vec();
-                            let shape = grad.shape().to_vec();
-                            Tensor::from_vec_unchecked(
-                                z_data.iter().zip(grad_data.iter()).map(|(&x, &g)| {
-                                    let c = (2.0_f64 / std::f64::consts::PI).sqrt();
-                                    let k = c * (x + 0.044715 * x * x * x);
-                                    let tanh_k = k.det_tanh();
-                                    let dk = c * (1.0 + 3.0 * 0.044715 * x * x);
-                                    g * (0.5 * (1.0 + tanh_k) + 0.5 * x * (1.0 - tanh_k * tanh_k) * dk)
-                                }).collect(),
-                                &shape,
-                            )
-                        }
-                        crate::pinn::Activation::Silu => {
-                            let z_data = z.to_vec();
-                            let grad_data = grad.to_vec();
-                            let shape = grad.shape().to_vec();
-                            Tensor::from_vec_unchecked(
-                                z_data.iter().zip(grad_data.iter()).map(|(&x, &g)| {
-                                    let s = 1.0 / (1.0 + (-x).det_exp());
-                                    g * s * (1.0 + x * (1.0 - s))
-                                }).collect(),
-                                &shape,
-                            )
-                        }
-                        crate::pinn::Activation::Elu => {
-                            let z_data = z.to_vec();
-                            let grad_data = grad.to_vec();
-                            let shape = grad.shape().to_vec();
-                            Tensor::from_vec_unchecked(
-                                z_data.iter().zip(grad_data.iter()).map(|(&x, &g)| {
-                                    if x > 0.0 { g } else { g * x.det_exp() }
-                                }).collect(),
-                                &shape,
-                            )
-                        }
-                        crate::pinn::Activation::Selu => {
-                            let z_data = z.to_vec();
-                            let grad_data = grad.to_vec();
-                            let shape = grad.shape().to_vec();
-                            Tensor::from_vec_unchecked(
-                                z_data.iter().zip(grad_data.iter()).map(|(&x, &g)| {
-                                    if x > 0.0 { g * GradGraph::SELU_LAMBDA } else { g * GradGraph::SELU_LAMBDA * GradGraph::SELU_ALPHA * x.det_exp() }
-                                }).collect(),
-                                &shape,
-                            )
-                        }
-                        crate::pinn::Activation::SinAct => {
-                            // d/dz sin(z) = cos(z)
-                            let z_data = z.to_vec();
-                            let grad_data = grad.to_vec();
-                            let shape = grad.shape().to_vec();
-                            Tensor::from_vec_unchecked(
-                                z_data.iter().zip(grad_data.iter()).map(|(&x, &g)| g * x.det_cos()).collect(),
-                                &shape,
-                            )
-                        }
-                    };
-
-                    // d_input = dz @ W
-                    let grad_input = dz.matmul_unchecked(weight_t);
-                    accumulate_grad(&mut grads, input, &grad_input);
-
-                    // d_W = dz^T @ input (produces [out_f, in_f] matching W shape)
-                    let grad_weight = dz.transpose().matmul_unchecked(input_t);
-                    accumulate_grad(&mut grads, weight, &grad_weight);
-
-                    // d_bias = sum(dz, axis=0)
-                    let dz_data = dz.to_vec();
-                    let dz_shape = dz.shape();
-                    if dz_shape.len() == 2 {
-                        let (rows, cols) = (dz_shape[0], dz_shape[1]);
-                        let mut bias_grad = vec![0.0_f64; cols];
-                        for r in 0..rows {
-                            for c in 0..cols {
-                                bias_grad[c] += dz_data[r * cols + c];
-                            }
-                        }
-                        accumulate_grad(&mut grads, bias, &Tensor::from_vec_unchecked(bias_grad, &[cols]));
-                    } else {
-                        accumulate_grad(&mut grads, bias, &dz);
-                    }
+                    // output = activation(z), z = input @ weight^T + bias
+                    let z = self.mlp_affine(input, weight, bias);
+                    let dz = rules::activation_pullback(activation, &z, &node_tensor, &grad);
+                    self.mlp_affine_backward(&mut grads, &dz, input, weight, bias);
                 }
                 GradOp::MlpLayerMatMul { input, w1, b1, activation, w2 } => {
-                    // CANA Phase 3.5b — fused backward for
-                    //   output = activation(input @ w1^T + b1) @ w2
-                    //
-                    // Step A — backward through the output projection:
-                    //   d_h  = d_output @ w2^T
-                    //   d_w2 = h^T @ d_output
-                    //
-                    // Step B — backward through the activation + affine
-                    // (identical to MlpLayer backward with d_h as the
-                    // incoming gradient):
-                    //   d_z      = d_h * activation'(z)
-                    //   d_input  = d_z @ w1
-                    //   d_w1     = d_z^T @ input
-                    //   d_b1     = sum(d_z, axis=0)
-
-                    // Recompute z and h (we need both for the gradient chain).
-                    let input_t = &self.tensors[input];
-                    let w1_t = &self.tensors[w1];
-                    let b1_t = &self.tensors[b1];
-                    let w2_t = &self.tensors[w2];
-                    let w1t = w1_t.transpose();
-                    let z = input_t.matmul_unchecked(&w1t).add_unchecked(b1_t);
-                    // h = activation(z) — match the forward exactly.
-                    let h = match activation {
-                        crate::pinn::Activation::Tanh => {
-                            let data = z.to_vec();
-                            Tensor::from_vec_unchecked(
-                                data.iter().map(|x| x.det_tanh()).collect(),
-                                z.shape(),
-                            )
-                        }
-                        crate::pinn::Activation::Sigmoid => {
-                            let data = z.to_vec();
-                            Tensor::from_vec_unchecked(
-                                data.iter().map(|&x| 1.0 / (1.0 + (-x).det_exp())).collect(),
-                                z.shape(),
-                            )
-                        }
-                        crate::pinn::Activation::Relu => {
-                            let data = z.to_vec();
-                            Tensor::from_vec_unchecked(
-                                data.iter().map(|&x| cjc_runtime::extremum::relu(x)).collect(),
-                                z.shape(),
-                            )
-                        }
-                        crate::pinn::Activation::None => z.clone(),
-                        crate::pinn::Activation::Gelu => {
-                            let data = z.to_vec();
-                            Tensor::from_vec_unchecked(
-                                data.iter().map(|&x| {
-                                    let inner = (2.0_f64 / std::f64::consts::PI).sqrt()
-                                        * (x + 0.044715 * x * x * x);
-                                    0.5 * x * (1.0 + inner.det_tanh())
-                                }).collect(),
-                                z.shape(),
-                            )
-                        }
-                        crate::pinn::Activation::Silu => {
-                            let data = z.to_vec();
-                            Tensor::from_vec_unchecked(
-                                data.iter().map(|&x| x / (1.0 + (-x).det_exp())).collect(),
-                                z.shape(),
-                            )
-                        }
-                        crate::pinn::Activation::Elu => {
-                            let data = z.to_vec();
-                            Tensor::from_vec_unchecked(
-                                data.iter().map(|&x| if x > 0.0 { x } else { x.det_exp() - 1.0 }).collect(),
-                                z.shape(),
-                            )
-                        }
-                        crate::pinn::Activation::Selu => {
-                            let data = z.to_vec();
-                            Tensor::from_vec_unchecked(
-                                data.iter().map(|&x| {
-                                    if x > 0.0 { GradGraph::SELU_LAMBDA * x }
-                                    else { GradGraph::SELU_LAMBDA * GradGraph::SELU_ALPHA * (x.det_exp() - 1.0) }
-                                }).collect(),
-                                z.shape(),
-                            )
-                        }
-                        crate::pinn::Activation::SinAct => {
-                            let data = z.to_vec();
-                            Tensor::from_vec_unchecked(
-                                data.iter().map(|&x| x.det_sin()).collect(),
-                                z.shape(),
-                            )
-                        }
-                    };
-
-                    // Step A: backward through output = h @ w2
-                    let w2t = w2_t.transpose();
-                    let d_h = grad.matmul_unchecked(&w2t);
+                    // CANA Phase 3.5b: output = h @ w2, h = activation(z),
+                    // z = input @ w1^T + b1. Through the projection first:
+                    //   d_h = d_output @ w2^T,  d_w2 = h^T @ d_output.
+                    let z = self.mlp_affine(input, w1, b1);
+                    let h = rules::activation_fwd(activation, &z);
+                    let d_h = grad.matmul_unchecked(&self.tensors[w2].transpose());
                     let d_w2 = h.transpose().matmul_unchecked(&grad);
                     accumulate_grad(&mut grads, w2, &d_w2);
-
-                    // Step B: activation derivative, then chain through affine
-                    let dz = match activation {
-                        crate::pinn::Activation::Tanh => {
-                            // d/dz tanh(z) = 1 - tanh(z)^2 — use h (= tanh(z)) directly
-                            let h_data = h.to_vec();
-                            let dh_data = d_h.to_vec();
-                            let shape = d_h.shape().to_vec();
-                            Tensor::from_vec_unchecked(
-                                h_data.iter().zip(dh_data.iter())
-                                    .map(|(&o, &g)| g * (1.0 - o * o))
-                                    .collect(),
-                                &shape,
-                            )
-                        }
-                        crate::pinn::Activation::Sigmoid => {
-                            // d/dz sigmoid(z) = sigmoid(z) * (1 - sigmoid(z))
-                            let h_data = h.to_vec();
-                            let dh_data = d_h.to_vec();
-                            let shape = d_h.shape().to_vec();
-                            Tensor::from_vec_unchecked(
-                                h_data.iter().zip(dh_data.iter())
-                                    .map(|(&o, &g)| g * o * (1.0 - o))
-                                    .collect(),
-                                &shape,
-                            )
-                        }
-                        crate::pinn::Activation::Relu => {
-                            let z_data = z.to_vec();
-                            let dh_data = d_h.to_vec();
-                            let shape = d_h.shape().to_vec();
-                            Tensor::from_vec_unchecked(
-                                z_data.iter().zip(dh_data.iter())
-                                    .map(|(&z_val, &g)| if z_val > 0.0 { g } else { 0.0 })
-                                    .collect(),
-                                &shape,
-                            )
-                        }
-                        crate::pinn::Activation::None => d_h.clone(),
-                        crate::pinn::Activation::Gelu => {
-                            let z_data = z.to_vec();
-                            let dh_data = d_h.to_vec();
-                            let shape = d_h.shape().to_vec();
-                            Tensor::from_vec_unchecked(
-                                z_data.iter().zip(dh_data.iter()).map(|(&x, &g)| {
-                                    let c = (2.0_f64 / std::f64::consts::PI).sqrt();
-                                    let k = c * (x + 0.044715 * x * x * x);
-                                    let tanh_k = k.det_tanh();
-                                    let dk = c * (1.0 + 3.0 * 0.044715 * x * x);
-                                    g * (0.5 * (1.0 + tanh_k) + 0.5 * x * (1.0 - tanh_k * tanh_k) * dk)
-                                }).collect(),
-                                &shape,
-                            )
-                        }
-                        crate::pinn::Activation::Silu => {
-                            let z_data = z.to_vec();
-                            let dh_data = d_h.to_vec();
-                            let shape = d_h.shape().to_vec();
-                            Tensor::from_vec_unchecked(
-                                z_data.iter().zip(dh_data.iter()).map(|(&x, &g)| {
-                                    let s = 1.0 / (1.0 + (-x).det_exp());
-                                    g * s * (1.0 + x * (1.0 - s))
-                                }).collect(),
-                                &shape,
-                            )
-                        }
-                        crate::pinn::Activation::Elu => {
-                            let z_data = z.to_vec();
-                            let dh_data = d_h.to_vec();
-                            let shape = d_h.shape().to_vec();
-                            Tensor::from_vec_unchecked(
-                                z_data.iter().zip(dh_data.iter()).map(|(&x, &g)| {
-                                    if x > 0.0 { g } else { g * x.det_exp() }
-                                }).collect(),
-                                &shape,
-                            )
-                        }
-                        crate::pinn::Activation::Selu => {
-                            let z_data = z.to_vec();
-                            let dh_data = d_h.to_vec();
-                            let shape = d_h.shape().to_vec();
-                            Tensor::from_vec_unchecked(
-                                z_data.iter().zip(dh_data.iter()).map(|(&x, &g)| {
-                                    if x > 0.0 { g * GradGraph::SELU_LAMBDA }
-                                    else { g * GradGraph::SELU_LAMBDA * GradGraph::SELU_ALPHA * x.det_exp() }
-                                }).collect(),
-                                &shape,
-                            )
-                        }
-                        crate::pinn::Activation::SinAct => {
-                            let z_data = z.to_vec();
-                            let dh_data = d_h.to_vec();
-                            let shape = d_h.shape().to_vec();
-                            Tensor::from_vec_unchecked(
-                                z_data.iter().zip(dh_data.iter())
-                                    .map(|(&x, &g)| g * x.det_cos())
-                                    .collect(),
-                                &shape,
-                            )
-                        }
-                    };
-
-                    // d_input = dz @ w1
-                    let d_input = dz.matmul_unchecked(w1_t);
-                    accumulate_grad(&mut grads, input, &d_input);
-
-                    // d_w1 = dz^T @ input  (shape [hidden, in_f] matching w1)
-                    let d_w1 = dz.transpose().matmul_unchecked(input_t);
-                    accumulate_grad(&mut grads, w1, &d_w1);
-
-                    // d_b1 = sum(dz, axis=0)
-                    let dz_data = dz.to_vec();
-                    let dz_shape = dz.shape();
-                    if dz_shape.len() == 2 {
-                        let (rows, cols) = (dz_shape[0], dz_shape[1]);
-                        let mut bias_grad = vec![0.0_f64; cols];
-                        for r in 0..rows {
-                            for c in 0..cols {
-                                bias_grad[c] += dz_data[r * cols + c];
-                            }
-                        }
-                        accumulate_grad(
-                            &mut grads,
-                            b1,
-                            &Tensor::from_vec_unchecked(bias_grad, &[cols]),
-                        );
-                    } else {
-                        accumulate_grad(&mut grads, b1, &dz);
-                    }
+                    let dz = rules::activation_pullback(activation, &z, &h, &d_h);
+                    self.mlp_affine_backward(&mut grads, &dz, input, w1, b1);
                 }
             }
         }
+    }
+
+    /// `input @ weight^T + bias`, the affine part of a fused MLP layer.
+    fn mlp_affine(&self, input: usize, weight: usize, bias: usize) -> Tensor {
+        let wt = self.tensors[weight].transpose();
+        self.tensors[input].matmul_unchecked(&wt).add_unchecked(&self.tensors[bias])
+    }
+
+    /// Gradients of `z = input @ weight^T + bias` from `dz`:
+    /// `d_input = dz @ weight`, `d_weight = dz^T @ input`, and `d_bias` is
+    /// `dz` reduced to the bias's shape, in that order. These are the rules
+    /// of the separate `matmul`, `transpose` and `add` ops, so a fused layer
+    /// has the gradients of the layer built from them, to the bit; the bias
+    /// sum is Kahan's, as every reduction (it was a plain sum before
+    /// journal 0046).
+    fn mlp_affine_backward(
+        &self,
+        grads: &mut [Option<Tensor>],
+        dz: &Tensor,
+        input: usize,
+        weight: usize,
+        bias: usize,
+    ) {
+        accumulate_grad(grads, input, &dz.matmul_unchecked(&self.tensors[weight]));
+        accumulate_grad(grads, weight, &dz.transpose().matmul_unchecked(&self.tensors[input]));
+        accumulate_grad_unbroadcast(grads, bias, dz, self.tensors[bias].shape());
     }
 
     /// Compute the Jacobian of a vector-valued output node with respect to
@@ -2321,37 +1568,13 @@ impl GradGraph {
             let op = self.ops[node_i].clone();
             let new_tensor = match &op {
                 GradOp::Input | GradOp::Parameter => continue,
-                GradOp::Add(a, b) => {
-                    let at = self.tensors[*a].clone();
-                    let bt = self.tensors[*b].clone();
-                    at.add_unchecked(&bt)
-                }
-                GradOp::Sub(a, b) => {
-                    let at = self.tensors[*a].clone();
-                    let bt = self.tensors[*b].clone();
-                    at.sub_unchecked(&bt)
-                }
-                GradOp::Mul(a, b) => {
-                    let at = self.tensors[*a].clone();
-                    let bt = self.tensors[*b].clone();
-                    at.mul_elem_unchecked(&bt)
-                }
-                GradOp::Div(a, b) => {
-                    let at = self.tensors[*a].clone();
-                    let bt = self.tensors[*b].clone();
-                    at.div_elem_unchecked(&bt)
-                }
-                GradOp::Neg(a) => {
-                    self.tensors[*a].neg()
-                }
-                GradOp::ScalarMul(a, s) => {
-                    self.tensors[*a].scalar_mul(*s)
-                }
-                GradOp::MatMul(a, b) => {
-                    let at = self.tensors[*a].clone();
-                    let bt = self.tensors[*b].clone();
-                    at.matmul_unchecked(&bt)
-                }
+                GradOp::Add(a, b) => self.tensors[*a].add_unchecked(&self.tensors[*b]),
+                GradOp::Sub(a, b) => self.tensors[*a].sub_unchecked(&self.tensors[*b]),
+                GradOp::Mul(a, b) => self.tensors[*a].mul_elem_unchecked(&self.tensors[*b]),
+                GradOp::Div(a, b) => self.tensors[*a].div_elem_unchecked(&self.tensors[*b]),
+                GradOp::Neg(a) => self.tensors[*a].neg(),
+                GradOp::ScalarMul(a, s) => self.tensors[*a].scalar_mul(*s),
+                GradOp::MatMul(a, b) => self.tensors[*a].matmul_unchecked(&self.tensors[*b]),
                 GradOp::Sum(a) => {
                     let s = self.tensors[*a].sum();
                     Tensor::from_vec_unchecked(vec![s], &[1])
@@ -2360,209 +1583,26 @@ impl GradGraph {
                     let m = self.tensors[*a].mean();
                     Tensor::from_vec_unchecked(vec![m], &[1])
                 }
-                GradOp::Exp(a) => {
-                    let data = self.tensors[*a].to_vec();
-                    let shape = self.tensors[*a].shape().to_vec();
-                    Tensor::from_vec_unchecked(data.iter().map(|x| x.det_exp()).collect(), &shape)
-                }
-                GradOp::Ln(a) => {
-                    let data = self.tensors[*a].to_vec();
-                    let shape = self.tensors[*a].shape().to_vec();
-                    Tensor::from_vec_unchecked(data.iter().map(|x| x.det_ln()).collect(), &shape)
-                }
-                GradOp::Sin(a) => {
-                    let data = self.tensors[*a].to_vec();
-                    let shape = self.tensors[*a].shape().to_vec();
-                    Tensor::from_vec_unchecked(data.iter().map(|x| x.det_sin()).collect(), &shape)
-                }
-                GradOp::Cos(a) => {
-                    let data = self.tensors[*a].to_vec();
-                    let shape = self.tensors[*a].shape().to_vec();
-                    Tensor::from_vec_unchecked(data.iter().map(|x| x.det_cos()).collect(), &shape)
-                }
-                GradOp::Sqrt(a) => {
-                    let data = self.tensors[*a].to_vec();
-                    let shape = self.tensors[*a].shape().to_vec();
-                    Tensor::from_vec_unchecked(data.iter().map(|x| x.sqrt()).collect(), &shape)
-                }
-                GradOp::Pow(a, n) => {
-                    let n = *n;
-                    let data = self.tensors[*a].to_vec();
-                    let shape = self.tensors[*a].shape().to_vec();
-                    Tensor::from_vec_unchecked(data.iter().map(|x| x.det_powf(n)).collect(), &shape)
-                }
-                GradOp::Sigmoid(a) => {
-                    let data = self.tensors[*a].to_vec();
-                    let shape = self.tensors[*a].shape().to_vec();
-                    Tensor::from_vec_unchecked(
-                        data.iter().map(|&x| 1.0 / (1.0 + (-x).det_exp())).collect(),
-                        &shape,
-                    )
-                }
-                GradOp::Relu(a) => {
-                    let data = self.tensors[*a].to_vec();
-                    let shape = self.tensors[*a].shape().to_vec();
-                    Tensor::from_vec_unchecked(
-                        data.iter().map(|&x| cjc_runtime::extremum::relu(x)).collect(),
-                        &shape,
-                    )
-                }
-                GradOp::TanhAct(a) => {
-                    let data = self.tensors[*a].to_vec();
-                    let shape = self.tensors[*a].shape().to_vec();
-                    Tensor::from_vec_unchecked(data.iter().map(|x| x.det_tanh()).collect(), &shape)
-                }
-                GradOp::Gelu(a) => {
-                    let data = self.tensors[*a].to_vec();
-                    let shape = self.tensors[*a].shape().to_vec();
-                    Tensor::from_vec_unchecked(data.iter().map(|&x| {
-                        let inner = (2.0_f64 / std::f64::consts::PI).sqrt() * (x + 0.044715 * x * x * x);
-                        0.5 * x * (1.0 + inner.det_tanh())
-                    }).collect(), &shape)
-                }
-                GradOp::Silu(a) => {
-                    let data = self.tensors[*a].to_vec();
-                    let shape = self.tensors[*a].shape().to_vec();
-                    Tensor::from_vec_unchecked(data.iter().map(|&x| x / (1.0 + (-x).det_exp())).collect(), &shape)
-                }
-                GradOp::Elu(a) => {
-                    let data = self.tensors[*a].to_vec();
-                    let shape = self.tensors[*a].shape().to_vec();
-                    Tensor::from_vec_unchecked(data.iter().map(|&x| if x > 0.0 { x } else { x.det_exp() - 1.0 }).collect(), &shape)
-                }
-                GradOp::Selu(a) => {
-                    let data = self.tensors[*a].to_vec();
-                    let shape = self.tensors[*a].shape().to_vec();
-                    Tensor::from_vec_unchecked(data.iter().map(|&x| {
-                        if x > 0.0 { GradGraph::SELU_LAMBDA * x } else { GradGraph::SELU_LAMBDA * GradGraph::SELU_ALPHA * (x.det_exp() - 1.0) }
-                    }).collect(), &shape)
-                }
-                GradOp::Abs(a) => {
-                    let data = self.tensors[*a].to_vec();
-                    let shape = self.tensors[*a].shape().to_vec();
-                    Tensor::from_vec_unchecked(data.iter().map(|x| x.abs()).collect(), &shape)
-                }
-                GradOp::Clamp { input, min, max } => {
-                    let min = *min;
-                    let max = *max;
-                    let data = self.tensors[*input].to_vec();
-                    let shape = self.tensors[*input].shape().to_vec();
-                    Tensor::from_vec_unchecked(
-                        data.iter().map(|&x| cjc_runtime::extremum::clamp(x, min, max)).collect(),
-                        &shape,
-                    )
+                GradOp::Exp(a) | GradOp::Ln(a) | GradOp::Log2(a) | GradOp::Sin(a) | GradOp::Cos(a)
+                | GradOp::Sqrt(a) | GradOp::Pow(a, _) | GradOp::Abs(a) | GradOp::Sigmoid(a)
+                | GradOp::Relu(a) | GradOp::TanhAct(a) | GradOp::Gelu(a) | GradOp::Silu(a)
+                | GradOp::Elu(a) | GradOp::Selu(a) | GradOp::Clamp { input: a, .. } => {
+                    let (_, rule) = elementwise_of(&op).expect("an elementwise op");
+                    rule.fwd_tensor(&self.tensors[*a])
                 }
                 GradOp::Reshape { input, .. } => {
                     let current_shape = self.tensors[node_i].shape().to_vec();
                     let data = self.tensors[*input].to_vec();
                     Tensor::from_vec_unchecked(data, &current_shape)
                 }
-                GradOp::TransposeOp(a) => {
-                    self.tensors[*a].transpose()
-                }
+                GradOp::TransposeOp(a) => self.tensors[*a].transpose(),
                 GradOp::MlpLayer { input, weight, bias, activation } => {
-                    let input_t = &self.tensors[*input];
-                    let weight_t = &self.tensors[*weight];
-                    let bias_t = &self.tensors[*bias];
-                    let wt = weight_t.transpose();
-                    let z = input_t.matmul_unchecked(&wt).add_unchecked(bias_t);
-                    match activation {
-                        crate::pinn::Activation::Tanh => {
-                            let data = z.to_vec();
-                            Tensor::from_vec_unchecked(data.iter().map(|x| x.det_tanh()).collect(), z.shape())
-                        }
-                        crate::pinn::Activation::Sigmoid => {
-                            let data = z.to_vec();
-                            Tensor::from_vec_unchecked(data.iter().map(|&x| 1.0 / (1.0 + (-x).det_exp())).collect(), z.shape())
-                        }
-                        crate::pinn::Activation::Relu => {
-                            let data = z.to_vec();
-                            Tensor::from_vec_unchecked(data.iter().map(|&x| cjc_runtime::extremum::relu(x)).collect(), z.shape())
-                        }
-                        crate::pinn::Activation::None => z,
-                        crate::pinn::Activation::Gelu => {
-                            let data = z.to_vec();
-                            Tensor::from_vec_unchecked(data.iter().map(|&x| {
-                                let inner = (2.0_f64 / std::f64::consts::PI).sqrt() * (x + 0.044715 * x * x * x);
-                                0.5 * x * (1.0 + inner.det_tanh())
-                            }).collect(), z.shape())
-                        }
-                        crate::pinn::Activation::Silu => {
-                            let data = z.to_vec();
-                            Tensor::from_vec_unchecked(data.iter().map(|&x| x / (1.0 + (-x).det_exp())).collect(), z.shape())
-                        }
-                        crate::pinn::Activation::Elu => {
-                            let data = z.to_vec();
-                            Tensor::from_vec_unchecked(data.iter().map(|&x| if x > 0.0 { x } else { x.det_exp() - 1.0 }).collect(), z.shape())
-                        }
-                        crate::pinn::Activation::Selu => {
-                            let data = z.to_vec();
-                            Tensor::from_vec_unchecked(data.iter().map(|&x| {
-                                if x > 0.0 { GradGraph::SELU_LAMBDA * x } else { GradGraph::SELU_LAMBDA * GradGraph::SELU_ALPHA * (x.det_exp() - 1.0) }
-                            }).collect(), z.shape())
-                        }
-                        crate::pinn::Activation::SinAct => {
-                            let data = z.to_vec();
-                            Tensor::from_vec_unchecked(data.iter().map(|&x| x.det_sin()).collect(), z.shape())
-                        }
-                    }
+                    rules::activation_fwd(*activation, &self.mlp_affine(*input, *weight, *bias))
                 }
                 GradOp::MlpLayerMatMul { input, w1, b1, activation, w2 } => {
-                    // Recompute output = activation(input @ w1^T + b1) @ w2
-                    // Used by double_backward when w1/b1/w2 are perturbed
-                    // for finite-difference Hessian computation.
-                    let input_t = &self.tensors[*input];
-                    let w1_t = &self.tensors[*w1];
-                    let b1_t = &self.tensors[*b1];
-                    let w2_t = &self.tensors[*w2];
-                    let w1t = w1_t.transpose();
-                    let z = input_t.matmul_unchecked(&w1t).add_unchecked(b1_t);
-                    let h = match activation {
-                        crate::pinn::Activation::Tanh => {
-                            let data = z.to_vec();
-                            Tensor::from_vec_unchecked(data.iter().map(|x| x.det_tanh()).collect(), z.shape())
-                        }
-                        crate::pinn::Activation::Sigmoid => {
-                            let data = z.to_vec();
-                            Tensor::from_vec_unchecked(data.iter().map(|&x| 1.0 / (1.0 + (-x).det_exp())).collect(), z.shape())
-                        }
-                        crate::pinn::Activation::Relu => {
-                            let data = z.to_vec();
-                            Tensor::from_vec_unchecked(data.iter().map(|&x| cjc_runtime::extremum::relu(x)).collect(), z.shape())
-                        }
-                        crate::pinn::Activation::None => z,
-                        crate::pinn::Activation::Gelu => {
-                            let data = z.to_vec();
-                            Tensor::from_vec_unchecked(data.iter().map(|&x| {
-                                let inner = (2.0_f64 / std::f64::consts::PI).sqrt() * (x + 0.044715 * x * x * x);
-                                0.5 * x * (1.0 + inner.det_tanh())
-                            }).collect(), z.shape())
-                        }
-                        crate::pinn::Activation::Silu => {
-                            let data = z.to_vec();
-                            Tensor::from_vec_unchecked(data.iter().map(|&x| x / (1.0 + (-x).det_exp())).collect(), z.shape())
-                        }
-                        crate::pinn::Activation::Elu => {
-                            let data = z.to_vec();
-                            Tensor::from_vec_unchecked(data.iter().map(|&x| if x > 0.0 { x } else { x.det_exp() - 1.0 }).collect(), z.shape())
-                        }
-                        crate::pinn::Activation::Selu => {
-                            let data = z.to_vec();
-                            Tensor::from_vec_unchecked(data.iter().map(|&x| {
-                                if x > 0.0 { GradGraph::SELU_LAMBDA * x } else { GradGraph::SELU_LAMBDA * GradGraph::SELU_ALPHA * (x.det_exp() - 1.0) }
-                            }).collect(), z.shape())
-                        }
-                        crate::pinn::Activation::SinAct => {
-                            let data = z.to_vec();
-                            Tensor::from_vec_unchecked(data.iter().map(|&x| x.det_sin()).collect(), z.shape())
-                        }
-                    };
-                    h.matmul_unchecked(w2_t)
-                }
-                GradOp::Log2(a) => {
-                    let data = self.tensors[*a].to_vec();
-                    let shape = self.tensors[*a].shape().to_vec();
-                    Tensor::from_vec_unchecked(data.iter().map(|&x| x.det_log2()).collect(), &shape)
+                    // output = activation(input @ w1^T + b1) @ w2
+                    rules::activation_fwd(*activation, &self.mlp_affine(*input, *w1, *b1))
+                        .matmul_unchecked(&self.tensors[*w2])
                 }
                 GradOp::Softmax(a) => Self::softmax_forward(&self.tensors[*a]),
                 GradOp::CrossEntropy { logits, targets } => {
@@ -2674,560 +1714,6 @@ impl GradGraph {
         snapshot_idx
     }
 
-    /// Backward pass with a custom gradient seed tensor (for Jacobian computation).
-    pub fn backward_with_seed(&mut self, loss_idx: usize, seed: &Tensor) {
-        let n = self.ops.len();
-        let mut grads: Vec<Option<Tensor>> = vec![None; n];
-        grads[loss_idx] = Some(seed.clone());
-
-        for i in (0..n).rev() {
-            let grad = match grads[i].take() {
-                Some(g) => g,
-                None => continue,
-            };
-
-            if let Some(ref _param_grad) = self.param_grads[i] {
-                // Accumulate into parameter grad storage
-                let new_grad = {
-                    if let Some(ref existing) = self.param_grads[i] {
-                        if existing.to_vec().iter().all(|&x| x == 0.0) {
-                            grad.clone()
-                        } else {
-                            existing.add_unchecked(&grad)
-                        }
-                    } else {
-                        grad.clone()
-                    }
-                };
-                self.param_grads[i] = Some(new_grad);
-            }
-
-            // Propagate gradients using the same rules as backward()
-            let op = self.ops[i].clone();
-            let node_tensor = self.tensors[i].clone();
-            match &op {
-                GradOp::Input | GradOp::Parameter => {}
-                // Broadcast operands: reduce to each operand's shape
-                // (same rule as backward()).
-                GradOp::Add(a, b) => {
-                    accumulate_grad_unbroadcast(&mut grads, *a, &grad, self.tensors[*a].shape());
-                    accumulate_grad_unbroadcast(&mut grads, *b, &grad, self.tensors[*b].shape());
-                }
-                GradOp::Sub(a, b) => {
-                    accumulate_grad_unbroadcast(&mut grads, *a, &grad, self.tensors[*a].shape());
-                    accumulate_grad_unbroadcast(&mut grads, *b, &grad.neg(), self.tensors[*b].shape());
-                }
-                GradOp::Mul(a, b) => {
-                    let a_val = self.tensors[*a].clone();
-                    let b_val = self.tensors[*b].clone();
-                    accumulate_grad_unbroadcast(&mut grads, *a, &grad.mul_elem_unchecked(&b_val), a_val.shape());
-                    accumulate_grad_unbroadcast(&mut grads, *b, &grad.mul_elem_unchecked(&a_val), b_val.shape());
-                }
-                GradOp::Div(a, b) => {
-                    let a_val = self.tensors[*a].clone();
-                    let b_val = self.tensors[*b].clone();
-                    let grad_a = grad.div_elem_unchecked(&b_val);
-                    let neg_a_over_b2 = a_val.neg().div_elem_unchecked(
-                        &b_val.mul_elem_unchecked(&b_val),
-                    );
-                    let grad_b = grad.mul_elem_unchecked(&neg_a_over_b2);
-                    accumulate_grad_unbroadcast(&mut grads, *a, &grad_a, a_val.shape());
-                    accumulate_grad_unbroadcast(&mut grads, *b, &grad_b, b_val.shape());
-                }
-                GradOp::Neg(a) => {
-                    accumulate_grad(&mut grads, *a, &grad.neg());
-                }
-                GradOp::ScalarMul(a, s) => {
-                    accumulate_grad(&mut grads, *a, &grad.scalar_mul(*s));
-                }
-                GradOp::Exp(a) => {
-                    accumulate_grad(&mut grads, *a, &grad.mul_elem_unchecked(&node_tensor));
-                }
-                GradOp::Ln(a) => {
-                    // One division, as in `backward`; `grad * (1 / a)` rounds twice.
-                    accumulate_grad(&mut grads, *a, &grad.div_elem_unchecked(&self.tensors[*a]));
-                }
-                GradOp::Sin(a) => {
-                    let a_val = self.tensors[*a].clone();
-                    let cos_a = Tensor::from_vec_unchecked(
-                        a_val.to_vec().iter().map(|&x| x.det_cos()).collect(),
-                        a_val.shape(),
-                    );
-                    accumulate_grad(&mut grads, *a, &grad.mul_elem_unchecked(&cos_a));
-                }
-                GradOp::Cos(a) => {
-                    let a_val = self.tensors[*a].clone();
-                    let neg_sin = Tensor::from_vec_unchecked(
-                        a_val.to_vec().iter().map(|&x| -x.det_sin()).collect(),
-                        a_val.shape(),
-                    );
-                    accumulate_grad(&mut grads, *a, &grad.mul_elem_unchecked(&neg_sin));
-                }
-                GradOp::Sqrt(a) => {
-                    let inv2sqrt = Tensor::from_vec_unchecked(
-                        node_tensor.to_vec().iter().map(|&x| 0.5 / x).collect(),
-                        node_tensor.shape(),
-                    );
-                    accumulate_grad(&mut grads, *a, &grad.mul_elem_unchecked(&inv2sqrt));
-                }
-                GradOp::Pow(a, exp) => {
-                    let a_val = self.tensors[*a].clone();
-                    let local = Tensor::from_vec_unchecked(
-                        a_val.to_vec().iter().map(|&x| pow_slope(x, *exp)).collect(),
-                        a_val.shape(),
-                    );
-                    accumulate_grad(&mut grads, *a, &grad.mul_elem_unchecked(&local));
-                }
-                GradOp::Sigmoid(a) => {
-                    let sig = &node_tensor;
-                    let one_minus = Tensor::from_vec_unchecked(
-                        sig.to_vec().iter().map(|&x| 1.0 - x).collect(),
-                        sig.shape(),
-                    );
-                    let local = sig.mul_elem_unchecked(&one_minus);
-                    accumulate_grad(&mut grads, *a, &grad.mul_elem_unchecked(&local));
-                }
-                GradOp::Relu(a) => {
-                    let a_val = self.tensors[*a].clone();
-                    let mask = Tensor::from_vec_unchecked(
-                        a_val.to_vec().iter().map(|&x| if x > 0.0 { 1.0 } else { 0.0 }).collect(),
-                        a_val.shape(),
-                    );
-                    accumulate_grad(&mut grads, *a, &grad.mul_elem_unchecked(&mask));
-                }
-                GradOp::TanhAct(a) => {
-                    let one_minus_sq = Tensor::from_vec_unchecked(
-                        node_tensor.to_vec().iter().map(|&x| 1.0 - x * x).collect(),
-                        node_tensor.shape(),
-                    );
-                    accumulate_grad(&mut grads, *a, &grad.mul_elem_unchecked(&one_minus_sq));
-                }
-                GradOp::Gelu(a) => {
-                    let a_val = self.tensors[*a].clone();
-                    let local = Tensor::from_vec_unchecked(
-                        a_val.to_vec().iter().map(|&x| {
-                            let c = (2.0_f64 / std::f64::consts::PI).sqrt();
-                            let k = c * (x + 0.044715 * x * x * x);
-                            let tanh_k = k.det_tanh();
-                            let dk = c * (1.0 + 3.0 * 0.044715 * x * x);
-                            0.5 * (1.0 + tanh_k) + 0.5 * x * (1.0 - tanh_k * tanh_k) * dk
-                        }).collect(),
-                        a_val.shape(),
-                    );
-                    accumulate_grad(&mut grads, *a, &grad.mul_elem_unchecked(&local));
-                }
-                GradOp::Silu(a) => {
-                    let a_val = self.tensors[*a].clone();
-                    let local = Tensor::from_vec_unchecked(
-                        a_val.to_vec().iter().map(|&x| {
-                            let s = 1.0 / (1.0 + (-x).det_exp());
-                            s * (1.0 + x * (1.0 - s))
-                        }).collect(),
-                        a_val.shape(),
-                    );
-                    accumulate_grad(&mut grads, *a, &grad.mul_elem_unchecked(&local));
-                }
-                GradOp::Elu(a) => {
-                    let a_val = self.tensors[*a].clone();
-                    let local = Tensor::from_vec_unchecked(
-                        a_val.to_vec().iter().map(|&x| if x > 0.0 { 1.0 } else { x.det_exp() }).collect(),
-                        a_val.shape(),
-                    );
-                    accumulate_grad(&mut grads, *a, &grad.mul_elem_unchecked(&local));
-                }
-                GradOp::Selu(a) => {
-                    let a_val = self.tensors[*a].clone();
-                    let local = Tensor::from_vec_unchecked(
-                        a_val.to_vec().iter().map(|&x| {
-                            if x > 0.0 { GradGraph::SELU_LAMBDA } else { GradGraph::SELU_LAMBDA * GradGraph::SELU_ALPHA * x.det_exp() }
-                        }).collect(),
-                        a_val.shape(),
-                    );
-                    accumulate_grad(&mut grads, *a, &grad.mul_elem_unchecked(&local));
-                }
-                GradOp::MatMul(a, b) => {
-                    let a_val = self.tensors[*a].clone();
-                    let b_val = self.tensors[*b].clone();
-                    accumulate_grad(&mut grads, *a, &grad.matmul_unchecked(&b_val.transpose()));
-                    accumulate_grad(&mut grads, *b, &a_val.transpose().matmul_unchecked(&grad));
-                }
-                GradOp::Sum(a) => {
-                    let a_shape = self.tensors[*a].shape().to_vec();
-                    let grad_val = grad.to_vec()[0];
-                    let expanded = Tensor::from_vec_unchecked(
-                        vec![grad_val; a_shape.iter().product()],
-                        &a_shape,
-                    );
-                    accumulate_grad(&mut grads, *a, &expanded);
-                }
-                GradOp::Mean(a) => {
-                    let a_shape = self.tensors[*a].shape().to_vec();
-                    let n_elem = a_shape.iter().product::<usize>() as f64;
-                    let grad_val = grad.to_vec()[0] / n_elem;
-                    let expanded = Tensor::from_vec_unchecked(
-                        vec![grad_val; a_shape.iter().product()],
-                        &a_shape,
-                    );
-                    accumulate_grad(&mut grads, *a, &expanded);
-                }
-                GradOp::StructField { parent, field_index, total_fields } => {
-                    let pg = slot_backward(self.tensors[*parent].shape(), *field_index, *total_fields, &grad);
-                    accumulate_grad(&mut grads, *parent, &pg);
-                }
-                GradOp::MapLookup { map_node, key_index, total_keys } => {
-                    let mg = slot_backward(self.tensors[*map_node].shape(), *key_index, *total_keys, &grad);
-                    accumulate_grad(&mut grads, *map_node, &mg);
-                }
-                GradOp::Abs(a) => {
-                    let a_val = self.tensors[*a].clone();
-                    let sign = Tensor::from_vec_unchecked(
-                        a_val.to_vec().iter().map(|&x| {
-                            if x > 0.0 { 1.0 } else if x < 0.0 { -1.0 } else { 0.0 }
-                        }).collect(),
-                        a_val.shape(),
-                    );
-                    accumulate_grad(&mut grads, *a, &grad.mul_elem_unchecked(&sign));
-                }
-                GradOp::Log2(a) => {
-                    let a_val = self.tensors[*a].clone();
-                    let ln2 = std::f64::consts::LN_2;
-                    let local = Tensor::from_vec_unchecked(
-                        a_val.to_vec().iter().map(|&x| 1.0 / (x * ln2)).collect(),
-                        a_val.shape(),
-                    );
-                    accumulate_grad(&mut grads, *a, &grad.mul_elem_unchecked(&local));
-                }
-                GradOp::Softmax(a) => {
-                    let (_, inner) = rowwise::last_axis(node_tensor.shape());
-                    let gi = rowwise::softmax_backward(&node_tensor.to_vec(), &grad.to_vec(), inner);
-                    accumulate_grad(&mut grads, *a, &Tensor::from_vec_unchecked(gi, node_tensor.shape()));
-                }
-                GradOp::CrossEntropy { logits, targets } => {
-                    let lv = &self.tensors[*logits];
-                    let (_, inner) = rowwise::last_axis(lv.shape());
-                    let upstream = grad.to_vec()[0];
-                    let gl = rowwise::cross_entropy_backward(
-                        &lv.to_vec(), &self.tensors[*targets].to_vec(), inner, upstream,
-                    );
-                    let gl = Tensor::from_vec_unchecked(gl, lv.shape());
-                    accumulate_grad(&mut grads, *logits, &gl);
-                }
-                GradOp::LayerNorm(a) => {
-                    let av = &self.tensors[*a];
-                    let (_, inner) = rowwise::last_axis(av.shape());
-                    let dx = rowwise::layer_norm_backward(
-                        &av.to_vec(), &node_tensor.to_vec(), &grad.to_vec(), inner,
-                    );
-                    let dx = Tensor::from_vec_unchecked(dx, av.shape());
-                    accumulate_grad(&mut grads, *a, &dx);
-                }
-                GradOp::BatchNorm(a) => {
-                    let av = &self.tensors[*a];
-                    let dx = rowwise::batch_norm_backward(
-                        &av.to_vec(), &node_tensor.to_vec(), &grad.to_vec(), av.shape(),
-                    );
-                    let dx = Tensor::from_vec_unchecked(dx, av.shape());
-                    accumulate_grad(&mut grads, *a, &dx);
-                }
-                GradOp::Clamp { input, min, max } => {
-                    let a_val = self.tensors[*input].clone();
-                    let mask = Tensor::from_vec_unchecked(
-                        a_val.to_vec().iter().map(|&x| {
-                            if x >= *min && x <= *max { 1.0 } else { 0.0 }
-                        }).collect(),
-                        a_val.shape(),
-                    );
-                    accumulate_grad(&mut grads, *input, &grad.mul_elem_unchecked(&mask));
-                }
-                GradOp::Where { cond, on_true, on_false } => {
-                    let cond_data = self.tensors[*cond].to_vec();
-                    let grad_data = grad.to_vec();
-                    let shape = grad.shape().to_vec();
-                    let grad_true: Vec<f64> = cond_data.iter().zip(grad_data.iter())
-                        .map(|(&c, &g)| if c != 0.0 { g } else { 0.0 }).collect();
-                    let grad_false: Vec<f64> = cond_data.iter().zip(grad_data.iter())
-                        .map(|(&c, &g)| if c != 0.0 { 0.0 } else { g }).collect();
-                    accumulate_grad(&mut grads, *on_true, &Tensor::from_vec_unchecked(grad_true, &shape));
-                    accumulate_grad(&mut grads, *on_false, &Tensor::from_vec_unchecked(grad_false, &shape));
-                }
-                GradOp::Reshape { input, ref original_shape } => {
-                    let grad_a = grad.reshape(original_shape).expect("Reshape backward: shape mismatch");
-                    accumulate_grad(&mut grads, *input, &grad_a);
-                }
-                GradOp::TransposeOp(a) => {
-                    accumulate_grad(&mut grads, *a, &grad.transpose());
-                }
-                GradOp::CatOp { ref inputs, axis, ref sizes } => {
-                    for (&idx, piece) in inputs.iter().zip(cat_backward(&grad, *axis, sizes)) {
-                        accumulate_grad(&mut grads, idx, &piece);
-                    }
-                }
-                GradOp::GatherOp { input, ref indices, axis } => {
-                    let input_shape = self.tensors[*input].shape().to_vec();
-                    let g = gather_backward(&input_shape, indices, *axis, &grad.to_vec());
-                    accumulate_grad(&mut grads, *input, &Tensor::from_vec_unchecked(g, &input_shape));
-                }
-                GradOp::MlpLayer { input, weight, bias, activation } => {
-                    let input_t = &self.tensors[*input];
-                    let weight_t = &self.tensors[*weight];
-                    let bias_t = &self.tensors[*bias];
-                    let wt = weight_t.transpose();
-                    let z = input_t.matmul_unchecked(&wt).add_unchecked(bias_t);
-
-                    let dz = match activation {
-                        crate::pinn::Activation::Tanh => {
-                            let output_data = node_tensor.to_vec();
-                            let grad_data = grad.to_vec();
-                            Tensor::from_vec_unchecked(
-                                output_data.iter().zip(grad_data.iter())
-                                    .map(|(&o, &g)| g * (1.0 - o * o)).collect(),
-                                grad.shape(),
-                            )
-                        }
-                        crate::pinn::Activation::Sigmoid => {
-                            let output_data = node_tensor.to_vec();
-                            let grad_data = grad.to_vec();
-                            Tensor::from_vec_unchecked(
-                                output_data.iter().zip(grad_data.iter())
-                                    .map(|(&o, &g)| g * o * (1.0 - o)).collect(),
-                                grad.shape(),
-                            )
-                        }
-                        crate::pinn::Activation::Relu => {
-                            let z_data = z.to_vec();
-                            let grad_data = grad.to_vec();
-                            Tensor::from_vec_unchecked(
-                                z_data.iter().zip(grad_data.iter())
-                                    .map(|(&z_val, &g)| if z_val > 0.0 { g } else { 0.0 }).collect(),
-                                grad.shape(),
-                            )
-                        }
-                        crate::pinn::Activation::None => grad.clone(),
-                        crate::pinn::Activation::Gelu => {
-                            let z_data = z.to_vec();
-                            let grad_data = grad.to_vec();
-                            Tensor::from_vec_unchecked(
-                                z_data.iter().zip(grad_data.iter()).map(|(&x, &g)| {
-                                    let c = (2.0_f64 / std::f64::consts::PI).sqrt();
-                                    let k = c * (x + 0.044715 * x * x * x);
-                                    let tanh_k = k.det_tanh();
-                                    let dk = c * (1.0 + 3.0 * 0.044715 * x * x);
-                                    g * (0.5 * (1.0 + tanh_k) + 0.5 * x * (1.0 - tanh_k * tanh_k) * dk)
-                                }).collect(),
-                                grad.shape(),
-                            )
-                        }
-                        crate::pinn::Activation::Silu => {
-                            let z_data = z.to_vec();
-                            let grad_data = grad.to_vec();
-                            Tensor::from_vec_unchecked(
-                                z_data.iter().zip(grad_data.iter()).map(|(&x, &g)| {
-                                    let s = 1.0 / (1.0 + (-x).det_exp());
-                                    g * s * (1.0 + x * (1.0 - s))
-                                }).collect(),
-                                grad.shape(),
-                            )
-                        }
-                        crate::pinn::Activation::Elu => {
-                            let z_data = z.to_vec();
-                            let grad_data = grad.to_vec();
-                            Tensor::from_vec_unchecked(
-                                z_data.iter().zip(grad_data.iter()).map(|(&x, &g)| {
-                                    if x > 0.0 { g } else { g * x.det_exp() }
-                                }).collect(),
-                                grad.shape(),
-                            )
-                        }
-                        crate::pinn::Activation::Selu => {
-                            let z_data = z.to_vec();
-                            let grad_data = grad.to_vec();
-                            Tensor::from_vec_unchecked(
-                                z_data.iter().zip(grad_data.iter()).map(|(&x, &g)| {
-                                    if x > 0.0 { g * GradGraph::SELU_LAMBDA } else { g * GradGraph::SELU_LAMBDA * GradGraph::SELU_ALPHA * x.det_exp() }
-                                }).collect(),
-                                grad.shape(),
-                            )
-                        }
-                        crate::pinn::Activation::SinAct => {
-                            let z_data = z.to_vec();
-                            let grad_data = grad.to_vec();
-                            Tensor::from_vec_unchecked(
-                                z_data.iter().zip(grad_data.iter()).map(|(&x, &g)| g * x.det_cos()).collect(),
-                                grad.shape(),
-                            )
-                        }
-                    };
-
-                    accumulate_grad(&mut grads, *input, &dz.matmul_unchecked(weight_t));
-                    accumulate_grad(&mut grads, *weight, &dz.transpose().matmul_unchecked(input_t));
-                    let dz_data = dz.to_vec();
-                    let dz_shape = dz.shape();
-                    if dz_shape.len() == 2 {
-                        let (rows, cols) = (dz_shape[0], dz_shape[1]);
-                        let mut bias_grad = vec![0.0_f64; cols];
-                        for r in 0..rows { for c in 0..cols { bias_grad[c] += dz_data[r * cols + c]; } }
-                        accumulate_grad(&mut grads, *bias, &Tensor::from_vec_unchecked(bias_grad, &[cols]));
-                    } else {
-                        accumulate_grad(&mut grads, *bias, &dz);
-                    }
-                }
-                GradOp::MlpLayerMatMul { input, w1, b1, activation, w2 } => {
-                    // backward_with_seed for the fused MLP+matmul op.
-                    // Math identical to the main `backward()` arm above —
-                    // the only difference is which gradient initialises the
-                    // chain (seeded by the caller for Jacobian rows).
-                    let input_t = &self.tensors[*input];
-                    let w1_t = &self.tensors[*w1];
-                    let b1_t = &self.tensors[*b1];
-                    let w2_t = &self.tensors[*w2];
-                    let w1t = w1_t.transpose();
-                    let z = input_t.matmul_unchecked(&w1t).add_unchecked(b1_t);
-                    // Recompute h = activation(z)
-                    let h = match activation {
-                        crate::pinn::Activation::Tanh => {
-                            let data = z.to_vec();
-                            Tensor::from_vec_unchecked(data.iter().map(|x| x.det_tanh()).collect(), z.shape())
-                        }
-                        crate::pinn::Activation::Sigmoid => {
-                            let data = z.to_vec();
-                            Tensor::from_vec_unchecked(data.iter().map(|&x| 1.0 / (1.0 + (-x).det_exp())).collect(), z.shape())
-                        }
-                        crate::pinn::Activation::Relu => {
-                            let data = z.to_vec();
-                            Tensor::from_vec_unchecked(data.iter().map(|&x| cjc_runtime::extremum::relu(x)).collect(), z.shape())
-                        }
-                        crate::pinn::Activation::None => z.clone(),
-                        crate::pinn::Activation::Gelu => {
-                            let data = z.to_vec();
-                            Tensor::from_vec_unchecked(data.iter().map(|&x| {
-                                let inner = (2.0_f64 / std::f64::consts::PI).sqrt() * (x + 0.044715 * x * x * x);
-                                0.5 * x * (1.0 + inner.det_tanh())
-                            }).collect(), z.shape())
-                        }
-                        crate::pinn::Activation::Silu => {
-                            let data = z.to_vec();
-                            Tensor::from_vec_unchecked(data.iter().map(|&x| x / (1.0 + (-x).det_exp())).collect(), z.shape())
-                        }
-                        crate::pinn::Activation::Elu => {
-                            let data = z.to_vec();
-                            Tensor::from_vec_unchecked(data.iter().map(|&x| if x > 0.0 { x } else { x.det_exp() - 1.0 }).collect(), z.shape())
-                        }
-                        crate::pinn::Activation::Selu => {
-                            let data = z.to_vec();
-                            Tensor::from_vec_unchecked(data.iter().map(|&x| {
-                                if x > 0.0 { GradGraph::SELU_LAMBDA * x } else { GradGraph::SELU_LAMBDA * GradGraph::SELU_ALPHA * (x.det_exp() - 1.0) }
-                            }).collect(), z.shape())
-                        }
-                        crate::pinn::Activation::SinAct => {
-                            let data = z.to_vec();
-                            Tensor::from_vec_unchecked(data.iter().map(|&x| x.det_sin()).collect(), z.shape())
-                        }
-                    };
-
-                    // Backward through output projection
-                    let w2t = w2_t.transpose();
-                    let d_h = grad.matmul_unchecked(&w2t);
-                    let d_w2 = h.transpose().matmul_unchecked(&grad);
-                    accumulate_grad(&mut grads, *w2, &d_w2);
-
-                    // Activation derivative
-                    let dz = match activation {
-                        crate::pinn::Activation::Tanh => {
-                            let h_data = h.to_vec();
-                            let dh_data = d_h.to_vec();
-                            Tensor::from_vec_unchecked(
-                                h_data.iter().zip(dh_data.iter()).map(|(&o, &g)| g * (1.0 - o * o)).collect(),
-                                d_h.shape(),
-                            )
-                        }
-                        crate::pinn::Activation::Sigmoid => {
-                            let h_data = h.to_vec();
-                            let dh_data = d_h.to_vec();
-                            Tensor::from_vec_unchecked(
-                                h_data.iter().zip(dh_data.iter()).map(|(&o, &g)| g * o * (1.0 - o)).collect(),
-                                d_h.shape(),
-                            )
-                        }
-                        crate::pinn::Activation::Relu => {
-                            let z_data = z.to_vec();
-                            let dh_data = d_h.to_vec();
-                            Tensor::from_vec_unchecked(
-                                z_data.iter().zip(dh_data.iter()).map(|(&zv, &g)| if zv > 0.0 { g } else { 0.0 }).collect(),
-                                d_h.shape(),
-                            )
-                        }
-                        crate::pinn::Activation::None => d_h.clone(),
-                        crate::pinn::Activation::Gelu => {
-                            let z_data = z.to_vec();
-                            let dh_data = d_h.to_vec();
-                            Tensor::from_vec_unchecked(
-                                z_data.iter().zip(dh_data.iter()).map(|(&x, &g)| {
-                                    let c = (2.0_f64 / std::f64::consts::PI).sqrt();
-                                    let k = c * (x + 0.044715 * x * x * x);
-                                    let tk = k.det_tanh();
-                                    let dk = c * (1.0 + 3.0 * 0.044715 * x * x);
-                                    g * (0.5 * (1.0 + tk) + 0.5 * x * (1.0 - tk * tk) * dk)
-                                }).collect(),
-                                d_h.shape(),
-                            )
-                        }
-                        crate::pinn::Activation::Silu => {
-                            let z_data = z.to_vec();
-                            let dh_data = d_h.to_vec();
-                            Tensor::from_vec_unchecked(
-                                z_data.iter().zip(dh_data.iter()).map(|(&x, &g)| {
-                                    let s = 1.0 / (1.0 + (-x).det_exp());
-                                    g * s * (1.0 + x * (1.0 - s))
-                                }).collect(),
-                                d_h.shape(),
-                            )
-                        }
-                        crate::pinn::Activation::Elu => {
-                            let z_data = z.to_vec();
-                            let dh_data = d_h.to_vec();
-                            Tensor::from_vec_unchecked(
-                                z_data.iter().zip(dh_data.iter()).map(|(&x, &g)| if x > 0.0 { g } else { g * x.det_exp() }).collect(),
-                                d_h.shape(),
-                            )
-                        }
-                        crate::pinn::Activation::Selu => {
-                            let z_data = z.to_vec();
-                            let dh_data = d_h.to_vec();
-                            Tensor::from_vec_unchecked(
-                                z_data.iter().zip(dh_data.iter()).map(|(&x, &g)| {
-                                    if x > 0.0 { g * GradGraph::SELU_LAMBDA }
-                                    else { g * GradGraph::SELU_LAMBDA * GradGraph::SELU_ALPHA * x.det_exp() }
-                                }).collect(),
-                                d_h.shape(),
-                            )
-                        }
-                        crate::pinn::Activation::SinAct => {
-                            let z_data = z.to_vec();
-                            let dh_data = d_h.to_vec();
-                            Tensor::from_vec_unchecked(
-                                z_data.iter().zip(dh_data.iter()).map(|(&x, &g)| g * x.det_cos()).collect(),
-                                d_h.shape(),
-                            )
-                        }
-                    };
-
-                    // Chain through affine
-                    accumulate_grad(&mut grads, *input, &dz.matmul_unchecked(w1_t));
-                    accumulate_grad(&mut grads, *w1, &dz.transpose().matmul_unchecked(input_t));
-                    let dz_data = dz.to_vec();
-                    let dz_shape = dz.shape();
-                    if dz_shape.len() == 2 {
-                        let (rows, cols) = (dz_shape[0], dz_shape[1]);
-                        let mut bias_grad = vec![0.0_f64; cols];
-                        for r in 0..rows { for c in 0..cols { bias_grad[c] += dz_data[r * cols + c]; } }
-                        accumulate_grad(&mut grads, *b1, &Tensor::from_vec_unchecked(bias_grad, &[cols]));
-                    } else {
-                        accumulate_grad(&mut grads, *b1, &dz);
-                    }
-                }
-            }
-        }
-    }
 }
 
 /// Last-axis ("row-wise") kernels for softmax, cross-entropy and layer
@@ -3505,8 +1991,28 @@ fn slot_backward(parent_shape: &[usize], index: usize, total: usize, grad: &Tens
 
 /// `d/dx x^n`. `x^0` is 1 for every `x`, so its slope is 0; the formula would
 /// give `0 * x^-1`, which is NaN at 0.
-fn pow_slope(x: f64, n: f64) -> f64 {
-    if n == 0.0 { 0.0 } else { n * x.det_powf(n - 1.0) }
+/// The elementwise rule of an op and its operand, if it is elementwise.
+fn elementwise_of(op: &GradOp) -> Option<(usize, Elementwise)> {
+    let pair = match *op {
+        GradOp::Exp(a) => (a, Elementwise::Exp),
+        GradOp::Ln(a) => (a, Elementwise::Ln),
+        GradOp::Log2(a) => (a, Elementwise::Log2),
+        GradOp::Sin(a) => (a, Elementwise::Sin),
+        GradOp::Cos(a) => (a, Elementwise::Cos),
+        GradOp::Sqrt(a) => (a, Elementwise::Sqrt),
+        GradOp::Pow(a, n) => (a, Elementwise::Pow(n)),
+        GradOp::Abs(a) => (a, Elementwise::Abs),
+        GradOp::Sigmoid(a) => (a, Elementwise::Sigmoid),
+        GradOp::Relu(a) => (a, Elementwise::Relu),
+        GradOp::TanhAct(a) => (a, Elementwise::Tanh),
+        GradOp::Gelu(a) => (a, Elementwise::Gelu),
+        GradOp::Silu(a) => (a, Elementwise::Silu),
+        GradOp::Elu(a) => (a, Elementwise::Elu),
+        GradOp::Selu(a) => (a, Elementwise::Selu),
+        GradOp::Clamp { input, min, max } => (input, Elementwise::Clamp { min, max }),
+        _ => return None,
+    };
+    Some(pair)
 }
 
 fn accumulate_grad(grads: &mut [Option<Tensor>], idx: usize, grad: &Tensor) {
