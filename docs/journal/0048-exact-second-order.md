@@ -110,3 +110,15 @@ where the f64 path has unrolled loops. Finite differences took two forward and t
 about the same or up to about twice as much; that was not measured, since the old result was not the same quantity.
 
 Evidence: `bench_results/phase3_step3/`.
+
+## Learning gate
+
+Prepared on `15d911d`: `DualTensor::mul_elem` (`crates/cjc-ad/src/value.rs`) as a `todo!()`, with
+`crates/cjc-ad/tests/gate_mul_elem.rs` (4 tests: H = 2I for Σ x⊙x exactly, no curvature against a constant, two products
+in a row against the closed form 2w²v and `backward` to the bit, and the reference's bits on a mixed graph, within 3 ulp
+of mpmath). With the `todo!()` the 4 gate tests and 5 of the 8 `exact_second_order` tests fail. Scholium's sweep, from
+the scratch clone pointed at `15d911d`, passes 141 of 141, `second_order_exact` included (rel err 1.29e-16).
+
+**Owner decision (2026-12-20):** "give me the answers for now so I can study it and move to the next step". The
+reference body was restored unchanged and explained (product rule from (a + a'ε)(b + b'ε), ε² = 0). **Not run as a
+gate**; studied. The test file stays as a regression test.
