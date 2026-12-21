@@ -591,7 +591,7 @@ fn show(b: &Option<Bits>) -> String {
     format!("{:?} {s:?}", b.iter().map(|&b| f64::from_bits(b)).collect::<Vec<_>>())
 }
 
-fn guarded<T>(what: &str, f: impl FnOnce() -> T) -> Result<T, String> {
+pub(crate) fn guarded<T>(what: &str, f: impl FnOnce() -> T) -> Result<T, String> {
     catch_unwind(AssertUnwindSafe(f)).map_err(|p| {
         let text = p.downcast_ref::<String>().cloned().or(p.downcast_ref::<&str>().map(|s| s.to_string()));
         format!("{what} panicked: {}", text.unwrap_or_default().lines().next().unwrap_or(""))

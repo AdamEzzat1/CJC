@@ -117,7 +117,8 @@ impl std::ops::Mul for Dual {
     fn mul(self, rhs: Dual) -> Dual {
         Dual {
             value: self.value * rhs.value,
-            deriv: self.value * rhs.deriv + self.deriv * rhs.value,
+            // A zero tangent contributes zero, even against an infinite value.
+            deriv: rules::strong(rhs.deriv, self.value * rhs.deriv) + rules::strong(self.deriv, self.deriv * rhs.value),
         }
     }
 }
@@ -128,7 +129,10 @@ impl std::ops::Div for Dual {
         let denom = rhs.value * rhs.value;
         Dual {
             value: self.value / rhs.value,
-            deriv: (self.deriv * rhs.value - self.value * rhs.deriv) / denom,
+            deriv: {
+                let num = rules::strong(self.deriv, self.deriv * rhs.value) - rules::strong(rhs.deriv, self.value * rhs.deriv);
+                rules::strong(num, num / denom)
+            },
         }
     }
 }
@@ -148,7 +152,7 @@ impl Dual {
     pub fn sin(self) -> Dual {
         Dual {
             value: self.value.det_sin(),
-            deriv: self.deriv * self.value.det_cos(),
+            deriv: rules::strong(self.deriv, self.deriv * self.value.det_cos()),
         }
     }
 
@@ -156,7 +160,7 @@ impl Dual {
     pub fn cos(self) -> Dual {
         Dual {
             value: self.value.det_cos(),
-            deriv: -self.deriv * self.value.det_sin(),
+            deriv: rules::strong(self.deriv, -self.deriv * self.value.det_sin()),
         }
     }
 
@@ -165,7 +169,7 @@ impl Dual {
         let e = self.value.det_exp();
         Dual {
             value: e,
-            deriv: self.deriv * e,
+            deriv: rules::strong(self.deriv, self.deriv * e),
         }
     }
 
@@ -173,7 +177,7 @@ impl Dual {
     pub fn ln(self) -> Dual {
         Dual {
             value: self.value.det_ln(),
-            deriv: self.deriv / self.value,
+            deriv: rules::strong(self.deriv, self.deriv / self.value),
         }
     }
 
@@ -182,7 +186,7 @@ impl Dual {
         let s = self.value.sqrt();
         Dual {
             value: s,
-            deriv: self.deriv / (2.0 * s),
+            deriv: rules::strong(self.deriv, self.deriv / (2.0 * s)),
         }
     }
 
@@ -195,7 +199,10 @@ impl Dual {
         Dual {
             value: self.value.det_powf(n),
             // Not the reverse rule's `n * x^(n-1)`: this order of products keeps its bits.
-            deriv: if n == 0.0 { self.deriv * 0.0 } else { self.deriv * n * self.value.det_powf(n - 1.0) },
+            deriv: rules::strong(
+                self.deriv,
+                if n == 0.0 { self.deriv * 0.0 } else { self.deriv * n * self.value.det_powf(n - 1.0) },
+            ),
         }
     }
 }

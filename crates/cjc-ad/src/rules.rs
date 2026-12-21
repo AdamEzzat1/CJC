@@ -69,6 +69,8 @@ pub trait Scalar:
     /// The primal value; branches test this only.
     fn value(self) -> f64;
     fn det_exp(self) -> Self;
+    /// `e^x - 1` without cancellation near 0 (journal 0049).
+    fn det_exp_m1(self) -> Self;
     fn det_ln(self) -> Self;
     fn det_log2(self) -> Self;
     fn det_sin(self) -> Self;
@@ -95,6 +97,7 @@ impl Scalar for f64 {
     #[inline] fn cst(c: f64) -> Self { c }
     #[inline] fn value(self) -> f64 { self }
     #[inline] fn det_exp(self) -> Self { DetMath::det_exp(self) }
+    #[inline] fn det_exp_m1(self) -> Self { DetMath::det_exp_m1(self) }
     #[inline] fn det_ln(self) -> Self { DetMath::det_ln(self) }
     #[inline] fn det_log2(self) -> Self { DetMath::det_log2(self) }
     #[inline] fn det_sin(self) -> Self { DetMath::det_sin(self) }
@@ -111,10 +114,16 @@ impl Scalar for Dual {
     #[inline] fn cst(c: f64) -> Self { Dual::constant(c) }
     #[inline] fn value(self) -> f64 { self.value }
     #[inline] fn det_exp(self) -> Self { Dual::exp(self) }
+    #[inline]
+    fn det_exp_m1(self) -> Self {
+        let d = self.deriv;
+        Dual::new(DetMath::det_exp_m1(self.value), strong(d, d * DetMath::det_exp(self.value)))
+    }
     #[inline] fn det_ln(self) -> Self { Dual::ln(self) }
     #[inline]
     fn det_log2(self) -> Self {
-        Dual::new(DetMath::det_log2(self.value), self.deriv / (self.value * std::f64::consts::LN_2))
+        let d = self.deriv;
+        Dual::new(DetMath::det_log2(self.value), strong(d, d / (self.value * std::f64::consts::LN_2)))
     }
     #[inline] fn det_sin(self) -> Self { Dual::sin(self) }
     #[inline] fn det_cos(self) -> Self { Dual::cos(self) }
@@ -123,12 +132,24 @@ impl Scalar for Dual {
         // tanh' = 1 / cosh², which keeps its digits in the tails where
         // `1 - tanh²` is 0 (Scholium job 0001).
         let c = self.value.det_cosh();
-        Dual::new(DetMath::det_tanh(self.value), self.deriv / (c * c))
+        Dual::new(DetMath::det_tanh(self.value), strong(self.deriv, self.deriv / (c * c)))
     }
     #[inline] fn sqrt(self) -> Self { Dual::sqrt(self) }
     #[inline] fn det_powf(self, n: f64) -> Self { Dual::pow(self, n) }
-    #[inline] fn lift(self, value: f64, slope: impl FnOnce() -> f64) -> Self { Dual::new(value, slope() * self.deriv) }
+    #[inline]
+    fn lift(self, value: f64, slope: impl FnOnce() -> f64) -> Self {
+        Dual::new(value, strong(self.deriv, slope() * self.deriv))
+    }
     #[inline] fn with_tangent_of(self, other: impl FnOnce() -> Self) -> Self { Dual::new(self.value, other().deriv) }
+}
+
+/// A tangent's contribution `r`, computed from the tangent `t`: a tangent that
+/// is exactly zero contributes exactly zero, so `0 * inf` and `0 / 0` in a
+/// chain rule do not become NaN (journal 0049). JAX gets the same answer from
+/// its symbolic zeros. `r` is kept unless it is NaN, so no other bit moves.
+#[inline(always)]
+pub fn strong(t: f64, r: f64) -> f64 {
+    if t == 0.0 && r.is_nan() { t } else { r }
 }
 
 /// A running compensated sum, added to in a fixed order.
@@ -257,13 +278,15 @@ impl Elementwise {
             }
             Elementwise::Silu => x / (one + (-x).det_exp()),
             Elementwise::Elu => {
-                if x.value() > 0.0 { x } else { x.det_exp() - one }
+                // expm1: `e^x - 1` lost every digit near 0 and gave +0 for
+                // x in (-1.1e-16, 0) (journal 0049).
+                if x.value() > 0.0 { x } else { x.det_exp_m1() }
             }
             Elementwise::Selu => {
                 if x.value() > 0.0 {
                     S::cst(SELU_LAMBDA) * x
                 } else {
-                    S::cst(SELU_LAMBDA) * S::cst(SELU_ALPHA) * (x.det_exp() - one)
+                    S::cst(SELU_LAMBDA) * S::cst(SELU_ALPHA) * x.det_exp_m1()
                 }
             }
             Elementwise::Clamp { min, max } => {

@@ -1,0 +1,7 @@
+﻿kahan                  old_med=  23136.78us new_med=  24261.20us ratio_med=1.052 range=[1.026,1.126] speedup_med=0.95x bits_equal=True
+elu_fb                 old_med=   1767.83us new_med=   1884.06us ratio_med=1.070 range=[0.843,1.165] speedup_med=0.93x bits_equal=True
+hvp_mlp                old_med=   3384.91us new_med=   3557.04us ratio_med=1.030 range=[0.889,1.154] speedup_med=0.97x bits_equal=True
+hvp_chain              old_med=  42581.68us new_med=  45837.26us ratio_med=1.094 range=[0.890,1.367] speedup_med=0.91x bits_equal=True
+chain                  old_med=  11884.09us new_med=  11441.32us ratio_med=0.925 range=[0.862,1.066] speedup_med=1.08x bits_equal=True
+mlp_tanh               old_med=   1726.79us new_med=   1697.97us ratio_med=0.935 range=[0.745,1.141] speedup_med=1.07x bits_equal=True
+small                  old_med=   1517.34us new_med=   1570.92us ratio_med=1.080 range=[0.846,1.175] speedup_med=0.93x bits_equal=True

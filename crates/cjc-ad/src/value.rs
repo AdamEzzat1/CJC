@@ -16,7 +16,9 @@
 
 use cjc_runtime::Tensor;
 
-use crate::rules::{Elementwise, Scalar};
+use cjc_runtime::fixed_tree::tree_dot_strided;
+
+use crate::rules::{strong, Elementwise, Scalar};
 use crate::Dual;
 
 /// A tensor of [`Scalar`]s, as the graph's passes need it.
@@ -122,37 +124,31 @@ impl GradValue for DualTensor {
         DualTensor::new(self.value.sub_unchecked(&o.value), self.tangent.sub_unchecked(&o.tangent))
     }
 
-    /// `(ab)' = a b' + a' b`.
+    /// `(ab)' = a b' + a' b`. A zero tangent contributes zero ([`strong`]).
     fn mul_elem(&self, o: &Self) -> Self {
-        let tangent = self
-            .value
-            .mul_elem_unchecked(&o.tangent)
-            .add_unchecked(&self.tangent.mul_elem_unchecked(&o.value));
+        let tangent = strong_map(&o.tangent, self.value.mul_elem_unchecked(&o.tangent))
+            .add_unchecked(&strong_map(&self.tangent, self.tangent.mul_elem_unchecked(&o.value)));
         DualTensor::new(self.value.mul_elem_unchecked(&o.value), tangent)
     }
 
     /// `(a/b)' = (a' b - a b') / (b b)`.
     fn div_elem(&self, o: &Self) -> Self {
-        let num = self
-            .tangent
-            .mul_elem_unchecked(&o.value)
-            .sub_unchecked(&self.value.mul_elem_unchecked(&o.tangent));
-        let tangent = num.div_elem_unchecked(&o.value.mul_elem_unchecked(&o.value));
+        let num = strong_map(&self.tangent, self.tangent.mul_elem_unchecked(&o.value))
+            .sub_unchecked(&strong_map(&o.tangent, self.value.mul_elem_unchecked(&o.tangent)));
+        let tangent = strong_map(&num, num.div_elem_unchecked(&o.value.mul_elem_unchecked(&o.value)));
         DualTensor::new(self.value.div_elem_unchecked(&o.value), tangent)
     }
 
     fn neg(&self) -> Self { DualTensor::new(self.value.neg(), self.tangent.neg()) }
 
     fn scalar_mul(&self, s: f64) -> Self {
-        DualTensor::new(self.value.scalar_mul(s), self.tangent.scalar_mul(s))
+        DualTensor::new(self.value.scalar_mul(s), strong_map(&self.tangent, self.tangent.scalar_mul(s)))
     }
 
     /// `(AB)' = A B' + A' B`, each product on the matmul's fixed reduction tree.
     fn matmul(&self, o: &Self) -> Self {
-        let tangent = self
-            .value
-            .matmul_unchecked(&o.tangent)
-            .add_unchecked(&self.tangent.matmul_unchecked(&o.value));
+        let tangent = strong_matmul(&self.value, &o.tangent, false)
+            .add_unchecked(&strong_matmul(&self.tangent, &o.value, true));
         DualTensor::new(self.value.matmul_unchecked(&o.value), tangent)
     }
 
@@ -177,7 +173,7 @@ impl GradValue for DualTensor {
     /// NaN where it overflows (`1 / (1 + e^906)` for sigmoid at -906).
     fn elementwise_fwd(&self, rule: Elementwise) -> Self {
         let value = rule.fwd_tensor(&self.value);
-        let tangent = rule.pullback_tensor(&self.value, &value, &self.tangent);
+        let tangent = strong_map(&self.tangent, rule.pullback_tensor(&self.value, &value, &self.tangent));
         DualTensor::new(value, tangent)
     }
 
@@ -186,4 +182,42 @@ impl GradValue for DualTensor {
         let out = xs.into_iter().zip(ys).zip(gs).map(|((x, y), g)| rule.pullback(x, y, g)).collect();
         Self::from_scalars(out, self.shape())
     }
+}
+
+/// [`strong`] element by element: `r`, with every NaN whose tangent `t` is
+/// exactly zero replaced by that zero. `r` itself when it has no NaN.
+fn strong_map(t: &Tensor, r: Tensor) -> Tensor {
+    if !r.with_slice(|v| v.iter().any(|x| x.is_nan())) {
+        return r;
+    }
+    let out: Vec<f64> = t.to_vec().into_iter().zip(r.to_vec()).map(|(t, r)| strong(t, r)).collect();
+    Tensor::from_vec_unchecked(out, r.shape())
+}
+
+/// `a b` on the matmul's fixed tree, with [`strong`] on each product; the
+/// tangent is `a` when `tangent_left`, else `b`. Only entries that come out
+/// NaN are recomputed: their products, summed through `tree_dot_strided`
+/// against ones (exact), keep the D-2 order of ADR-0059.
+fn strong_matmul(a: &Tensor, b: &Tensor, tangent_left: bool) -> Tensor {
+    let r = a.matmul_unchecked(b);
+    if !r.with_slice(|v| v.iter().any(|x| x.is_nan())) {
+        return r;
+    }
+    let (m, k, n) = (a.shape()[0], a.shape()[1], b.shape()[1]);
+    let (av, bv, mut out) = (a.to_vec(), b.to_vec(), r.to_vec());
+    for i in 0..m {
+        for j in 0..n {
+            if !out[i * n + j].is_nan() {
+                continue;
+            }
+            let p: Vec<f64> = (0..k)
+                .map(|q| {
+                    let (x, y) = (av[i * k + q], bv[q * n + j]);
+                    strong(if tangent_left { x } else { y }, x * y)
+                })
+                .collect();
+            out[i * n + j] = tree_dot_strided(&p, 0, 1, &[1.0], 0, 0, k);
+        }
+    }
+    Tensor::from_vec_unchecked(out, r.shape())
 }

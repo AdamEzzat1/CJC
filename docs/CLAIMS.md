@@ -581,3 +581,22 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **Scope:** second derivatives of one parameter (H·v, its rows, its diagonal). Zero curvature at kinks, as in JAX. Not
   for graphs with `StructField` or `MapLookup` between parameter and loss (an error). No Taylor mode (`Jet<N>`). One
   H·v costs 3-7 backward passes.
+
+### C-65 "Every derivative rule is within a few ulp of the exact value, up to second order, away from documented edges"
+- **Verdict:** SUPPORTED · ENFORCED (`crates/cjc-ad/tests/edge_rules.rs`; `oracles/rules.py` exits 0 only when every
+  case off the reference is in its `KNOWN` list)
+- **As tested:** 861 fixed cases (`cjc-difffuzz rules`): 19 unary ops, pow at 8 exponents, division, softmax and
+  cross-entropy, at signed zeros, subnormals, overflow edges, ±1e300, infinities and NaN. Against closed forms at 60
+  digits, value, first and second derivative are within 0.5 to 2.7 ulp for every op except GELU's tails and sigmoid
+  and SiLU below x = -745 (known, journal 0049). ChainRules 1.74.15 and JAX 0.4.35 run on the same cases; where no
+  reference exists their outcome kinds are listed as conventions. Cross-entropy's gradient has Stan's form.
+- **Scope:** single ops at fixed points; graphs are C-62 to C-64's. Second derivatives where a zero tangent meets an
+  infinite value use strong zeros (as JAX). abs, relu, clamp and pow(0) give gradient 0 at NaN.
+
+### C-66 "Kahan summation keeps infinities"
+- **Verdict:** SUPPORTED · ENFORCED (`crates/cjc-repro/tests/kahan_infinities.rs`)
+- **As tested:** every accumulator in `cjc-repro` (`KahanAccumulatorF64`, `F32`, `F64x4`, `F64x8`, `kahan_sum_f64`,
+  `kahan_sum_f32`) gives the IEEE sum (±inf or NaN) for nine inputs with infinities, NaN or overflow; [inf, 1] gave NaN
+  before. Finite sums keep their bits.
+- **Scope:** `cjc-repro` only. 14 hand-written Kahan loops in 9 other files are not fixed (journal 0049). Costs about 5%
+  per `add`.

@@ -123,9 +123,14 @@ fn shared_rules_keep_the_old_bits() {
         // of sigmoid and tanh come from the input now, see
         // `sigmoid_tanh_tails.rs`. Their forward values keep their bits.
         let slope_changed = matches!(op, Elementwise::Sigmoid | Elementwise::Tanh);
+        // Changed on purpose in journal 0049: elu and selu take expm1 instead
+        // of `e^x - 1`, see `edge_rules.rs`. Their slopes keep their bits.
+        let fwd_changed = matches!(op, Elementwise::Elu | Elementwise::Selu);
         for &x in &inputs() {
             let y = op.fwd(x);
-            assert!(same_bits(y, old_fwd(op, x)), "{op:?} fwd at {x:e}: {y:e}");
+            if !fwd_changed {
+                assert!(same_bits(y, old_fwd(op, x)), "{op:?} fwd at {x:e}: {y:e}");
+            }
             if slope_changed {
                 continue;
             }
