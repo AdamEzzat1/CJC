@@ -11,8 +11,10 @@ pub mod idx;
 pub mod pinn;
 pub mod dispatch;
 pub mod rules;
+mod value;
 
-use rules::Elementwise;
+use rules::{Elementwise, KahanSum};
+use value::{DualTensor, GradValue};
 
 pub use dispatch::dispatch_grad_graph;
 pub use idx::{LayerIdx, NodeIdx, ParamIdx};
@@ -617,18 +619,18 @@ impl GradGraph {
     /// Forward kernel of [`GradGraph::softmax`], shared with `reforward`.
     /// Softmax along the last axis: every row is normalised on its own
     /// (see [`rowwise`]).
-    fn softmax_forward(a_t: &Tensor) -> Tensor {
+    fn softmax_forward<V: GradValue>(a_t: &V) -> V {
         let (_, inner) = rowwise::last_axis(a_t.shape());
-        Tensor::from_vec_unchecked(rowwise::softmax(&a_t.to_vec(), inner), a_t.shape())
+        V::from_scalars(rowwise::softmax(&a_t.scalars(), inner), a_t.shape())
     }
 
     /// Forward kernel of [`GradGraph::cross_entropy`], shared with `reforward`.
     /// `-Σ targets · log_softmax(logits)`, with log-softmax taken along the
     /// last axis and the sum over every row: one scalar.
-    fn cross_entropy_forward(logits_t: &Tensor, targets_t: &Tensor) -> Tensor {
+    fn cross_entropy_forward<V: GradValue>(logits_t: &V, targets_t: &V) -> V {
         let (_, inner) = rowwise::last_axis(logits_t.shape());
-        let ce = rowwise::cross_entropy(&logits_t.to_vec(), &targets_t.to_vec(), inner);
-        Tensor::from_vec_unchecked(vec![ce], &[1])
+        let ce = rowwise::cross_entropy(&logits_t.scalars(), &targets_t.scalars(), inner);
+        V::from_scalars(vec![ce], &[1])
     }
 
     /// Layer normalization along the last axis: each row is shifted to
@@ -661,15 +663,15 @@ impl GradGraph {
 
     /// Forward kernel of [`GradGraph::layer_norm`], shared with `reforward`.
     /// Normalises each row of the last axis on its own (see [`rowwise`]).
-    fn layer_norm_forward(a_t: &Tensor) -> Tensor {
+    fn layer_norm_forward<V: GradValue>(a_t: &V) -> V {
         let (_, inner) = rowwise::last_axis(a_t.shape());
-        Tensor::from_vec_unchecked(rowwise::layer_norm(&a_t.to_vec(), inner), a_t.shape())
+        V::from_scalars(rowwise::layer_norm(&a_t.scalars(), inner), a_t.shape())
     }
 
     /// Forward kernel of [`GradGraph::batch_norm`], shared with `reforward`.
     /// Normalises each feature on its own, over the first axis.
-    fn batch_norm_forward(a_t: &Tensor) -> Tensor {
-        Tensor::from_vec_unchecked(rowwise::batch_norm(&a_t.to_vec(), a_t.shape()), a_t.shape())
+    fn batch_norm_forward<V: GradValue>(a_t: &V) -> V {
+        V::from_scalars(rowwise::batch_norm(&a_t.scalars(), a_t.shape()), a_t.shape())
     }
 
     /// Element-wise clamp to [min, max].
@@ -693,14 +695,15 @@ impl GradGraph {
     }
 
     /// Forward kernel of [`GradGraph::where_cond`], shared with `reforward`.
-    fn where_forward(cond_t: &Tensor, true_t: &Tensor, false_t: &Tensor) -> Tensor {
-        let c = cond_t.to_vec();
-        let t = true_t.to_vec();
-        let f = false_t.to_vec();
-        let result_data: Vec<f64> = c.iter().zip(t.iter().zip(f.iter()))
-            .map(|(&ci, (&ti, &fi))| if ci != 0.0 { ti } else { fi })
+    /// The condition is read as values only; it gets no tangent.
+    fn where_forward<V: GradValue>(cond_t: &V, true_t: &V, false_t: &V) -> V {
+        let c = cond_t.scalars();
+        let t = true_t.scalars();
+        let f = false_t.scalars();
+        let result_data: Vec<V::S> = c.iter().zip(t.iter().zip(f.iter()))
+            .map(|(&ci, (&ti, &fi))| if rules::Scalar::value(ci) != 0.0 { ti } else { fi })
             .collect();
-        Tensor::from_vec_unchecked(result_data, cond_t.shape())
+        V::from_scalars(result_data, cond_t.shape())
     }
 
     /// Reshape a tensor. Stores the original shape for backward.
@@ -737,7 +740,7 @@ impl GradGraph {
     /// - `bias`: node index for bias parameter `[out_features]`
     pub fn mlp_layer(&mut self, input: usize, weight: usize, bias: usize, activation: crate::pinn::Activation) -> usize {
         // Forward: activation(input @ weight^T + bias)
-        let result = rules::activation_fwd(activation, &self.mlp_affine(input, weight, bias));
+        let result = activation_fwd(activation, &mlp_affine(&self.tensors[input], &self.tensors[weight], &self.tensors[bias]));
 
         let idx = self.ops.len();
         self.ops.push(GradOp::MlpLayer { input, weight, bias, activation });
@@ -767,7 +770,7 @@ impl GradGraph {
         activation: crate::pinn::Activation,
         w2: usize,
     ) -> usize {
-        let h = rules::activation_fwd(activation, &self.mlp_affine(input, w1, b1));
+        let h = activation_fwd(activation, &mlp_affine(&self.tensors[input], &self.tensors[w1], &self.tensors[b1]));
         let result = h.matmul_unchecked(&self.tensors[w2]);
 
         let idx = self.ops.len();
@@ -802,9 +805,9 @@ impl GradGraph {
     }
 
     /// Forward kernel of [`GradGraph::cat`], shared with `reforward`.
-    fn cat_forward(tensors: &[Tensor], axis: usize, sizes: &[usize]) -> Tensor {
+    fn cat_forward<V: GradValue>(tensors: &[V], axis: usize, sizes: &[usize]) -> V {
         // One rule for every rank and axis: block by block, each input's slices.
-        let data: Vec<Vec<f64>> = tensors.iter().map(Tensor::to_vec).collect();
+        let data: Vec<Vec<V::S>> = tensors.iter().map(GradValue::scalars).collect();
         let total: usize = sizes.iter().sum();
         let mut result_shape = tensors[0].shape().to_vec();
         result_shape[axis] = total;
@@ -815,7 +818,7 @@ impl GradGraph {
                 all_data.extend_from_slice(&d[o * size * inner..(o + 1) * size * inner]);
             }
         }
-        Tensor::from_vec_unchecked(all_data, &result_shape)
+        V::from_scalars(all_data, &result_shape)
     }
 
     /// Gather elements along an axis using indices.
@@ -836,8 +839,8 @@ impl GradGraph {
     /// One rule for every rank and axis. Before Phase 1 step 4 only 1-D
     /// and 2-D axis 0 were right; any other case read `indices` as flat
     /// positions and built a shape that did not match its data.
-    fn gather_forward(a_t: &Tensor, indices: &[usize], axis: usize) -> Tensor {
-        let data = a_t.to_vec();
+    fn gather_forward<V: GradValue>(a_t: &V, indices: &[usize], axis: usize) -> V {
+        let data = a_t.scalars();
         let (outer, axis_len, inner) = gather_layout(a_t.shape(), axis);
         let mut gathered = Vec::with_capacity(outer * indices.len() * inner);
         for o in 0..outer {
@@ -851,7 +854,7 @@ impl GradGraph {
         if !result_shape.is_empty() {
             result_shape[axis] = indices.len();
         }
-        Tensor::from_vec_unchecked(gathered, &result_shape)
+        V::from_scalars(gathered, &result_shape)
     }
 
     // ── Phase C1: Missing forward methods ──
@@ -1075,6 +1078,41 @@ impl GradGraph {
     /// `backward_with_seed` used to be two copies of it, and differed in the
     /// sign of zero (journal 0041); elementwise rules live in [`rules`].
     fn backward_from(&mut self, loss_idx: usize, seed: Tensor) {
+        let collected = self.backward_core(
+            loss_idx,
+            seed,
+            &|k| self.tensors[k].clone(),
+            &|k| self.param_grads[k].is_some(),
+        );
+        for (i, grad) in collected {
+            // A node with a gradient slot (every parameter) collects its
+            // gradient. A slot of zeros (new, or after `zero_grad`) takes the
+            // gradient as it is: adding it to +0.0 would turn -0.0 into +0.0.
+            // Later passes add to it.
+            let existing = self.param_grads[i].as_ref().expect("a gradient slot");
+            let collected = if existing.with_slice(|v| v.iter().all(|&x| x == 0.0)) {
+                grad
+            } else {
+                existing.add_unchecked(&grad)
+            };
+            self.param_grads[i] = Some(collected);
+        }
+    }
+
+    /// The backward pass from `loss_idx` with gradient `seed`, on values
+    /// `val(k)` of the nodes: [`Tensor`]s for first-order AD, or
+    /// [`DualTensor`]s for forward-over-reverse (journal 0048). Written once,
+    /// so the two cannot drift apart.
+    ///
+    /// Returns the gradient of every node `k` with `collect(k)`, in the order
+    /// the pass reaches them (decreasing `k`).
+    fn backward_core<V: GradValue>(
+        &self,
+        loss_idx: usize,
+        seed: V,
+        val: &dyn Fn(usize) -> V,
+        collect: &dyn Fn(usize) -> bool,
+    ) -> Vec<(usize, V)> {
         let n = self.ops.len();
 
         // Reachability from the loss (O(N)): unreached nodes are skipped.
@@ -1085,8 +1123,9 @@ impl GradGraph {
             self.mark_children_reachable(i, &mut reachable);
         }
 
-        let mut grads: Vec<Option<Tensor>> = vec![None; n];
+        let mut grads: Vec<Option<V>> = vec![None; n];
         grads[loss_idx] = Some(seed);
+        let mut collected = Vec::new();
 
         for i in (0..=loss_idx).rev() {
             if !reachable[i] { continue; }
@@ -1094,240 +1133,172 @@ impl GradGraph {
                 Some(g) => g,
                 None => continue,
             };
-
-            // A node with a gradient slot (every parameter) collects its
-            // gradient. A slot of zeros (new, or after `zero_grad`) takes the
-            // gradient as it is: adding it to +0.0 would turn -0.0 into +0.0.
-            // Later passes add to it.
-            if let Some(existing) = &self.param_grads[i] {
-                let collected = if existing.with_slice(|v| v.iter().all(|&x| x == 0.0)) {
-                    grad.clone()
-                } else {
-                    existing.add_unchecked(&grad)
-                };
-                self.param_grads[i] = Some(collected);
+            if collect(i) {
+                collected.push((i, grad.clone()));
             }
 
-            let op = self.ops[i].clone();
-            let node_tensor = self.tensors[i].clone();
-
-            match op {
+            match &self.ops[i] {
                 GradOp::Input | GradOp::Parameter => {}
                 // Element-wise binary ops broadcast their operands in the
                 // forward pass, so the upstream gradient has the output
                 // shape; reduce it back to each operand's own shape.
-                GradOp::Add(a, b) => {
-                    accumulate_grad_unbroadcast(&mut grads, a, &grad, self.tensors[a].shape());
-                    accumulate_grad_unbroadcast(&mut grads, b, &grad, self.tensors[b].shape());
+                &GradOp::Add(a, b) => {
+                    accumulate_grad_unbroadcast(&mut grads, a, &grad, val(a).shape());
+                    accumulate_grad_unbroadcast(&mut grads, b, &grad, val(b).shape());
                 }
-                GradOp::Sub(a, b) => {
-                    accumulate_grad_unbroadcast(&mut grads, a, &grad, self.tensors[a].shape());
+                &GradOp::Sub(a, b) => {
+                    accumulate_grad_unbroadcast(&mut grads, a, &grad, val(a).shape());
                     let neg_grad = grad.neg();
-                    accumulate_grad_unbroadcast(&mut grads, b, &neg_grad, self.tensors[b].shape());
+                    accumulate_grad_unbroadcast(&mut grads, b, &neg_grad, val(b).shape());
                 }
-                GradOp::Mul(a, b) => {
-                    let a_val = self.tensors[a].clone();
-                    let b_val = self.tensors[b].clone();
-
-                    let grad_a = grad.mul_elem_unchecked(&b_val);
-                    let grad_b = grad.mul_elem_unchecked(&a_val);
-
+                &GradOp::Mul(a, b) => {
+                    let (a_val, b_val) = (val(a), val(b));
+                    let grad_a = grad.mul_elem(&b_val);
+                    let grad_b = grad.mul_elem(&a_val);
                     accumulate_grad_unbroadcast(&mut grads, a, &grad_a, a_val.shape());
                     accumulate_grad_unbroadcast(&mut grads, b, &grad_b, b_val.shape());
                 }
-                GradOp::Div(a, b) => {
-                    let a_val = self.tensors[a].clone();
-                    let b_val = self.tensors[b].clone();
-
+                &GradOp::Div(a, b) => {
+                    let (a_val, b_val) = (val(a), val(b));
                     // d/da (a/b) = 1/b
-                    let grad_a = grad.div_elem_unchecked(&b_val);
+                    let grad_a = grad.div_elem(&b_val);
                     // d/db (a/b) = -a/b^2
-                    let b_sq = b_val.mul_elem_unchecked(&b_val);
+                    let b_sq = b_val.mul_elem(&b_val);
                     let neg_a = a_val.neg();
-                    let grad_b = grad.mul_elem_unchecked(&neg_a.div_elem_unchecked(&b_sq));
-
+                    let grad_b = grad.mul_elem(&neg_a.div_elem(&b_sq));
                     accumulate_grad_unbroadcast(&mut grads, a, &grad_a, a_val.shape());
                     accumulate_grad_unbroadcast(&mut grads, b, &grad_b, b_val.shape());
                 }
-                GradOp::Neg(a) => {
-                    let neg_grad = grad.neg();
-                    accumulate_grad(&mut grads, a, &neg_grad);
+                &GradOp::Neg(a) => {
+                    accumulate_grad(&mut grads, a, &grad.neg());
                 }
-                GradOp::MatMul(a, b) => {
-                    // d/da (a @ b) = grad @ b^T
-                    // d/db (a @ b) = a^T @ grad
-                    let a_val = self.tensors[a].clone();
-                    let b_val = self.tensors[b].clone();
-
-                    let b_t = b_val.transpose();
-                    let a_t = a_val.transpose();
-
-                    let grad_a = grad.matmul_unchecked(&b_t);
-                    let grad_b = a_t.matmul_unchecked(&grad);
-
+                &GradOp::MatMul(a, b) => {
+                    // d/da (a @ b) = grad @ b^T, d/db (a @ b) = a^T @ grad
+                    let grad_a = grad.matmul(&val(b).transpose());
+                    let grad_b = val(a).transpose().matmul(&grad);
                     accumulate_grad(&mut grads, a, &grad_a);
                     accumulate_grad(&mut grads, b, &grad_b);
                 }
-                GradOp::Sum(a) => {
+                &GradOp::Sum(a) => {
                     // Gradient of sum is all ones, scaled by upstream grad
-                    let a_shape = self.tensors[a].shape().to_vec();
-                    let grad_val = grad.to_vec()[0];
-                    let expanded = Tensor::from_vec_unchecked(
-                        vec![grad_val; a_shape.iter().product()],
-                        &a_shape,
-                    );
+                    let a_shape = val(a).shape().to_vec();
+                    let grad_val = grad.scalars()[0];
+                    let expanded = V::from_scalars(vec![grad_val; a_shape.iter().product()], &a_shape);
                     accumulate_grad(&mut grads, a, &expanded);
                 }
-                GradOp::Mean(a) => {
-                    let a_shape = self.tensors[a].shape().to_vec();
+                &GradOp::Mean(a) => {
+                    let a_shape = val(a).shape().to_vec();
                     let n_elem = a_shape.iter().product::<usize>() as f64;
-                    let grad_val = grad.to_vec()[0] / n_elem;
-                    let expanded = Tensor::from_vec_unchecked(
-                        vec![grad_val; a_shape.iter().product()],
-                        &a_shape,
-                    );
+                    let grad_val = grad.scalars()[0] / <V::S as rules::Scalar>::cst(n_elem);
+                    let expanded = V::from_scalars(vec![grad_val; a_shape.iter().product()], &a_shape);
                     accumulate_grad(&mut grads, a, &expanded);
                 }
-                GradOp::ScalarMul(a, s) => {
-                    let scaled = grad.scalar_mul(s);
-                    accumulate_grad(&mut grads, a, &scaled);
+                &GradOp::ScalarMul(a, s) => {
+                    accumulate_grad(&mut grads, a, &grad.scalar_mul(s));
                 }
-                GradOp::StructField { parent, field_index, total_fields } => {
-                    let pg = slot_backward(self.tensors[parent].shape(), field_index, total_fields, &grad);
+                &GradOp::StructField { parent, field_index, total_fields } => {
+                    let pg = slot_backward(val(parent).shape(), field_index, total_fields, &grad);
                     accumulate_grad(&mut grads, parent, &pg);
                 }
-                GradOp::MapLookup { map_node, key_index, total_keys } => {
-                    let mg = slot_backward(self.tensors[map_node].shape(), key_index, total_keys, &grad);
+                &GradOp::MapLookup { map_node, key_index, total_keys } => {
+                    let mg = slot_backward(val(map_node).shape(), key_index, total_keys, &grad);
                     accumulate_grad(&mut grads, map_node, &mg);
                 }
-                GradOp::Exp(a) | GradOp::Ln(a) | GradOp::Log2(a) | GradOp::Sin(a) | GradOp::Cos(a)
-                | GradOp::Sqrt(a) | GradOp::Pow(a, _) | GradOp::Abs(a) | GradOp::Sigmoid(a)
-                | GradOp::Relu(a) | GradOp::TanhAct(a) | GradOp::Gelu(a) | GradOp::Silu(a)
-                | GradOp::Elu(a) | GradOp::Selu(a) | GradOp::Clamp { input: a, .. } => {
-                    let (_, rule) = elementwise_of(&op).expect("an elementwise op");
-                    let grad_a = rule.pullback_tensor(&self.tensors[a], &node_tensor, &grad);
+                GradOp::Exp(_) | GradOp::Ln(_) | GradOp::Log2(_) | GradOp::Sin(_) | GradOp::Cos(_)
+                | GradOp::Sqrt(_) | GradOp::Pow(..) | GradOp::Abs(_) | GradOp::Sigmoid(_)
+                | GradOp::Relu(_) | GradOp::TanhAct(_) | GradOp::Gelu(_) | GradOp::Silu(_)
+                | GradOp::Elu(_) | GradOp::Selu(_) | GradOp::Clamp { .. } => {
+                    let (a, rule) = elementwise_of(&self.ops[i]).expect("an elementwise op");
+                    let grad_a = val(a).elementwise_pullback(rule, &val(i), &grad);
                     accumulate_grad(&mut grads, a, &grad_a);
                 }
-                GradOp::Softmax(a) => {
+                &GradOp::Softmax(a) => {
                     // Per row: grad_input = softmax * (grad - sum(grad * softmax))
-                    let (_, inner) = rowwise::last_axis(node_tensor.shape());
-                    let gi = rowwise::softmax_backward(&node_tensor.to_vec(), &grad.to_vec(), inner);
-                    accumulate_grad(&mut grads, a, &Tensor::from_vec_unchecked(gi, node_tensor.shape()));
+                    let node = val(i);
+                    let (_, inner) = rowwise::last_axis(node.shape());
+                    let gi = rowwise::softmax_backward(&node.scalars(), &grad.scalars(), inner);
+                    accumulate_grad(&mut grads, a, &V::from_scalars(gi, node.shape()));
                 }
-                GradOp::CrossEntropy { logits, targets } => {
+                &GradOp::CrossEntropy { logits, targets } => {
                     // grad_logits = upstream * (softmax(logits) * sum(targets) - targets), per row.
                     // No gradient flows to targets (they are labels).
-                    let lv = &self.tensors[logits];
+                    let lv = val(logits);
                     let (_, inner) = rowwise::last_axis(lv.shape());
-                    let upstream = grad.to_vec()[0]; // CE produces a scalar
+                    let upstream = grad.scalars()[0]; // CE produces a scalar
                     let gl = rowwise::cross_entropy_backward(
-                        &lv.to_vec(), &self.tensors[targets].to_vec(), inner, upstream,
+                        &lv.scalars(), &val(targets).scalars(), inner, upstream,
                     );
-                    let gl = Tensor::from_vec_unchecked(gl, lv.shape());
-                    accumulate_grad(&mut grads, logits, &gl);
+                    accumulate_grad(&mut grads, logits, &V::from_scalars(gl, lv.shape()));
                 }
-                GradOp::LayerNorm(a) => {
+                &GradOp::LayerNorm(a) => {
                     // Per row: dx = (grad - mean(grad) - x_hat * mean(grad * x_hat)) / std
-                    let av = &self.tensors[a];
+                    let av = val(a);
                     let (_, inner) = rowwise::last_axis(av.shape());
                     let dx = rowwise::layer_norm_backward(
-                        &av.to_vec(), &node_tensor.to_vec(), &grad.to_vec(), inner,
+                        &av.scalars(), &val(i).scalars(), &grad.scalars(), inner,
                     );
-                    let dx = Tensor::from_vec_unchecked(dx, av.shape());
-                    accumulate_grad(&mut grads, a, &dx);
+                    accumulate_grad(&mut grads, a, &V::from_scalars(dx, av.shape()));
                 }
-                GradOp::BatchNorm(a) => {
-                    let av = &self.tensors[a];
+                &GradOp::BatchNorm(a) => {
+                    let av = val(a);
                     let dx = rowwise::batch_norm_backward(
-                        &av.to_vec(), &node_tensor.to_vec(), &grad.to_vec(), av.shape(),
+                        &av.scalars(), &val(i).scalars(), &grad.scalars(), av.shape(),
                     );
-                    let dx = Tensor::from_vec_unchecked(dx, av.shape());
-                    accumulate_grad(&mut grads, a, &dx);
+                    accumulate_grad(&mut grads, a, &V::from_scalars(dx, av.shape()));
                 }
-                GradOp::Where { cond, on_true, on_false } => {
-                    let cond_data = self.tensors[cond].to_vec();
-                    let grad_data = grad.to_vec();
-                    let shape = grad.shape().to_vec();
-                    let grad_true: Vec<f64> = cond_data.iter().zip(grad_data.iter())
-                        .map(|(&c, &g)| if c != 0.0 { g } else { 0.0 })
+                &GradOp::Where { cond, on_true, on_false } => {
+                    // No gradient to the condition, which is read as values.
+                    let cond_data = val(cond).scalars();
+                    let grad_data = grad.scalars();
+                    let zero = <V::S as rules::Scalar>::cst(0.0);
+                    let grad_true: Vec<V::S> = cond_data.iter().zip(grad_data.iter())
+                        .map(|(&c, &g)| if rules::Scalar::value(c) != 0.0 { g } else { zero })
                         .collect();
-                    let grad_false: Vec<f64> = cond_data.iter().zip(grad_data.iter())
-                        .map(|(&c, &g)| if c != 0.0 { 0.0 } else { g })
+                    let grad_false: Vec<V::S> = cond_data.iter().zip(grad_data.iter())
+                        .map(|(&c, &g)| if rules::Scalar::value(c) != 0.0 { zero } else { g })
                         .collect();
-                    let gt = Tensor::from_vec_unchecked(grad_true, &shape);
-                    let gf = Tensor::from_vec_unchecked(grad_false, &shape);
-                    accumulate_grad(&mut grads, on_true, &gt);
-                    accumulate_grad(&mut grads, on_false, &gf);
-                    // No gradient to condition
+                    accumulate_grad(&mut grads, on_true, &V::from_scalars(grad_true, grad.shape()));
+                    accumulate_grad(&mut grads, on_false, &V::from_scalars(grad_false, grad.shape()));
                 }
-                GradOp::Reshape { input, ref original_shape } => {
-                    // Backward: reshape grad back to original shape
-                    let grad_a = grad.reshape(original_shape)
-                        .expect("Reshape backward: shape mismatch");
-                    accumulate_grad(&mut grads, input, &grad_a);
+                GradOp::Reshape { input, original_shape } => {
+                    accumulate_grad(&mut grads, *input, &grad.reshape(original_shape));
                 }
-                GradOp::TransposeOp(a) => {
+                &GradOp::TransposeOp(a) => {
                     // Transpose is its own inverse for 2-D
-                    let grad_a = grad.transpose();
-                    accumulate_grad(&mut grads, a, &grad_a);
+                    accumulate_grad(&mut grads, a, &grad.transpose());
                 }
-                GradOp::CatOp { ref inputs, axis, ref sizes } => {
-                    for (&idx, piece) in inputs.iter().zip(cat_backward(&grad, axis, sizes)) {
+                GradOp::CatOp { inputs, axis, sizes } => {
+                    for (&idx, piece) in inputs.iter().zip(cat_backward(&grad, *axis, sizes)) {
                         accumulate_grad(&mut grads, idx, &piece);
                     }
                 }
-                GradOp::GatherOp { input, ref indices, axis } => {
+                GradOp::GatherOp { input, indices, axis } => {
                     // Scatter-add the gradient back to the gathered positions.
-                    let input_shape = self.tensors[input].shape().to_vec();
-                    let g = gather_backward(&input_shape, indices, axis, &grad.to_vec());
-                    accumulate_grad(&mut grads, input, &Tensor::from_vec_unchecked(g, &input_shape));
+                    let input_shape = val(*input).shape().to_vec();
+                    let g = gather_backward(&input_shape, indices, *axis, &grad.scalars());
+                    accumulate_grad(&mut grads, *input, &V::from_scalars(g, &input_shape));
                 }
-                GradOp::MlpLayer { input, weight, bias, activation } => {
+                &GradOp::MlpLayer { input, weight, bias, activation } => {
                     // output = activation(z), z = input @ weight^T + bias
-                    let z = self.mlp_affine(input, weight, bias);
-                    let dz = rules::activation_pullback(activation, &z, &node_tensor, &grad);
-                    self.mlp_affine_backward(&mut grads, &dz, input, weight, bias);
+                    let z = mlp_affine(&val(input), &val(weight), &val(bias));
+                    let dz = activation_pullback(activation, &z, &val(i), &grad);
+                    mlp_affine_backward(&mut grads, &dz, (input, weight, bias), val);
                 }
-                GradOp::MlpLayerMatMul { input, w1, b1, activation, w2 } => {
+                &GradOp::MlpLayerMatMul { input, w1, b1, activation, w2 } => {
                     // CANA Phase 3.5b: output = h @ w2, h = activation(z),
                     // z = input @ w1^T + b1. Through the projection first:
                     //   d_h = d_output @ w2^T,  d_w2 = h^T @ d_output.
-                    let z = self.mlp_affine(input, w1, b1);
-                    let h = rules::activation_fwd(activation, &z);
-                    let d_h = grad.matmul_unchecked(&self.tensors[w2].transpose());
-                    let d_w2 = h.transpose().matmul_unchecked(&grad);
+                    let z = mlp_affine(&val(input), &val(w1), &val(b1));
+                    let h = activation_fwd(activation, &z);
+                    let d_h = grad.matmul(&val(w2).transpose());
+                    let d_w2 = h.transpose().matmul(&grad);
                     accumulate_grad(&mut grads, w2, &d_w2);
-                    let dz = rules::activation_pullback(activation, &z, &h, &d_h);
-                    self.mlp_affine_backward(&mut grads, &dz, input, w1, b1);
+                    let dz = activation_pullback(activation, &z, &h, &d_h);
+                    mlp_affine_backward(&mut grads, &dz, (input, w1, b1), val);
                 }
             }
         }
-    }
-
-    /// `input @ weight^T + bias`, the affine part of a fused MLP layer.
-    fn mlp_affine(&self, input: usize, weight: usize, bias: usize) -> Tensor {
-        let wt = self.tensors[weight].transpose();
-        self.tensors[input].matmul_unchecked(&wt).add_unchecked(&self.tensors[bias])
-    }
-
-    /// Gradients of `z = input @ weight^T + bias` from `dz`:
-    /// `d_input = dz @ weight`, `d_weight = dz^T @ input`, and `d_bias` is
-    /// `dz` reduced to the bias's shape, in that order. These are the rules
-    /// of the separate `matmul`, `transpose` and `add` ops, so a fused layer
-    /// has the gradients of the layer built from them, to the bit; the bias
-    /// sum is Kahan's, as every reduction (it was a plain sum before
-    /// journal 0046).
-    fn mlp_affine_backward(
-        &self,
-        grads: &mut [Option<Tensor>],
-        dz: &Tensor,
-        input: usize,
-        weight: usize,
-        bias: usize,
-    ) {
-        accumulate_grad(grads, input, &dz.matmul_unchecked(&self.tensors[weight]));
-        accumulate_grad(grads, weight, &dz.transpose().matmul_unchecked(&self.tensors[input]));
-        accumulate_grad_unbroadcast(grads, bias, dz, self.tensors[bias].shape());
+        collected
     }
 
     /// Compute the Jacobian of a vector-valued output node with respect to
@@ -1367,116 +1338,115 @@ impl GradGraph {
         Tensor::from_vec_unchecked(jac_data, &[output_dim, param_dim])
     }
 
-    /// Compute the diagonal of the Hessian of a scalar loss with respect to
-    /// a parameter node. Uses central finite differences on the gradient:
-    /// for each element, perturb the parameter by `±eps`, re-run the forward
-    /// pass for every node that depends on the parameter, run backward, and
-    /// difference the two gradients.
+    /// Hessian-vector product `H v` by forward-over-reverse (Scholium job
+    /// 0002, journal 0048): `H` is the Hessian of the sum of `loss_idx`'s
+    /// elements with respect to parameter `param_idx`, and `v` has the
+    /// parameter's shape.
     ///
-    /// Returns a tensor of the same shape as the parameter. The graph's
-    /// forward values and gradients are left exactly as they were on entry.
+    /// The forward pass is rerun on [`DualTensor`]s, with tangent `v` at the
+    /// parameter, and the backward pass runs on those values: the tangent of
+    /// the parameter's gradient is `H v`. Exact up to rounding; no step size.
+    /// The value part is the ordinary gradient, to the bit. The graph is not
+    /// changed.
     ///
-    /// # Errors
-    /// If a node downstream of the parameter cannot be recomputed by
-    /// [`GradGraph::reforward`] (see there). Nothing is modified in that case.
-    pub fn hessian_diag(&mut self, loss_idx: usize, param_idx: usize, eps: f64) -> Result<Tensor, String> {
-        let param_shape = self.tensors[param_idx].shape().to_vec();
-        let param_dim: usize = param_shape.iter().product();
-        let mut hess_diag = vec![0.0_f64; param_dim];
-        self.fd_gradient_sweep(loss_idx, param_idx, eps, |i, grad_plus, grad_minus| {
-            hess_diag[i] = (grad_plus[i] - grad_minus[i]) / (2.0 * eps);
-        })?;
-        Ok(Tensor::from_vec_unchecked(hess_diag, &param_shape))
-    }
-
-    /// Compute the full Hessian matrix of a scalar loss with respect to a parameter node.
-    ///
-    /// Returns a 2D tensor of shape [param_dim, param_dim] where H[i, j] = d²loss / (dp_i dp_j).
-    ///
-    /// Strategy: For each parameter element i, perturb param[i] by +eps and -eps, re-run
-    /// the forward pass to update intermediate node values, then run backward() to get the
-    /// gradient vector. The i-th row of the Hessian is (grad_plus - grad_minus) / (2 * eps).
-    /// Uses eps = 1e-5 for accurate central differences. The graph's forward values and
-    /// gradients are left exactly as they were on entry.
+    /// Second derivatives at a kink (`relu`, `abs`, `clamp`, `where`) are 0,
+    /// as in JAX: the side taken by the primal value is differentiated.
     ///
     /// # Errors
-    /// Same as [`GradGraph::hessian_diag`].
-    pub fn hessian(&mut self, loss_idx: usize, param_idx: usize) -> Result<Tensor, String> {
-        let eps = 1e-5;
-        let param_shape = self.tensors[param_idx].shape().to_vec();
-        let param_dim: usize = param_shape.iter().product();
-        let mut hess_data = vec![0.0_f64; param_dim * param_dim];
-        self.fd_gradient_sweep(loss_idx, param_idx, eps, |i, grad_plus, grad_minus| {
-            // Row i of the Hessian: (grad_plus[j] - grad_minus[j]) / (2 * eps) for each j
-            for j in 0..param_dim {
-                hess_data[i * param_dim + j] = (grad_plus[j] - grad_minus[j]) / (2.0 * eps);
-            }
-        })?;
-        Ok(Tensor::from_vec_unchecked(hess_data, &[param_dim, param_dim]))
+    /// If `v` does not have the parameter's shape, or a node that depends on
+    /// the parameter cannot be recomputed (`StructField`, `MapLookup`).
+    pub fn hvp(&self, loss_idx: usize, param_idx: usize, v: &Tensor) -> Result<Tensor, String> {
+        Ok(self.gradient_and_hvp(loss_idx, param_idx, v)?.1)
     }
 
-    /// Shared driver for the finite-difference second-derivative methods.
+    /// The gradient of the sum of `loss_idx`'s elements with respect to
+    /// `param_idx`, and [`GradGraph::hvp`], from one forward-over-reverse
+    /// pass. The gradient is the one [`GradGraph::backward`] gives, to the bit,
+    /// computed again: no gradient slot is read or written.
     ///
-    /// For each element `i` of the parameter, sets `param[i] ± eps`, re-runs
-    /// the forward pass for exactly the nodes in `param_idx+1..=loss_idx`
-    /// that depend on the parameter, runs `backward(loss_idx)`, and hands the
-    /// parameter's two gradient vectors to `sink(i, grad_plus, grad_minus)`.
-    ///
-    /// Every node is checked for recomputability *before* anything is
-    /// mutated, and on exit the parameter, all re-forwarded node tensors, and
-    /// all parameter gradients are restored to their entry values.
-    fn fd_gradient_sweep(
-        &mut self,
-        loss_idx: usize,
-        param_idx: usize,
-        eps: f64,
-        mut sink: impl FnMut(usize, &[f64], &[f64]),
-    ) -> Result<(), String> {
-        let param_shape = self.tensors[param_idx].shape().to_vec();
-        let param_dim: usize = param_shape.iter().product();
-        let original = self.tensors[param_idx].clone();
-        let original_data = original.to_vec();
+    /// # Errors
+    /// As [`GradGraph::hvp`].
+    pub fn gradient_and_hvp(&self, loss_idx: usize, param_idx: usize, v: &Tensor) -> Result<(Tensor, Tensor), String> {
+        let g = self.dual_gradient(loss_idx, param_idx, v)?;
+        Ok((g.value, g.tangent))
+    }
 
-        let dirty = self.dependents_of(param_idx, loss_idx);
-        for node_i in (param_idx + 1)..=loss_idx {
-            if dirty[node_i] {
-                self.check_recomputable(node_i)?;
+    /// The gradient of `loss_idx` with respect to `param_idx` on
+    /// [`DualTensor`]s, the parameter's tangent being `v`.
+    fn dual_gradient(&self, loss_idx: usize, param_idx: usize, v: &Tensor) -> Result<DualTensor, String> {
+        let shape = self.tensors[param_idx].shape().to_vec();
+        if v.shape() != shape.as_slice() {
+            return Err(format!("hvp: v has shape {:?}, the parameter {:?}", v.shape(), shape));
+        }
+        let duals = self.dual_forward(loss_idx, param_idx, v)?;
+        let seed = DualTensor::constant(Tensor::ones(self.tensors[loss_idx].shape()));
+        let got = self.backward_core(loss_idx, seed, &|k| duals[k].clone(), &|k| k == param_idx);
+        Ok(match got.into_iter().next() {
+            Some((_, g)) => DualTensor::new(
+                Tensor::from_vec_unchecked(g.value.to_vec(), &shape),
+                Tensor::from_vec_unchecked(g.tangent.to_vec(), &shape),
+            ),
+            None => DualTensor::constant(Tensor::zeros(&shape)),
+        })
+    }
+
+    /// Every node's value up to `loss_idx` as a [`DualTensor`]: tangent `v`
+    /// at `param_idx`, recomputed by [`GradGraph::forward_op`] for the nodes
+    /// that depend on it, tangent 0 elsewhere.
+    fn dual_forward(&self, loss_idx: usize, param_idx: usize, v: &Tensor) -> Result<Vec<DualTensor>, String> {
+        let dirty = self.dependents_of(param_idx, loss_idx.max(param_idx));
+        for k in (param_idx + 1)..=loss_idx {
+            if dirty[k] {
+                self.check_recomputable(k)?;
             }
         }
-        let saved_tensors: Vec<(usize, Tensor)> = ((param_idx + 1)..=loss_idx)
-            .filter(|&k| dirty[k])
-            .map(|k| (k, self.tensors[k].clone()))
-            .collect();
-        let saved_grads = self.param_grads.clone();
-
-        let mut result = Ok(());
-        'elements: for i in 0..param_dim {
-            let mut grads_pm: [Vec<f64>; 2] = [Vec::new(), Vec::new()];
-            for (slot, delta) in [eps, -eps].into_iter().enumerate() {
-                let mut perturbed = original_data.clone();
-                perturbed[i] += delta;
-                self.tensors[param_idx] = Tensor::from_vec_unchecked(perturbed, &param_shape);
-                if let Err(e) = self.reforward_masked(param_idx + 1, loss_idx, Some(&dirty)) {
-                    result = Err(e);
-                    break 'elements;
-                }
-                self.zero_grad();
-                self.backward(loss_idx);
-                grads_pm[slot] = self.param_grads[param_idx]
-                    .as_ref()
-                    .map(|g| g.to_vec())
-                    .unwrap_or_else(|| vec![0.0; param_dim]);
-            }
-            sink(i, &grads_pm[0], &grads_pm[1]);
+        let mut duals: Vec<DualTensor> = Vec::with_capacity(loss_idx + 1);
+        for k in 0..=loss_idx {
+            let d = if k == param_idx {
+                DualTensor::new(self.tensors[k].clone(), v.clone())
+            } else if k > param_idx && dirty[k] {
+                self.forward_op(k, &|j| duals[j].clone())?.expect("a leaf cannot depend on the parameter")
+            } else {
+                DualTensor::constant(self.tensors[k].clone())
+            };
+            duals.push(d);
         }
+        Ok(duals)
+    }
 
-        // Restore the entry state exactly (no recomputation needed).
-        self.tensors[param_idx] = original;
-        for (k, t) in saved_tensors {
-            self.tensors[k] = t;
+    /// The diagonal of the Hessian of the sum of `loss_idx`'s elements with
+    /// respect to parameter `param_idx`, in the parameter's shape: one
+    /// [`GradGraph::hvp`] per element, exact (journal 0048; central
+    /// differences with a step before). The graph is not changed.
+    ///
+    /// # Errors
+    /// As [`GradGraph::hvp`].
+    pub fn hessian_diag(&self, loss_idx: usize, param_idx: usize) -> Result<Tensor, String> {
+        let shape = self.tensors[param_idx].shape().to_vec();
+        let n: usize = shape.iter().product();
+        let mut diag = Vec::with_capacity(n);
+        for i in 0..n {
+            diag.push(self.hvp(loss_idx, param_idx, &unit(&shape, i))?.to_vec()[i]);
         }
-        self.param_grads = saved_grads;
-        result
+        Ok(Tensor::from_vec_unchecked(diag, &shape))
+    }
+
+    /// The Hessian of the sum of `loss_idx`'s elements with respect to
+    /// parameter `param_idx`: shape `[n, n]`, `n` the parameter's size, with
+    /// row `i` = `H e_i` from [`GradGraph::hvp`]. Exact (journal 0048). In
+    /// floating point it need not be symmetric to the bit; `H[i][j]` and
+    /// `H[j][i]` agree to rounding. The graph is not changed.
+    ///
+    /// # Errors
+    /// As [`GradGraph::hvp`].
+    pub fn hessian(&self, loss_idx: usize, param_idx: usize) -> Result<Tensor, String> {
+        let shape = self.tensors[param_idx].shape().to_vec();
+        let n: usize = shape.iter().product();
+        let mut data = Vec::with_capacity(n * n);
+        for i in 0..n {
+            data.extend(self.hvp(loss_idx, param_idx, &unit(&shape, i))?.to_vec());
+        }
+        Ok(Tensor::from_vec_unchecked(data, &[n, n]))
     }
 
     /// Direct operand indices of node `i`, in the same order as
@@ -1565,88 +1535,75 @@ impl GradGraph {
             if !selected(node_i) {
                 continue;
             }
-            let op = self.ops[node_i].clone();
-            let new_tensor = match &op {
-                GradOp::Input | GradOp::Parameter => continue,
-                GradOp::Add(a, b) => self.tensors[*a].add_unchecked(&self.tensors[*b]),
-                GradOp::Sub(a, b) => self.tensors[*a].sub_unchecked(&self.tensors[*b]),
-                GradOp::Mul(a, b) => self.tensors[*a].mul_elem_unchecked(&self.tensors[*b]),
-                GradOp::Div(a, b) => self.tensors[*a].div_elem_unchecked(&self.tensors[*b]),
-                GradOp::Neg(a) => self.tensors[*a].neg(),
-                GradOp::ScalarMul(a, s) => self.tensors[*a].scalar_mul(*s),
-                GradOp::MatMul(a, b) => self.tensors[*a].matmul_unchecked(&self.tensors[*b]),
-                GradOp::Sum(a) => {
-                    let s = self.tensors[*a].sum();
-                    Tensor::from_vec_unchecked(vec![s], &[1])
-                }
-                GradOp::Mean(a) => {
-                    let m = self.tensors[*a].mean();
-                    Tensor::from_vec_unchecked(vec![m], &[1])
-                }
-                GradOp::Exp(a) | GradOp::Ln(a) | GradOp::Log2(a) | GradOp::Sin(a) | GradOp::Cos(a)
-                | GradOp::Sqrt(a) | GradOp::Pow(a, _) | GradOp::Abs(a) | GradOp::Sigmoid(a)
-                | GradOp::Relu(a) | GradOp::TanhAct(a) | GradOp::Gelu(a) | GradOp::Silu(a)
-                | GradOp::Elu(a) | GradOp::Selu(a) | GradOp::Clamp { input: a, .. } => {
-                    let (_, rule) = elementwise_of(&op).expect("an elementwise op");
-                    rule.fwd_tensor(&self.tensors[*a])
-                }
-                GradOp::Reshape { input, .. } => {
-                    let current_shape = self.tensors[node_i].shape().to_vec();
-                    let data = self.tensors[*input].to_vec();
-                    Tensor::from_vec_unchecked(data, &current_shape)
-                }
-                GradOp::TransposeOp(a) => self.tensors[*a].transpose(),
-                GradOp::MlpLayer { input, weight, bias, activation } => {
-                    rules::activation_fwd(*activation, &self.mlp_affine(*input, *weight, *bias))
-                }
-                GradOp::MlpLayerMatMul { input, w1, b1, activation, w2 } => {
-                    // output = activation(input @ w1^T + b1) @ w2
-                    rules::activation_fwd(*activation, &self.mlp_affine(*input, *w1, *b1))
-                        .matmul_unchecked(&self.tensors[*w2])
-                }
-                GradOp::Softmax(a) => Self::softmax_forward(&self.tensors[*a]),
-                GradOp::CrossEntropy { logits, targets } => {
-                    Self::cross_entropy_forward(&self.tensors[*logits], &self.tensors[*targets])
-                }
-                GradOp::LayerNorm(a) => Self::layer_norm_forward(&self.tensors[*a]),
-                GradOp::BatchNorm(a) => Self::batch_norm_forward(&self.tensors[*a]),
-                GradOp::Where { cond, on_true, on_false } => Self::where_forward(
-                    &self.tensors[*cond],
-                    &self.tensors[*on_true],
-                    &self.tensors[*on_false],
-                ),
-                GradOp::CatOp { inputs, axis, sizes } => {
-                    let ts: Vec<Tensor> = inputs.iter().map(|&k| self.tensors[k].clone()).collect();
-                    Self::cat_forward(&ts, *axis, sizes)
-                }
-                GradOp::GatherOp { input, indices, axis } => {
-                    Self::gather_forward(&self.tensors[*input], indices, *axis)
-                }
-                // Rejected by check_recomputable above; never silently keep
-                // a stale value.
-                GradOp::StructField { .. } | GradOp::MapLookup { .. } => {
-                    return Err(self.check_recomputable(node_i).unwrap_err());
-                }
-            };
-            self.tensors[node_i] = new_tensor;
+            if let Some(t) = self.forward_op(node_i, &|k| self.tensors[k].clone())? {
+                self.tensors[node_i] = t;
+            }
         }
         Ok(())
     }
 
-    /// Compute the second derivative of a scalar loss with respect to a parameter node.
-    ///
-    /// Implements double_backward via finite differences on the backward pass:
-    /// perturbs the parameter by +eps/-eps, re-runs the forward and backward pass,
-    /// and computes d(grad)/d(param) numerically. For a scalar param this gives the
-    /// exact second derivative d²loss/dparam².
-    ///
-    /// Returns a tensor of the same shape as the parameter containing second derivatives.
-    /// The graph's forward values and gradients are left exactly as they were on entry.
+    /// The forward value of node `node_i` from its operands' values `val(k)`:
+    /// `None` for a leaf. One copy for [`GradGraph::reforward`] (on
+    /// [`Tensor`]s) and forward-over-reverse (on [`DualTensor`]s).
     ///
     /// # Errors
-    /// Same as [`GradGraph::hessian_diag`].
-    pub fn double_backward(&mut self, loss_idx: usize, param_idx: usize) -> Result<Tensor, String> {
-        self.hessian_diag(loss_idx, param_idx, 1e-5)
+    /// For `StructField` and `MapLookup`, whose values come from outside.
+    fn forward_op<V: GradValue>(&self, node_i: usize, val: &dyn Fn(usize) -> V) -> Result<Option<V>, String> {
+        let out = match &self.ops[node_i] {
+            GradOp::Input | GradOp::Parameter => return Ok(None),
+            &GradOp::Add(a, b) => val(a).add(&val(b)),
+            &GradOp::Sub(a, b) => val(a).sub(&val(b)),
+            &GradOp::Mul(a, b) => val(a).mul_elem(&val(b)),
+            &GradOp::Div(a, b) => val(a).div_elem(&val(b)),
+            &GradOp::Neg(a) => val(a).neg(),
+            &GradOp::ScalarMul(a, s) => val(a).scalar_mul(s),
+            &GradOp::MatMul(a, b) => val(a).matmul(&val(b)),
+            &GradOp::Sum(a) => V::from_scalars(vec![val(a).sum_all()], &[1]),
+            &GradOp::Mean(a) => V::from_scalars(vec![val(a).mean_all()], &[1]),
+            GradOp::Exp(_) | GradOp::Ln(_) | GradOp::Log2(_) | GradOp::Sin(_) | GradOp::Cos(_)
+            | GradOp::Sqrt(_) | GradOp::Pow(..) | GradOp::Abs(_) | GradOp::Sigmoid(_)
+            | GradOp::Relu(_) | GradOp::TanhAct(_) | GradOp::Gelu(_) | GradOp::Silu(_)
+            | GradOp::Elu(_) | GradOp::Selu(_) | GradOp::Clamp { .. } => {
+                let (a, rule) = elementwise_of(&self.ops[node_i]).expect("an elementwise op");
+                val(a).elementwise_fwd(rule)
+            }
+            // The op keeps only the input's shape; the output's is the node's.
+            GradOp::Reshape { input, .. } => V::from_scalars(val(*input).scalars(), self.tensors[node_i].shape()),
+            &GradOp::TransposeOp(a) => val(a).transpose(),
+            &GradOp::MlpLayer { input, weight, bias, activation } => {
+                activation_fwd(activation, &mlp_affine(&val(input), &val(weight), &val(bias)))
+            }
+            &GradOp::MlpLayerMatMul { input, w1, b1, activation, w2 } => {
+                // output = activation(input @ w1^T + b1) @ w2
+                activation_fwd(activation, &mlp_affine(&val(input), &val(w1), &val(b1))).matmul(&val(w2))
+            }
+            &GradOp::Softmax(a) => Self::softmax_forward(&val(a)),
+            &GradOp::CrossEntropy { logits, targets } => Self::cross_entropy_forward(&val(logits), &val(targets)),
+            &GradOp::LayerNorm(a) => Self::layer_norm_forward(&val(a)),
+            &GradOp::BatchNorm(a) => Self::batch_norm_forward(&val(a)),
+            &GradOp::Where { cond, on_true, on_false } => {
+                Self::where_forward(&val(cond), &val(on_true), &val(on_false))
+            }
+            GradOp::CatOp { inputs, axis, sizes } => {
+                let ts: Vec<V> = inputs.iter().map(|&k| val(k)).collect();
+                Self::cat_forward(&ts, *axis, sizes)
+            }
+            GradOp::GatherOp { input, indices, axis } => Self::gather_forward(&val(*input), indices, *axis),
+            // Never silently keep a stale value.
+            GradOp::StructField { .. } | GradOp::MapLookup { .. } => {
+                return Err(self.check_recomputable(node_i).unwrap_err());
+            }
+        };
+        Ok(Some(out))
+    }
+
+    /// The diagonal of the Hessian: the same as [`GradGraph::hessian_diag`],
+    /// kept under its old name. Exact since journal 0048.
+    ///
+    /// # Errors
+    /// As [`GradGraph::hvp`].
+    pub fn double_backward(&self, loss_idx: usize, param_idx: usize) -> Result<Tensor, String> {
+        self.hessian_diag(loss_idx, param_idx)
     }
 
     /// Vectorized map (batched evaluation) over a batch dimension.
@@ -1728,8 +1685,7 @@ impl GradGraph {
 /// what the whole-tensor version did for a 1-D input, so 1-D results keep
 /// their bits.
 mod rowwise {
-    use cjc_repro::dmath::DetMath;
-    use cjc_repro::KahanAccumulatorF64;
+    use crate::rules::{KahanSum, Scalar};
 
     /// `(rows, inner)` for a shape: rows of the last axis.
     pub(super) fn last_axis(shape: &[usize]) -> (usize, usize) {
@@ -1741,34 +1697,40 @@ mod rowwise {
         }
     }
 
-    fn rows(data: &[f64], inner: usize) -> std::slice::ChunksExact<'_, f64> {
+    fn rows<S>(data: &[S], inner: usize) -> std::slice::ChunksExact<'_, S> {
         // `inner == 0` only for an empty tensor; any chunk size works then.
         data.chunks_exact(inner.max(1))
     }
 
-    pub(super) fn softmax(x: &[f64], inner: usize) -> Vec<f64> {
+    /// The largest primal value of a row, as a constant. Softmax and
+    /// log-sum-exp do not depend on the shift, so its tangent is 0 exactly.
+    fn shift<S: Scalar>(row: &[S]) -> S {
+        S::cst(row.iter().map(|v| v.value()).fold(f64::NEG_INFINITY, f64::max))
+    }
+
+    fn kahan<S: Scalar>(values: impl IntoIterator<Item = S>) -> S {
+        let mut acc = S::Sum::start();
+        for v in values {
+            acc.push(v);
+        }
+        acc.total()
+    }
+
+    pub(super) fn softmax<S: Scalar>(x: &[S], inner: usize) -> Vec<S> {
         let mut out = Vec::with_capacity(x.len());
         for row in rows(x, inner) {
-            let max_val = row.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-            let exp_shifted: Vec<f64> = row.iter().map(|&v| (v - max_val).det_exp()).collect();
-            let mut sum_acc = KahanAccumulatorF64::new();
-            for &v in &exp_shifted {
-                sum_acc.add(v);
-            }
-            let sum_exp = sum_acc.finalize();
+            let max_val = shift(row);
+            let exp_shifted: Vec<S> = row.iter().map(|&v| (v - max_val).det_exp()).collect();
+            let sum_exp = kahan(exp_shifted.iter().copied());
             out.extend(exp_shifted.iter().map(|&e| e / sum_exp));
         }
         out
     }
 
-    pub(super) fn softmax_backward(sm: &[f64], grad: &[f64], inner: usize) -> Vec<f64> {
+    pub(super) fn softmax_backward<S: Scalar>(sm: &[S], grad: &[S], inner: usize) -> Vec<S> {
         let mut out = Vec::with_capacity(sm.len());
         for (s_row, g_row) in rows(sm, inner).zip(rows(grad, inner)) {
-            let mut dot_acc = KahanAccumulatorF64::new();
-            for (&g, &s) in g_row.iter().zip(s_row) {
-                dot_acc.add(g * s);
-            }
-            let dot = dot_acc.finalize();
+            let dot = kahan(g_row.iter().zip(s_row).map(|(&g, &s)| g * s));
             out.extend(s_row.iter().zip(g_row).map(|(&s, &g)| s * (g - dot)));
         }
         out
@@ -1776,21 +1738,17 @@ mod rowwise {
 
     /// `-Σ_rows Σ_j t_ij · log_softmax(x_i)_j`, one accumulator in
     /// row-major order.
-    pub(super) fn cross_entropy(logits: &[f64], targets: &[f64], inner: usize) -> f64 {
-        let mut ce_acc = KahanAccumulatorF64::new();
+    pub(super) fn cross_entropy<S: Scalar>(logits: &[S], targets: &[S], inner: usize) -> S {
+        let mut ce_acc = S::Sum::start();
         for (row, t_row) in rows(logits, inner).zip(rows(targets, inner)) {
-            let max_val = row.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-            let shifted: Vec<f64> = row.iter().map(|&v| v - max_val).collect();
-            let mut sum_acc = KahanAccumulatorF64::new();
-            for &v in &shifted {
-                sum_acc.add(v.det_exp());
-            }
-            let log_sum_exp = sum_acc.finalize().det_ln();
+            let max_val = shift(row);
+            let shifted: Vec<S> = row.iter().map(|&v| v - max_val).collect();
+            let log_sum_exp = kahan(shifted.iter().map(|&v| v.det_exp())).det_ln();
             for (&t, &v) in t_row.iter().zip(&shifted) {
-                ce_acc.add(-t * (v - log_sum_exp));
+                ce_acc.push(-t * (v - log_sum_exp));
             }
         }
-        ce_acc.finalize()
+        ce_acc.total()
     }
 
     /// `upstream * (softmax(x_i) * Σ_j t_ij - t_i)` per row. The shorter
@@ -1800,24 +1758,30 @@ mod rowwise {
     /// `(e_j * Σ_{i≠j} t_i - t_j * Σ_{i≠j} e_i) / Z`. No term is added and then
     /// taken away again, so `1 - softmax` keeps its digits when the softmax is
     /// near 1, and a large sum of targets loses none (journal 0044).
-    pub(super) fn cross_entropy_backward(
-        logits: &[f64],
-        targets: &[f64],
+    pub(super) fn cross_entropy_backward<S: Scalar>(
+        logits: &[S],
+        targets: &[S],
         inner: usize,
-        upstream: f64,
-    ) -> Vec<f64> {
+        upstream: S,
+    ) -> Vec<S> {
         let mut out = Vec::with_capacity(logits.len());
         for (row, t_row) in rows(logits, inner).zip(rows(targets, inner)) {
-            let max_val = row.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-            let e: Vec<f64> = row.iter().map(|&v| (v - max_val).det_exp()).collect();
-            let mut z = KahanAccumulatorF64::new();
-            for &v in &e {
-                z.add(v);
-            }
-            let z = z.finalize();
+            let max_val = shift(row);
+            let e: Vec<S> = row.iter().map(|&v| (v - max_val).det_exp()).collect();
+            let z = kahan(e.iter().copied());
             let (e_others, t_others) = (sums_of_others(&e), sums_of_others(t_row));
             for j in 0..e.len() {
                 let g = (e[j] * t_others[j] - t_row[j] * e_others[j]) / z;
+                // On `Dual`, the quotient rule on that expression cancels its
+                // two large terms (`t_j E_j E_j'`) and keeps a small one with
+                // few digits (journal 0048). The tangent comes from the same
+                // function as `p T - t q`, p = e/z, q = E/z with the tangent
+                // of `1 - p`: p' is the softmax tangent, and nothing cancels.
+                let g = g.with_tangent_of(|| {
+                    let p = e[j] / z;
+                    let q = (e_others[j] / z).with_tangent_of(|| S::cst(1.0) - p);
+                    p * t_others[j] - t_row[j] * q
+                });
                 out.push(upstream * g);
             }
         }
@@ -1826,18 +1790,18 @@ mod rowwise {
 
     /// For each j, the sum of every element but `x[j]`: a prefix sum plus a
     /// suffix sum, each in a fixed order.
-    fn sums_of_others(x: &[f64]) -> Vec<f64> {
-        let mut suffix = vec![0.0; x.len() + 1];
-        let mut acc = KahanAccumulatorF64::new();
+    fn sums_of_others<S: Scalar>(x: &[S]) -> Vec<S> {
+        let mut suffix = vec![S::cst(0.0); x.len() + 1];
+        let mut acc = S::Sum::start();
         for j in (0..x.len()).rev() {
-            acc.add(x[j]);
-            suffix[j] = acc.finalize();
+            acc.push(x[j]);
+            suffix[j] = acc.total();
         }
-        let mut acc = KahanAccumulatorF64::new();
+        let mut acc = S::Sum::start();
         let mut out = Vec::with_capacity(x.len());
         for j in 0..x.len() {
-            out.push(acc.finalize() + suffix[j + 1]);
-            acc.add(x[j]);
+            out.push(acc.total() + suffix[j + 1]);
+            acc.push(x[j]);
         }
         out
     }
@@ -1845,23 +1809,17 @@ mod rowwise {
     const LN_EPS: f64 = 1e-5;
 
     /// Mean and `sqrt(var + eps)` of one row (population variance).
-    fn mean_std(row: &[f64]) -> (f64, f64) {
-        let n = row.len() as f64;
-        let mut mean_acc = KahanAccumulatorF64::new();
-        for &v in row {
-            mean_acc.add(v);
-        }
-        let mean = mean_acc.finalize() / n;
-        let mut var_acc = KahanAccumulatorF64::new();
-        for &v in row {
+    fn mean_std<S: Scalar>(row: &[S]) -> (S, S) {
+        let n = S::cst(row.len() as f64);
+        let mean = kahan(row.iter().copied()) / n;
+        let var = kahan(row.iter().map(|&v| {
             let d = v - mean;
-            var_acc.add(d * d);
-        }
-        let var = var_acc.finalize() / n;
-        (mean, (var + LN_EPS).sqrt())
+            d * d
+        })) / n;
+        (mean, (var + S::cst(LN_EPS)).sqrt())
     }
 
-    pub(super) fn layer_norm(x: &[f64], inner: usize) -> Vec<f64> {
+    pub(super) fn layer_norm<S: Scalar>(x: &[S], inner: usize) -> Vec<S> {
         let mut out = Vec::with_capacity(x.len());
         for row in rows(x, inner) {
             let (mean, std) = mean_std(row);
@@ -1870,26 +1828,18 @@ mod rowwise {
         out
     }
 
-    pub(super) fn layer_norm_backward(
-        x: &[f64],
-        x_hat: &[f64],
-        grad: &[f64],
+    pub(super) fn layer_norm_backward<S: Scalar>(
+        x: &[S],
+        x_hat: &[S],
+        grad: &[S],
         inner: usize,
-    ) -> Vec<f64> {
+    ) -> Vec<S> {
         let mut out = Vec::with_capacity(x.len());
         for ((row, xh_row), g_row) in rows(x, inner).zip(rows(x_hat, inner)).zip(rows(grad, inner)) {
-            let n = row.len() as f64;
+            let n = S::cst(row.len() as f64);
             let (_, std_val) = mean_std(row);
-            let mut mg_acc = KahanAccumulatorF64::new();
-            for &g in g_row {
-                mg_acc.add(g);
-            }
-            let mean_grad = mg_acc.finalize() / n;
-            let mut mgx_acc = KahanAccumulatorF64::new();
-            for (&g, &xh) in g_row.iter().zip(xh_row) {
-                mgx_acc.add(g * xh);
-            }
-            let mean_grad_xhat = mgx_acc.finalize() / n;
+            let mean_grad = kahan(g_row.iter().copied()) / n;
+            let mean_grad_xhat = kahan(g_row.iter().zip(xh_row).map(|(&g, &xh)| g * xh)) / n;
             out.extend(
                 g_row
                     .iter()
@@ -1907,19 +1857,19 @@ mod rowwise {
     }
 
     /// Row-major `rows x cols` to `cols x rows`.
-    fn transposed(x: &[f64], rows: usize, cols: usize) -> Vec<f64> {
+    fn transposed<S: Copy>(x: &[S], rows: usize, cols: usize) -> Vec<S> {
         (0..cols).flat_map(|c| (0..rows).map(move |r| x[r * cols + c])).collect()
     }
 
     /// Each feature over the batch: [`layer_norm`] of the transposed data.
-    pub(super) fn batch_norm(x: &[f64], shape: &[usize]) -> Vec<f64> {
+    pub(super) fn batch_norm<S: Scalar>(x: &[S], shape: &[usize]) -> Vec<S> {
         let (batch, features) = first_axis(shape);
         transposed(&layer_norm(&transposed(x, batch, features), batch), features, batch)
     }
 
-    pub(super) fn batch_norm_backward(x: &[f64], x_hat: &[f64], grad: &[f64], shape: &[usize]) -> Vec<f64> {
+    pub(super) fn batch_norm_backward<S: Scalar>(x: &[S], x_hat: &[S], grad: &[S], shape: &[usize]) -> Vec<S> {
         let (batch, features) = first_axis(shape);
-        let t = |v: &[f64]| transposed(v, batch, features);
+        let t = |v: &[S]| transposed(v, batch, features);
         transposed(&layer_norm_backward(&t(x), &t(x_hat), &t(grad), batch), features, batch)
     }
 }
@@ -1936,10 +1886,56 @@ fn gather_layout(shape: &[usize], axis: usize) -> (usize, usize, usize) {
     (outer, shape[axis], inner)
 }
 
-/// Backward of [`GradGraph::cat`], shared by both backward passes: cut `grad`
-/// along `axis` into one piece per input.
-fn cat_backward(grad: &Tensor, axis: usize, sizes: &[usize]) -> Vec<Tensor> {
-    let data = grad.to_vec();
+/// The unit vector `e_i` in a tensor of `shape`.
+fn unit(shape: &[usize], i: usize) -> Tensor {
+    let mut e = vec![0.0; shape.iter().product()];
+    e[i] = 1.0;
+    Tensor::from_vec_unchecked(e, shape)
+}
+
+/// `input @ weight^T + bias`, the affine part of a fused MLP layer.
+fn mlp_affine<V: GradValue>(input: &V, weight: &V, bias: &V) -> V {
+    input.matmul(&weight.transpose()).add(bias)
+}
+
+/// Gradients of `z = input @ weight^T + bias` from `dz`:
+/// `d_input = dz @ weight`, `d_weight = dz^T @ input`, and `d_bias` is
+/// `dz` reduced to the bias's shape, in that order. These are the rules
+/// of the separate `matmul`, `transpose` and `add` ops, so a fused layer
+/// has the gradients of the layer built from them, to the bit; the bias
+/// sum is Kahan's, as every reduction (it was a plain sum before
+/// journal 0046).
+fn mlp_affine_backward<V: GradValue>(
+    grads: &mut [Option<V>],
+    dz: &V,
+    (input, weight, bias): (usize, usize, usize),
+    val: &dyn Fn(usize) -> V,
+) {
+    accumulate_grad(grads, input, &dz.matmul(&val(weight)));
+    accumulate_grad(grads, weight, &dz.transpose().matmul(&val(input)));
+    accumulate_grad_unbroadcast(grads, bias, dz, val(bias).shape());
+}
+
+/// A fused layer's activation: the identity for `None`.
+fn activation_fwd<V: GradValue>(act: pinn::Activation, z: &V) -> V {
+    match Elementwise::of_activation(act) {
+        Some(rule) => z.elementwise_fwd(rule),
+        None => z.clone(),
+    }
+}
+
+/// A fused layer's activation pullback: `g` itself for `None`.
+fn activation_pullback<V: GradValue>(act: pinn::Activation, z: &V, h: &V, g: &V) -> V {
+    match Elementwise::of_activation(act) {
+        Some(rule) => z.elementwise_pullback(rule, h, g),
+        None => g.clone(),
+    }
+}
+
+/// Backward of [`GradGraph::cat`]: cut `grad` along `axis` into one piece
+/// per input.
+fn cat_backward<V: GradValue>(grad: &V, axis: usize, sizes: &[usize]) -> Vec<V> {
+    let data = grad.scalars();
     let (outer, total, inner) = gather_layout(grad.shape(), axis);
     let mut start = 0;
     let mut pieces = Vec::with_capacity(sizes.len());
@@ -1951,46 +1947,44 @@ fn cat_backward(grad: &Tensor, axis: usize, sizes: &[usize]) -> Vec<Tensor> {
         }
         let mut shape = grad.shape().to_vec();
         shape[axis] = size;
-        pieces.push(Tensor::from_vec_unchecked(piece, &shape));
+        pieces.push(V::from_scalars(piece, &shape));
         start += size;
     }
     pieces
 }
 
-/// Backward of [`GradGraph::gather`], shared by `backward` and
-/// `backward_with_seed`: scatter-add `grad` to the gathered positions with
-/// plain `+=` in a fixed order (outer block, then index position, then
-/// inner element), so a repeated index sums its gradients in index order.
-/// For 1-D and 2-D axis 0 this is the same order as before Phase 1 step 4.
-fn gather_backward(input_shape: &[usize], indices: &[usize], axis: usize, grad: &[f64]) -> Vec<f64> {
+/// Backward of [`GradGraph::gather`]: scatter-add `grad` to the gathered
+/// positions with plain `+` in a fixed order (outer block, then index
+/// position, then inner element), so a repeated index sums its gradients in
+/// index order. For 1-D and 2-D axis 0 this is the same order as before
+/// Phase 1 step 4.
+fn gather_backward<S: rules::Scalar>(input_shape: &[usize], indices: &[usize], axis: usize, grad: &[S]) -> Vec<S> {
     let (outer, axis_len, inner) = gather_layout(input_shape, axis);
-    let mut scatter = vec![0.0_f64; outer * axis_len * inner];
+    let mut scatter = vec![S::cst(0.0); outer * axis_len * inner];
     let n_idx = indices.len();
     for o in 0..outer {
         for (gi, &idx) in indices.iter().enumerate() {
             let dst = (o * axis_len + idx) * inner;
             let src = (o * n_idx + gi) * inner;
             for c in 0..inner {
-                scatter[dst + c] += grad[src + c];
+                scatter[dst + c] = scatter[dst + c] + grad[src + c];
             }
         }
     }
     scatter
 }
 
-/// Backward of `StructField` and `MapLookup`, for both backward passes: the
-/// parent holds `total` slots of equal size, and only slot `index` was read.
-fn slot_backward(parent_shape: &[usize], index: usize, total: usize, grad: &Tensor) -> Tensor {
+/// Backward of `StructField` and `MapLookup`: the parent holds `total` slots
+/// of equal size, and only slot `index` was read.
+fn slot_backward<V: GradValue>(parent_shape: &[usize], index: usize, total: usize, grad: &V) -> V {
     let size: usize = parent_shape.iter().product();
     let start = index * (size / total);
-    let g = grad.to_vec();
-    let mut out = vec![0.0; size];
+    let g = grad.scalars();
+    let mut out = vec![<V::S as rules::Scalar>::cst(0.0); size];
     out[start..start + g.len()].copy_from_slice(&g);
-    Tensor::from_vec_unchecked(out, parent_shape)
+    V::from_scalars(out, parent_shape)
 }
 
-/// `d/dx x^n`. `x^0` is 1 for every `x`, so its slope is 0; the formula would
-/// give `0 * x^-1`, which is NaN at 0.
 /// The elementwise rule of an op and its operand, if it is elementwise.
 fn elementwise_of(op: &GradOp) -> Option<(usize, Elementwise)> {
     let pair = match *op {
@@ -2015,10 +2009,10 @@ fn elementwise_of(op: &GradOp) -> Option<(usize, Elementwise)> {
     Some(pair)
 }
 
-fn accumulate_grad(grads: &mut [Option<Tensor>], idx: usize, grad: &Tensor) {
+fn accumulate_grad<V: GradValue>(grads: &mut [Option<V>], idx: usize, grad: &V) {
     match &mut grads[idx] {
         Some(existing) => {
-            existing.add_assign_unchecked(grad);
+            existing.add_assign(grad);
         }
         slot @ None => {
             *slot = Some(grad.clone());
@@ -2030,16 +2024,16 @@ fn accumulate_grad(grads: &mut [Option<Tensor>], idx: usize, grad: &Tensor) {
 /// the (larger) broadcast output shape, it is first reduced to
 /// `target_shape` with [`unbroadcast`]. The same-shape case is passed
 /// through untouched, so non-broadcast graphs are bit-identical to before.
-fn accumulate_grad_unbroadcast(
-    grads: &mut [Option<Tensor>],
+fn accumulate_grad_unbroadcast<V: GradValue>(
+    grads: &mut [Option<V>],
     idx: usize,
-    grad: &Tensor,
+    grad: &V,
     target_shape: &[usize],
 ) {
     if grad.shape() == target_shape {
         accumulate_grad(grads, idx, grad);
     } else {
-        accumulate_grad(grads, idx, &unbroadcast(grad, target_shape));
+        accumulate_grad(grads, idx, &unbroadcast_value(grad, target_shape));
     }
 }
 
@@ -2059,8 +2053,12 @@ fn accumulate_grad_unbroadcast(
 /// # Panics
 /// If `target_shape` does not broadcast to `grad`'s shape.
 pub fn unbroadcast(grad: &Tensor, target_shape: &[usize]) -> Tensor {
-    use cjc_repro::KahanAccumulatorF64;
+    unbroadcast_value(grad, target_shape)
+}
 
+/// [`unbroadcast`] for any [`GradValue`]; on a `DualTensor` the tangents are
+/// summed by their own Kahan accumulators.
+fn unbroadcast_value<V: GradValue>(grad: &V, target_shape: &[usize]) -> V {
     let gshape = grad.shape();
     if gshape == target_shape {
         return grad.clone();
@@ -2091,16 +2089,15 @@ pub fn unbroadcast(grad: &Tensor, target_shape: &[usize]) -> Tensor {
         stride *= tdims[d];
     }
     let out_len: usize = target_shape.iter().product();
-    let mut accs: Vec<KahanAccumulatorF64> =
-        (0..out_len).map(|_| KahanAccumulatorF64::new()).collect();
-    let data = grad.to_vec();
+    let mut accs: Vec<<V::S as rules::Scalar>::Sum> = (0..out_len).map(|_| KahanSum::start()).collect();
+    let data = grad.scalars();
     let mut index = vec![0usize; nd];
     for &v in &data {
         let mut o = 0usize;
         for d in 0..nd {
             o += index[d] * tstrides[d];
         }
-        accs[o].add(v);
+        accs[o].push(v);
         for d in (0..nd).rev() {
             index[d] += 1;
             if index[d] < gdims[d] {
@@ -2109,7 +2106,7 @@ pub fn unbroadcast(grad: &Tensor, target_shape: &[usize]) -> Tensor {
             index[d] = 0;
         }
     }
-    Tensor::from_vec_unchecked(accs.into_iter().map(|a| a.finalize()).collect(), target_shape)
+    V::from_scalars(accs.iter().map(|a| a.total()).collect(), target_shape)
 }
 
 // Close the impl block — backward_with_seed, jacobian, hessian_diag are all inside impl GradGraph

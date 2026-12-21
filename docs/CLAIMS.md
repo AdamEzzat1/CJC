@@ -568,3 +568,16 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
   drop from 570 to 46, none in a plain sigmoid or tanh group (journal 0047).
 - **Scope:** sigmoid and tanh, including the fused layers. SiLU and GELU still lose digits in their tails. Costs one
   exponential per element: `tanh` forward and backward is 1.44× slower than at `f0486bf`.
+
+### C-64 "Second derivatives are exact up to rounding, with no step size"
+- **Verdict:** SUPPORTED · ENFORCED (`crates/cjc-ad/tests/exact_second_order.rs`; fuzzer self-check "gradient_and_hvp
+  and backward")
+- **As tested:** `hvp`, `gradient_and_hvp`, `hessian`, `hessian_diag` and `double_backward` run the one backward pass on
+  dual tensors after a forward pass with tangent `v` (forward-over-reverse, ADR-0050). Scholium's `second_order_exact`
+  case within 1e-13; cross-entropy's `diag(p) - p pᵀ` within 4e-16; ⟨u, Hv⟩ = ⟨Hu, v⟩ within 1e-13 on five graph families;
+  the gradient part equals `backward` to the bit on 19,915 fuzzer graphs, whose first-order bits are those of `e297a1b`.
+  Against a 120-digit reference on 1,791 graphs (`oracles/hvp.py`): no "CJC wrong"; 80 graphs miss the first-order
+  tolerance where PyTorch or JAX also does, CJC's error at most 16 times that teacher's (journal 0048).
+- **Scope:** second derivatives of one parameter (H·v, its rows, its diagonal). Zero curvature at kinks, as in JAX. Not
+  for graphs with `StructField` or `MapLookup` between parameter and loss (an error). No Taylor mode (`Jet<N>`). One
+  H·v costs 3-7 backward passes.

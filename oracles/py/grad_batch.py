@@ -1,9 +1,14 @@
 #!/usr/bin/env python3
-"""PyTorch or JAX on gradient graphs. Usage: grad_batch.py torch|jax CASES.jsonl
+"""PyTorch or JAX on gradient graphs. Usage: grad_batch.py torch|jax CASES.jsonl [--hvp]
 
 First line: versions. Then one line per graph: id, and "value" and "grads" or
 "error". See "Gradients" in oracles/README.md. Uses the library's own operation
 wherever it has one, since the point is its derivative.
+
+With --hvp, a case with "dirs" (journal 0048) also gets "hvps": per parameter, the
+Hessian-vector product of sum(output * seed) along that parameter's direction.
+JAX takes it forward-over-reverse (jvp of grad), as CJC does; PyTorch
+reverse-over-reverse (double backward), a different method.
 """
 import json
 import platform
@@ -52,7 +57,19 @@ def torch_lib():
             (np.zeros_like(x) if t.grad is None else t.grad.numpy()) if w else None
             for x, t, w in zip(leaves, xs, wanted)]
 
-    return torch.__version__, acts, ops, differentiate
+    def hvp(leaves, i, f, seed, v):
+        xs = [torch.tensor(x, requires_grad=(k == i)) for k, x in enumerate(leaves)]
+        y = f(xs)
+        if not y.requires_grad:
+            return np.zeros_like(leaves[i])
+        loss = (y * torch.tensor(seed).reshape(y.shape)).sum()
+        g, = torch.autograd.grad(loss, xs[i], create_graph=True)
+        if not g.requires_grad:
+            return np.zeros_like(leaves[i])
+        hv, = torch.autograd.grad(g, xs[i], grad_outputs=torch.tensor(v).reshape(g.shape), allow_unused=True)
+        return np.zeros_like(leaves[i]) if hv is None else hv.detach().numpy()
+
+    return torch.__version__, acts, ops, differentiate, hvp
 
 
 def jax_lib():
@@ -82,7 +99,18 @@ def jax_lib():
         grads, = back(jnp.asarray(seed).reshape(y.shape))
         return np.asarray(y), [np.asarray(g) if w else None for g, w in zip(grads, wanted)]
 
-    return jax.__version__, acts, ops, differentiate
+    def hvp(leaves, i, f, seed, v):
+        others = [jnp.asarray(x) for x in leaves]
+
+        def loss(x):
+            xs = others[:i] + [x] + others[i + 1:]
+            y = f(xs)
+            return (y * jnp.asarray(seed).reshape(y.shape)).sum()
+
+        _, hv = jax.jvp(jax.grad(loss), (others[i],), (jnp.asarray(v).reshape(others[i].shape),))
+        return np.asarray(hv)
+
+    return jax.__version__, acts, ops, differentiate, hvp
 
 
 def step(op, acts, ops, xs, n):
@@ -125,7 +153,7 @@ def step(op, acts, ops, xs, n):
 
 def main():
     name = sys.argv[1]
-    version, acts, ops, differentiate = {"torch": torch_lib, "jax": jax_lib}[name]()
+    version, acts, ops, differentiate, hvp = {"torch": torch_lib, "jax": jax_lib}[name]()
     print(json.dumps({"python": platform.python_version(), name: version}))
     for line in open(sys.argv[2], encoding="utf-8"):
         case = json.loads(line)
@@ -141,6 +169,10 @@ def main():
         try:
             y, grads = differentiate(leaves, [v["param"] for v in case["leaves"]], f, seed)
             out = {"id": case["id"], "value": dump(y), "grads": [g if g is None else dump(g) for g in grads]}
+            if "--hvp" in sys.argv[3:] and "dirs" in case:
+                out["hvps"] = [
+                    dump(hvp(leaves, i, f, seed, load({"shape": v["shape"], "bits": d}))) if v["param"] else None
+                    for i, (v, d) in enumerate(zip(case["leaves"], case["dirs"]))]
         except Exception as e:  # report, never crash the batch
             out = {"id": case["id"], "error": f"{type(e).__name__}: {str(e).splitlines()[0]}"}
         print(json.dumps(out))

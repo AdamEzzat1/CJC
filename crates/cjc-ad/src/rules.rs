@@ -24,6 +24,7 @@
 use std::ops::{Add, Div, Mul, Neg, Sub};
 
 use cjc_repro::dmath::DetMath;
+use cjc_repro::KahanAccumulatorF64;
 use cjc_runtime::Tensor;
 
 use crate::pinn::Activation;
@@ -35,7 +36,6 @@ pub const SELU_ALPHA: f64 = 1.6732632423543772848170429916717;
 /// GELU's tanh approximation: `0.5 x (1 + tanh(√(2/π) (x + 0.044715 x³)))`.
 pub const GELU_CUBIC: f64 = 0.044715;
 
-/// `√(2/π)`, computed the way every copy computed it.
 /// `|x|`, branching on the primal value. Used only in even functions, whose
 /// derivative at 0 is 0 either way.
 #[inline]
@@ -43,6 +43,7 @@ fn abs<S: Scalar>(x: S) -> S {
     if x.value() < 0.0 { -x } else { x }
 }
 
+/// `√(2/π)`, computed the way every copy computed it.
 #[inline]
 fn gelu_scale() -> f64 {
     (2.0_f64 / std::f64::consts::PI).sqrt()
@@ -60,6 +61,9 @@ pub trait Scalar:
     + Div<Output = Self>
     + Neg<Output = Self>
 {
+    /// Kahan's compensated sum of this type. On `Dual` each part is summed on
+    /// its own, so a tangent sum is compensated exactly as the value is.
+    type Sum: KahanSum<Self>;
     /// A constant (zero tangent).
     fn cst(c: f64) -> Self;
     /// The primal value; branches test this only.
@@ -72,9 +76,22 @@ pub trait Scalar:
     fn det_tanh(self) -> Self;
     fn sqrt(self) -> Self;
     fn det_powf(self, n: f64) -> Self;
+
+    /// `f(self)` for a scalar function with `f(v) = value` and
+    /// `f'(v) = slope()`, `v` the primal value: on `Dual` the tangent is
+    /// `slope() * deriv`. A rule uses it where its expression for the value,
+    /// differentiated, would lose its digits or overflow to NaN (journal
+    /// 0048). On `f64` it is `value`, and `slope` is not called.
+    fn lift(self, value: f64, slope: impl FnOnce() -> f64) -> Self;
+
+    /// `self`'s value with `other()`'s tangent, for two expressions of the
+    /// same function: one keeps the value's digits, the other the tangent's.
+    /// On `f64` it is `self`, and `other` is not called.
+    fn with_tangent_of(self, other: impl FnOnce() -> Self) -> Self;
 }
 
 impl Scalar for f64 {
+    type Sum = KahanAccumulatorF64;
     #[inline] fn cst(c: f64) -> Self { c }
     #[inline] fn value(self) -> f64 { self }
     #[inline] fn det_exp(self) -> Self { DetMath::det_exp(self) }
@@ -85,9 +102,12 @@ impl Scalar for f64 {
     #[inline] fn det_tanh(self) -> Self { DetMath::det_tanh(self) }
     #[inline] fn sqrt(self) -> Self { f64::sqrt(self) }
     #[inline] fn det_powf(self, n: f64) -> Self { DetMath::det_powf(self, n) }
+    #[inline] fn lift(self, value: f64, _slope: impl FnOnce() -> f64) -> Self { value }
+    #[inline] fn with_tangent_of(self, _other: impl FnOnce() -> Self) -> Self { self }
 }
 
 impl Scalar for Dual {
+    type Sum = DualSum;
     #[inline] fn cst(c: f64) -> Self { Dual::constant(c) }
     #[inline] fn value(self) -> f64 { self.value }
     #[inline] fn det_exp(self) -> Self { Dual::exp(self) }
@@ -107,6 +127,42 @@ impl Scalar for Dual {
     }
     #[inline] fn sqrt(self) -> Self { Dual::sqrt(self) }
     #[inline] fn det_powf(self, n: f64) -> Self { Dual::pow(self, n) }
+    #[inline] fn lift(self, value: f64, slope: impl FnOnce() -> f64) -> Self { Dual::new(value, slope() * self.deriv) }
+    #[inline] fn with_tangent_of(self, other: impl FnOnce() -> Self) -> Self { Dual::new(self.value, other().deriv) }
+}
+
+/// A running compensated sum, added to in a fixed order.
+pub trait KahanSum<S> {
+    fn start() -> Self;
+    fn push(&mut self, v: S);
+    fn total(&self) -> S;
+}
+
+impl KahanSum<f64> for KahanAccumulatorF64 {
+    #[inline] fn start() -> Self { KahanAccumulatorF64::new() }
+    #[inline] fn push(&mut self, v: f64) { self.add(v) }
+    #[inline] fn total(&self) -> f64 { self.finalize() }
+}
+
+/// Kahan sums of a `Dual`'s value and tangent, side by side.
+#[derive(Debug, Clone, Copy)]
+pub struct DualSum {
+    value: KahanAccumulatorF64,
+    deriv: KahanAccumulatorF64,
+}
+
+impl KahanSum<Dual> for DualSum {
+    #[inline]
+    fn start() -> Self {
+        DualSum { value: KahanAccumulatorF64::new(), deriv: KahanAccumulatorF64::new() }
+    }
+    #[inline]
+    fn push(&mut self, v: Dual) {
+        self.value.add(v.value);
+        self.deriv.add(v.deriv);
+    }
+    #[inline]
+    fn total(&self) -> Dual { Dual::new(self.value.finalize(), self.deriv.finalize()) }
 }
 
 /// The elementwise ops of the graph.
@@ -243,18 +299,25 @@ impl Elementwise {
             }
             // σ'(x) = σ(x)σ(-x) = s / (1 + s)², s = e^-|x| (Scholium job 0001).
             // From the input: `y (1 - y)` is 0 once y rounds to 1 (x > 37).
+            // Its own slope, σ'' = -σ' tanh(x/2), on `Dual` (journal 0048):
+            // differentiating `s / (1 + s)²` cancels near 0.
             Elementwise::Sigmoid => {
-                let s = (-abs(x)).det_exp();
-                let d = one + s;
-                g * (s / (d * d))
+                let v = x.value();
+                let s = DetMath::det_exp(-abs(v));
+                let d = 1.0 + s;
+                let slope = s / (d * d);
+                g * x.lift(slope, || -slope * DetMath::det_tanh(0.5 * v))
             }
             Elementwise::Relu => g * if x.value() > 0.0 { one } else { zero },
             // tanh'(x) = sech²(x) = 4s / (1 + s)², s = e^-2|x| (Scholium job 0001).
             // From the input: `1 - y²` is 0 once |y| rounds to 1 (|x| > 19).
+            // Its own slope, tanh'' = -2 tanh tanh', on `Dual` (journal 0048).
             Elementwise::Tanh => {
-                let s = (S::cst(-2.0) * abs(x)).det_exp();
-                let d = one + s;
-                g * (S::cst(4.0) * s / (d * d))
+                let v = x.value();
+                let s = DetMath::det_exp(-2.0 * abs(v));
+                let d = 1.0 + s;
+                let slope = 4.0 * s / (d * d);
+                g * x.lift(slope, || -2.0 * DetMath::det_tanh(v) * slope)
             }
             Elementwise::Gelu => {
                 let c = S::cst(gelu_scale());
@@ -264,9 +327,18 @@ impl Elementwise {
                 let half = S::cst(0.5);
                 g * (half * (one + tanh_k) + half * x * (one - tanh_k * tanh_k) * dk)
             }
+            // Its own slope, silu'' = σ'(x) (2 - x tanh(x/2)), on `Dual`
+            // (journal 0048): `1 / (1 + e^-x)` overflows to a NaN tangent at
+            // x < -709.
             Elementwise::Silu => {
-                let s = one / (one + (-x).det_exp());
-                g * (s * (one + x * (one - s)))
+                let v = x.value();
+                let s = 1.0 / (1.0 + DetMath::det_exp(-v));
+                let slope = s * (1.0 + v * (1.0 - s));
+                g * x.lift(slope, || {
+                    let e = DetMath::det_exp(-abs(v));
+                    let d = 1.0 + e;
+                    e / (d * d) * (2.0 - v * DetMath::det_tanh(0.5 * v))
+                })
             }
             Elementwise::Elu => g * if x.value() > 0.0 { one } else { x.det_exp() },
             Elementwise::Selu => {
@@ -304,20 +376,4 @@ fn fwd_loop(op: Elementwise, xs: &[f64]) -> Vec<f64> {
 #[inline(always)]
 fn pullback_loop(op: Elementwise, xs: &[f64], ys: &[f64], gs: &[f64]) -> Vec<f64> {
     xs.iter().zip(ys).zip(gs).map(|((&x, &y), &g)| op.pullback(x, y, g)).collect()
-}
-
-/// A fused layer's activation on a tensor: the identity for `None`.
-pub fn activation_fwd(act: Activation, z: &Tensor) -> Tensor {
-    match Elementwise::of_activation(act) {
-        Some(op) => op.fwd_tensor(z),
-        None => z.clone(),
-    }
-}
-
-/// A fused layer's activation pullback: `g` itself for `None`.
-pub fn activation_pullback(act: Activation, z: &Tensor, h: &Tensor, g: &Tensor) -> Tensor {
-    match Elementwise::of_activation(act) {
-        Some(op) => op.pullback_tensor(z, h, g),
-        None => g.clone(),
-    }
 }

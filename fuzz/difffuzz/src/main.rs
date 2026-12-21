@@ -144,7 +144,7 @@ fn gradients(args: &[String]) -> Result<bool, String> {
         };
         for d in bad {
             let what = d.split(':').next().unwrap_or("").to_string();
-            let size = g.case(&grad::Run { value: (vec![], vec![]), grads: vec![] }).len();
+            let size = g.case(&grad::Run { value: (vec![], vec![]), grads: vec![], hvps: vec![] }).len();
             let shown = format!("seed {seed}: {d}\n{g:?}");
             let e = found.entry((what, g.kernel())).or_insert((0, usize::MAX, String::new()));
             e.0 += 1;

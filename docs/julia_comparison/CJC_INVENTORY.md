@@ -64,7 +64,7 @@ is compared by printed output; "prop"/"bolero" mean property and fuzz tests.
 | Gradient accumulation | `accumulate_grad` `lib.rs:3658` → `add_assign_unchecked` | — | audit | — | Plain `+=` in a fixed order: deterministic but not compensated |
 | **Broadcast-aware backward** | `lib.rs:1448-1480` | cjcl | **read, probe P2** | — | **Missing.** `Add`/`Mul`/`Div` pass the upstream gradient through unchanged; only `MlpLayer` sums its bias gradient |
 | `jacobian` | `lib.rs:2305` | cjcl (method) | audit | **exact** (one reverse sweep per output) | — |
-| `hessian_diag(loss, p, eps)` | `lib.rs:2343` | cjcl (method) | **read, probe P1** | **FD, and wrong**: it never re-runs the forward pass | Returns 4 instead of 12 for p⁴ |
+| `hessian_diag(loss, p, eps)` | `lib.rs:2343` | cjcl (method) | **read, probe P1** | **FD, and wrong**: it never re-runs the forward pass | Returns 4 instead of 12 for p⁴. Re-run fixed in PR #19; exact (forward-over-reverse, no `eps`) since journal 0048 |
 | `hessian(loss, p)` | `lib.rs:2392` | crate | read | **FD** (eps = 1e-5, re-runs the forward pass) | The forward re-run falls back to stale values for Softmax, LayerNorm, BatchNorm, CE, Where, Cat, Gather and Log2 (`lib.rs:2690`) |
 | `double_backward` | `lib.rs:2706` | crate | audit | **FD** (diagonal only) | The name suggests AD-over-AD; the docstring says FD |
 | Taylor mode / jets / nested AD | — | ✗ | audit | — | The backward pass works on concrete tensors and cannot be differentiated again |

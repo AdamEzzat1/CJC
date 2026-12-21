@@ -117,6 +117,9 @@ bit between Windows, Linux and macOS.
 - `reforward` returns an error for ops it cannot re-run, instead of silently using stale values.
 - After ADR-B: the exact versions take the original names.
 
+**Resolved (DAPP Phase 3, journal 0048, ADR-0050):** the original names are exact (forward-over-reverse); no `*_fd`
+versions were kept (owner decision Q4(a), `docs/program/PHASE3-DESIGN.md`). `reforward` already returned errors (PR #19).
+
 **Tests**
 - An FD Hessian through a softmax must either match FD-of-FD or return an error.
 - It must never return the stale value.
