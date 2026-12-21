@@ -558,3 +558,13 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
   `backward` is `backward_with_seed(ones)`, to the bit with the sign of zero, on 19,915 fuzzer graphs; fused MLP layers have
   the gradients of the same layer from separate ops, to the bit, for all 9 activations (journal 0046).
 - **Scope:** reverse mode on `f64`. Structural and row-wise ops were one copy before and are not generic over `Scalar` yet.
+
+### C-63 "The gradients of sigmoid and tanh are accurate to a few ulp everywhere, the tails included"
+- **Verdict:** SUPPORTED · ENFORCED (`crates/cjc-ad/tests/sigmoid_tanh_tails.rs`)
+- **As tested:** the slopes are computed from the input, `s / (1 + s)²` with `s = e^-|x|` (sigmoid) and `4s / (1 + s)²`
+  with `s = e^-2|x|` (tanh), in the one rule every site uses. Against mpmath at 50 digits on 12,045 inputs from 1e-8 to 800
+  and both signs, the largest error is 3.15 ulp (sigmoid) and 3.07 ulp (tanh); before, the slopes were 0 at sigmoid x > 37
+  and tanh |x| > 19 (`oracles/act_grad.py`). The 80-digit judge's job-0001 cases on the 1,468 fuzzer graphs that changed
+  drop from 570 to 46, none in a plain sigmoid or tanh group (journal 0047).
+- **Scope:** sigmoid and tanh, including the fused layers. SiLU and GELU still lose digits in their tails. Costs one
+  exponential per element: `tanh` forward and backward is 1.44× slower than at `f0486bf`.

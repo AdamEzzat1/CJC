@@ -36,6 +36,13 @@ pub const SELU_ALPHA: f64 = 1.6732632423543772848170429916717;
 pub const GELU_CUBIC: f64 = 0.044715;
 
 /// `√(2/π)`, computed the way every copy computed it.
+/// `|x|`, branching on the primal value. Used only in even functions, whose
+/// derivative at 0 is 0 either way.
+#[inline]
+fn abs<S: Scalar>(x: S) -> S {
+    if x.value() < 0.0 { -x } else { x }
+}
+
 #[inline]
 fn gelu_scale() -> f64 {
     (2.0_f64 / std::f64::consts::PI).sqrt()
@@ -234,9 +241,21 @@ impl Elementwise {
                 let v = x.value();
                 g * if v > 0.0 { one } else if v < 0.0 { -one } else { zero }
             }
-            Elementwise::Sigmoid => g * (y * (one - y)),
+            // σ'(x) = σ(x)σ(-x) = s / (1 + s)², s = e^-|x| (Scholium job 0001).
+            // From the input: `y (1 - y)` is 0 once y rounds to 1 (x > 37).
+            Elementwise::Sigmoid => {
+                let s = (-abs(x)).det_exp();
+                let d = one + s;
+                g * (s / (d * d))
+            }
             Elementwise::Relu => g * if x.value() > 0.0 { one } else { zero },
-            Elementwise::Tanh => g * (one - y * y),
+            // tanh'(x) = sech²(x) = 4s / (1 + s)², s = e^-2|x| (Scholium job 0001).
+            // From the input: `1 - y²` is 0 once |y| rounds to 1 (|x| > 19).
+            Elementwise::Tanh => {
+                let s = (S::cst(-2.0) * abs(x)).det_exp();
+                let d = one + s;
+                g * (S::cst(4.0) * s / (d * d))
+            }
             Elementwise::Gelu => {
                 let c = S::cst(gelu_scale());
                 let k = c * (x + S::cst(GELU_CUBIC) * x * x * x);

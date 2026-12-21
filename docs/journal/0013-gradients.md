@@ -44,7 +44,7 @@ G5 (journal 0019).
 | **G4** | `pow(x, 0)` at `x = 0` has the gradient NaN. PyTorch gives 0, JAX NaN as well |
 | **G5** | `batch_norm` normalises the whole tensor instead of each feature. Known before, `DETERMINISM-HAZARDS.md` |
 
-Accuracy in the tails is the known Scholium job 0001, for example `1 - tanh(x)^2` at `x = -34` gives 0.
+Accuracy in the tails is the known Scholium job 0001, for example `1 - tanh(x)^2` at `x = -34` gives 0. Fixed for sigmoid and tanh in journal 0047; SiLU and GELU still compute `1 - s` and `1 - tanh²`.
 CJC and at least one teacher usually lose the same digits. It is also seen in `softmax`, `layer_norm`,
 `gelu` and the fused layers.
 

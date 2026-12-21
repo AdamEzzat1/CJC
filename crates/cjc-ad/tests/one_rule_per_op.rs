@@ -119,9 +119,16 @@ fn same_bits(a: f64, b: f64) -> bool {
 fn shared_rules_keep_the_old_bits() {
     let gs = [1.0, -1.0, 0.0, -0.0, 3.7, -1e-200, f64::INFINITY];
     for &op in OPS {
+        // Changed on purpose in journal 0047 (Scholium job 0001): the slopes
+        // of sigmoid and tanh come from the input now, see
+        // `sigmoid_tanh_tails.rs`. Their forward values keep their bits.
+        let slope_changed = matches!(op, Elementwise::Sigmoid | Elementwise::Tanh);
         for &x in &inputs() {
             let y = op.fwd(x);
             assert!(same_bits(y, old_fwd(op, x)), "{op:?} fwd at {x:e}: {y:e}");
+            if slope_changed {
+                continue;
+            }
             for &g in &gs {
                 let (got, want) = (op.pullback(x, y, g), old_pullback(op, x, y, g));
                 assert!(same_bits(got, want), "{op:?} pullback at x={x:e} g={g:e}: {got:e} against {want:e}");
@@ -232,8 +239,8 @@ fn fused_layers_have_the_gradients_of_their_parts() {
 }
 
 /// Forward tangent against reverse pullback: `fwd(x + ε).deriv` is the slope
-/// that `pullback(x, y, 1)` gives, up to rounding. Tails where `1 - y²` or
-/// `y(1 - y)` lose every digit are left out: that is Scholium job 0001.
+/// that `pullback(x, y, 1)` gives, up to rounding. Sigmoid and tanh are
+/// checked on all of [-15, 15] since journal 0047.
 #[test]
 fn dual_tangent_agrees_with_the_pullback() {
     for &op in OPS {
@@ -241,7 +248,8 @@ fn dual_tangent_agrees_with_the_pullback() {
             if !x.is_finite() || x.abs() > 15.0 || x == 0.0 {
                 continue;
             }
-            let tail = matches!(op, Elementwise::Sigmoid | Elementwise::Tanh | Elementwise::Silu | Elementwise::Gelu);
+            // Silu and GELU still compute `1 - s` and `1 - tanh²` (journal 0047).
+            let tail = matches!(op, Elementwise::Silu | Elementwise::Gelu);
             if tail && x.abs() > 3.0 {
                 continue;
             }
