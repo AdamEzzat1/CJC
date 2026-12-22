@@ -13,6 +13,7 @@
 
 pub mod cfg;
 pub mod dominators;
+pub mod egraph_pass;
 pub mod escape;
 pub mod fusion_rewrite;
 pub mod inspect;

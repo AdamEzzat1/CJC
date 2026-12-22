@@ -3,7 +3,7 @@
 Generates well-typed CJC-Lang programs and checks each one, to the bit. Design:
 `docs/program/PHASE2-DESIGN.md`.
 
-- **A:** `cjc-eval`, MIR, `--mir-opt` and `--mir-mono` agree.
+- **A:** `cjc-eval`, MIR, `--mir-opt`, `--mir-mono` and MIR with only the e-graph pass (Phase 4) agree.
 - **B:** thread counts, throttling and unit order change nothing (`--profile parallel` only).
 - **C:** rewriting tensor operations as scalar code, copies or single rows changes nothing (small
   tensors). Data in another order changes no statistic that sorts or ranks (`--profile stats`).

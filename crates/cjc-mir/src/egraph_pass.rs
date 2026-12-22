@@ -1,0 +1,505 @@
+//! The e-graph pass (DAPP Phase 4 step 3; ADR-0062).
+//!
+//! For each maximal tree of literals, `Binary` and `Unary` in a function, build an
+//! e-graph, saturate it with the rule table [`rules`] (ADR-0062 D7, R1-R15: the union of
+//! the two strength-reduction copies), and extract the cheapest equal tree.
+//!
+//! Everything else (variables, calls, fields, indexing, blocks) is an **opaque leaf**
+//! with its own id per occurrence: the e-graph never merges, reorders or duplicates it.
+//! The pass recurses into opaque leaves separately, with the same traversal as strength
+//! reduction (`optimize.rs`).
+//!
+//! Side conditions are properties of an e-class: static kind, "cannot fail", "trivial to
+//! duplicate". They are sound for a class because every rule is exact (ADR-0062 D1): all
+//! members of a class have the same type, the same error and the same effects.
+//!
+//! Not in the default pass sequence: it runs only when a plan names `"egraph"` (owner
+//! decision Q4, `docs/program/PHASE4-DESIGN.md`).
+
+use std::collections::BTreeSet;
+
+use cjc_ast::{BinOp, UnaryOp};
+use cjc_egraph::{extract, saturate, Cost, EGraph, Id, Limits, Node, Pattern, RecExpr, Rewrite, Subst};
+
+use crate::{MirBody, MirExpr, MirExprKind, MirFunction, MirStmt};
+
+const BINOPS: [BinOp; 21] = [
+    BinOp::Add, BinOp::Sub, BinOp::Mul, BinOp::Div, BinOp::Mod, BinOp::Pow, BinOp::Eq, BinOp::Ne,
+    BinOp::Lt, BinOp::Gt, BinOp::Le, BinOp::Ge, BinOp::And, BinOp::Or, BinOp::Match, BinOp::NotMatch,
+    BinOp::BitAnd, BinOp::BitOr, BinOp::BitXor, BinOp::Shl, BinOp::Shr,
+];
+const UNOPS: [UnaryOp; 3] = [UnaryOp::Neg, UnaryOp::Not, UnaryOp::BitNot];
+
+fn bin_code(op: BinOp) -> u8 {
+    BINOPS.iter().position(|&o| o == op).expect("every BinOp is listed") as u8
+}
+fn un_code(op: UnaryOp) -> u8 {
+    UNOPS.iter().position(|&o| o == op).expect("every UnaryOp is listed") as u8
+}
+
+/// What an opaque leaf is, for the "trivial to duplicate" condition.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub enum Leaf {
+    /// A variable read: reading it twice is the same as once.
+    Var,
+    /// Anything else (call, field, index, block, ...): never duplicated or dropped.
+    Other,
+}
+
+/// The e-graph's operators. Floats are keyed by their bits, so `-0.0` and `+0.0` (and
+/// every NaN) are different literals.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub enum MOp {
+    Int(i64),
+    Float(u64),
+    Bool(bool),
+    Bin(u8),
+    Un(u8),
+    Opaque(u32, Leaf),
+}
+
+/// Mirrors `optimize::StaticKind` over e-classes.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Kind {
+    Int,
+    Float,
+    Bool,
+    Unknown,
+}
+
+impl Kind {
+    fn numeric(self) -> bool {
+        matches!(self, Kind::Int | Kind::Float)
+    }
+}
+
+/// The static kind of a class: the first known kind among its nodes (all members have
+/// the same type, D1). `path` guards against cycles; it is per path, so `x + x` sees
+/// `x` twice.
+fn class_kind(eg: &EGraph<MOp>, id: Id, path: &mut BTreeSet<Id>) -> Kind {
+    let id = eg.find(id);
+    if !path.insert(id) {
+        return Kind::Unknown;
+    }
+    let mut found = Kind::Unknown;
+    for node in &eg.class(id).nodes {
+        let k = node_kind(eg, node, path);
+        if k != Kind::Unknown {
+            found = k;
+            break;
+        }
+    }
+    path.remove(&id);
+    found
+}
+
+/// Same rules as `optimize::static_kind`.
+fn node_kind(eg: &EGraph<MOp>, node: &Node<MOp>, path: &mut BTreeSet<Id>) -> Kind {
+    match &node.op {
+        MOp::Int(_) => Kind::Int,
+        MOp::Float(_) => Kind::Float,
+        MOp::Bool(_) => Kind::Bool,
+        MOp::Opaque(..) => Kind::Unknown,
+        MOp::Un(c) => {
+            let k = class_kind(eg, node.children[0], path);
+            match (UNOPS[*c as usize], k) {
+                (UnaryOp::Neg, Kind::Int | Kind::Float) => k,
+                (UnaryOp::Not, Kind::Bool) => Kind::Bool,
+                _ => Kind::Unknown,
+            }
+        }
+        MOp::Bin(c) => {
+            let l = class_kind(eg, node.children[0], path);
+            let r = class_kind(eg, node.children[1], path);
+            match BINOPS[*c as usize] {
+                BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Mod | BinOp::Pow => match (l, r) {
+                    (Kind::Int, Kind::Int) => Kind::Int,
+                    (a, b) if a.numeric() && b.numeric() => Kind::Float,
+                    _ => Kind::Unknown,
+                },
+                BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => {
+                    if (l.numeric() && r.numeric()) || (l == Kind::Bool && r == Kind::Bool) {
+                        Kind::Bool
+                    } else {
+                        Kind::Unknown
+                    }
+                }
+                BinOp::And | BinOp::Or if l == Kind::Bool && r == Kind::Bool => Kind::Bool,
+                _ => Kind::Unknown,
+            }
+        }
+    }
+}
+
+/// `optimize::is_int_total` over classes: some member is an Int literal, or wrapping
+/// `+ - *` / unary `-` of total classes.
+fn class_total(eg: &EGraph<MOp>, id: Id, path: &mut BTreeSet<Id>) -> bool {
+    let id = eg.find(id);
+    if !path.insert(id) {
+        return false;
+    }
+    let total = eg.class(id).nodes.iter().any(|n| match &n.op {
+        MOp::Int(_) => true,
+        MOp::Bin(c) if matches!(BINOPS[*c as usize], BinOp::Add | BinOp::Sub | BinOp::Mul) => {
+            class_total(eg, n.children[0], path) && class_total(eg, n.children[1], path)
+        }
+        MOp::Un(c) if UNOPS[*c as usize] == UnaryOp::Neg => class_total(eg, n.children[0], path),
+        _ => false,
+    });
+    path.remove(&id);
+    total
+}
+
+/// `optimize::is_trivial_operand` over classes: some member is an Int or Float literal
+/// or a variable read.
+fn class_trivial(eg: &EGraph<MOp>, id: Id) -> bool {
+    eg.class(id).nodes.iter().any(|n| matches!(n.op, MOp::Int(_) | MOp::Float(_) | MOp::Opaque(_, Leaf::Var)))
+}
+
+fn kind_of(eg: &EGraph<MOp>, s: &Subst, v: &str) -> Kind {
+    class_kind(eg, s[v], &mut BTreeSet::new())
+}
+
+// ----- the rule table ---------------------------------------------------------------------
+
+fn v(name: &str) -> Pattern<MOp> {
+    Pattern::var(name)
+}
+fn int(n: i64) -> Pattern<MOp> {
+    Pattern::Node(MOp::Int(n), vec![])
+}
+fn float(x: f64) -> Pattern<MOp> {
+    Pattern::Node(MOp::Float(x.to_bits()), vec![])
+}
+fn boolean(b: bool) -> Pattern<MOp> {
+    Pattern::Node(MOp::Bool(b), vec![])
+}
+fn bin(op: BinOp, l: Pattern<MOp>, r: Pattern<MOp>) -> Pattern<MOp> {
+    Pattern::Node(MOp::Bin(bin_code(op)), vec![l, r])
+}
+fn un(op: UnaryOp, x: Pattern<MOp>) -> Pattern<MOp> {
+    Pattern::Node(MOp::Un(un_code(op)), vec![x])
+}
+
+fn is_int(eg: &EGraph<MOp>, s: &Subst) -> bool {
+    kind_of(eg, s, "x") == Kind::Int
+}
+fn is_float(eg: &EGraph<MOp>, s: &Subst) -> bool {
+    kind_of(eg, s, "x") == Kind::Float
+}
+fn is_numeric(eg: &EGraph<MOp>, s: &Subst) -> bool {
+    kind_of(eg, s, "x").numeric()
+}
+fn is_bool(eg: &EGraph<MOp>, s: &Subst) -> bool {
+    kind_of(eg, s, "x") == Kind::Bool
+}
+
+/// ADR-0062 D7, rules R1-R15. Each name is the rule id plus its form; the certificate
+/// for each comes in Phase 4 step 4.
+pub fn rules() -> Vec<Rewrite<MOp>> {
+    use BinOp::*;
+    let x = || v("x");
+    vec![
+        Rewrite::new("R1 x+0", bin(Add, x(), int(0)), x()).when(is_int),
+        Rewrite::new("R1 0+x", bin(Add, int(0), x()), x()).when(is_int),
+        Rewrite::new("R2 x-0", bin(Sub, x(), int(0)), x()).when(is_numeric),
+        Rewrite::new("R3 x-0.0", bin(Sub, x(), float(0.0)), x()).when(is_float),
+        Rewrite::new("R4 x*1", bin(Mul, x(), int(1)), x()).when(is_numeric),
+        Rewrite::new("R4 1*x", bin(Mul, int(1), x()), x()).when(is_numeric),
+        Rewrite::new("R5 x*1.0", bin(Mul, x(), float(1.0)), x()).when(is_float),
+        Rewrite::new("R5 1.0*x", bin(Mul, float(1.0), x()), x()).when(is_float),
+        Rewrite::new("R6 x/1", bin(Div, x(), int(1)), x()).when(is_numeric),
+        Rewrite::new("R7 x/1.0", bin(Div, x(), float(1.0)), x()).when(is_float),
+        Rewrite::new("R8 x*0", bin(Mul, x(), int(0)), int(0))
+            .when(|eg, s| class_total(eg, s["x"], &mut BTreeSet::new())),
+        Rewrite::new("R8 0*x", bin(Mul, int(0), x()), int(0))
+            .when(|eg, s| class_total(eg, s["x"], &mut BTreeSet::new())),
+        Rewrite::new("R9 x*2", bin(Mul, x(), int(2)), bin(Add, x(), x()))
+            .when(|eg, s| is_numeric(eg, s) && class_trivial(eg, s["x"])),
+        Rewrite::new("R10 true&&x", bin(And, boolean(true), x()), x()).when(is_bool),
+        Rewrite::new("R10 x&&true", bin(And, x(), boolean(true)), x()).when(is_bool),
+        Rewrite::new("R11 false&&x", bin(And, boolean(false), x()), boolean(false)),
+        Rewrite::new("R12 false||x", bin(Or, boolean(false), x()), x()).when(is_bool),
+        Rewrite::new("R12 x||false", bin(Or, x(), boolean(false)), x()).when(is_bool),
+        Rewrite::new("R13 true||x", bin(Or, boolean(true), x()), boolean(true)),
+        Rewrite::new("R14 --x", un(UnaryOp::Neg, un(UnaryOp::Neg, x())), x()).when(is_numeric),
+        Rewrite::new("R15 !!x", un(UnaryOp::Not, un(UnaryOp::Not, x())), x()).when(is_bool),
+    ]
+}
+
+/// Node count, with multiply, divide, remainder and power at 2: so `x * 2 → x + x` is
+/// taken, as strength reduction does.
+pub struct MirCost;
+
+impl Cost<MOp> for MirCost {
+    fn cost(&self, op: &MOp, children: &[u64]) -> u64 {
+        let own = match op {
+            MOp::Bin(c) if matches!(BINOPS[*c as usize], BinOp::Mul | BinOp::Div | BinOp::Mod | BinOp::Pow) => 2,
+            _ => 1,
+        };
+        children.iter().fold(own, |a, &c| a.saturating_add(c))
+    }
+}
+
+// ----- MIR to e-graph and back ------------------------------------------------------------
+
+fn is_arith(e: &MirExpr) -> bool {
+    matches!(
+        e.kind,
+        MirExprKind::IntLit(_)
+            | MirExprKind::FloatLit(_)
+            | MirExprKind::BoolLit(_)
+            | MirExprKind::Binary { .. }
+            | MirExprKind::Unary { .. }
+    )
+}
+
+fn add_tree(eg: &mut EGraph<MOp>, e: &MirExpr, leaves: &mut Vec<MirExpr>) -> Id {
+    match &e.kind {
+        MirExprKind::IntLit(n) => eg.add(Node::leaf(MOp::Int(*n))),
+        MirExprKind::FloatLit(x) => eg.add(Node::leaf(MOp::Float(x.to_bits()))),
+        MirExprKind::BoolLit(b) => eg.add(Node::leaf(MOp::Bool(*b))),
+        MirExprKind::Binary { op, left, right } => {
+            let (l, r) = (add_tree(eg, left, leaves), add_tree(eg, right, leaves));
+            eg.add(Node::new(MOp::Bin(bin_code(*op)), vec![l, r]))
+        }
+        MirExprKind::Unary { op, operand } => {
+            let x = add_tree(eg, operand, leaves);
+            eg.add(Node::new(MOp::Un(un_code(*op)), vec![x]))
+        }
+        _ => {
+            let kind = if matches!(e.kind, MirExprKind::Var(_) | MirExprKind::VarLocal { .. }) {
+                Leaf::Var
+            } else {
+                Leaf::Other
+            };
+            leaves.push(e.clone());
+            eg.add(Node::leaf(MOp::Opaque(leaves.len() as u32 - 1, kind)))
+        }
+    }
+}
+
+/// The extracted tree as MIR, or `None` if turning the DAG into a tree would evaluate a
+/// non-pure subterm (one with an `Other` leaf) more than once.
+fn to_mir(rec: &RecExpr<MOp>, leaves: &[MirExpr]) -> Option<MirExpr> {
+    let n = rec.nodes.len();
+    let mut uses = vec![0usize; n];
+    uses[n - 1] = 1;
+    for node in &rec.nodes {
+        for c in &node.children {
+            uses[c.0 as usize] += 1;
+        }
+    }
+    let mut pure = vec![true; n];
+    for (i, node) in rec.nodes.iter().enumerate() {
+        pure[i] = !matches!(node.op, MOp::Opaque(_, Leaf::Other)) && node.children.iter().all(|c| pure[c.0 as usize]);
+        if uses[i] > 1 && !pure[i] {
+            return None;
+        }
+    }
+    fn build(rec: &RecExpr<MOp>, i: usize, leaves: &[MirExpr]) -> MirExpr {
+        let node = &rec.nodes[i];
+        let kid = |k: usize| Box::new(build(rec, node.children[k].0 as usize, leaves));
+        let kind = match &node.op {
+            MOp::Int(v) => MirExprKind::IntLit(*v),
+            MOp::Float(b) => MirExprKind::FloatLit(f64::from_bits(*b)),
+            MOp::Bool(b) => MirExprKind::BoolLit(*b),
+            MOp::Bin(c) => MirExprKind::Binary { op: BINOPS[*c as usize], left: kid(0), right: kid(1) },
+            MOp::Un(c) => MirExprKind::Unary { op: UNOPS[*c as usize], operand: kid(0) },
+            MOp::Opaque(k, _) => return leaves[*k as usize].clone(),
+        };
+        MirExpr { kind }
+    }
+    Some(build(rec, n - 1, leaves))
+}
+
+/// Rewrite one maximal arithmetic tree in place. Returns the number of rule unions that
+/// merged classes (0: the tree is left untouched).
+fn optimize_root(e: &mut MirExpr) -> usize {
+    let mut eg = EGraph::new();
+    let mut leaves = Vec::new();
+    let root = add_tree(&mut eg, e, &mut leaves);
+    let report = saturate(&mut eg, &rules(), Limits::default());
+    let unions: usize = report.rule_unions.iter().sum();
+    if unions == 0 {
+        return 0;
+    }
+    let (_, best) = extract(&eg, root, &MirCost);
+    match to_mir(&best, &leaves) {
+        Some(new) => {
+            *e = new;
+            unions
+        }
+        None => 0,
+    }
+}
+
+// ----- traversal (the same places strength reduction visits) ------------------------------
+
+fn visit_body(body: &mut MirBody) -> usize {
+    let mut n = 0;
+    for stmt in &mut body.stmts {
+        n += visit_stmt(stmt);
+    }
+    if let Some(e) = &mut body.result {
+        n += visit(e);
+    }
+    n
+}
+
+fn visit_stmt(stmt: &mut MirStmt) -> usize {
+    match stmt {
+        MirStmt::Let { init, .. } => visit(init),
+        MirStmt::Expr(e) => visit(e),
+        MirStmt::If { cond, then_body, else_body } => {
+            visit(cond) + visit_body(then_body) + else_body.as_mut().map_or(0, visit_body)
+        }
+        MirStmt::While { cond, body } => visit(cond) + visit_body(body),
+        MirStmt::Return(e) => e.as_mut().map_or(0, visit),
+        MirStmt::Break | MirStmt::Continue => 0,
+        MirStmt::NoGcBlock(body) => visit_body(body),
+    }
+}
+
+/// Visit an expression: an arithmetic tree is optimized as a whole, after its opaque
+/// leaves; anything else has its children visited.
+fn visit(e: &mut MirExpr) -> usize {
+    if is_arith(e) {
+        visit_leaves(e) + optimize_root(e)
+    } else {
+        visit_children(e)
+    }
+}
+
+fn visit_leaves(e: &mut MirExpr) -> usize {
+    match &mut e.kind {
+        MirExprKind::Binary { left, right, .. } => visit_leaves(left) + visit_leaves(right),
+        MirExprKind::Unary { operand, .. } => visit_leaves(operand),
+        MirExprKind::IntLit(_) | MirExprKind::FloatLit(_) | MirExprKind::BoolLit(_) => 0,
+        _ => visit_children(e),
+    }
+}
+
+fn visit_children(e: &mut MirExpr) -> usize {
+    match &mut e.kind {
+        MirExprKind::Call { callee, args } => visit(callee) + args.iter_mut().map(visit).sum::<usize>(),
+        MirExprKind::Block(body) => visit_body(body),
+        MirExprKind::If { cond, then_body, else_body } => {
+            visit(cond) + visit_body(then_body) + else_body.as_mut().map_or(0, visit_body)
+        }
+        MirExprKind::Lambda { body, .. } => visit(body),
+        _ => 0,
+    }
+}
+
+/// The `"egraph"` pass over one function. Returns the number of rule unions applied.
+pub fn egraph_fn(func: &mut MirFunction) -> usize {
+    visit_body(&mut func.body)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lit_i(n: i64) -> MirExpr {
+        MirExpr { kind: MirExprKind::IntLit(n) }
+    }
+    fn lit_f(x: f64) -> MirExpr {
+        MirExpr { kind: MirExprKind::FloatLit(x) }
+    }
+    fn var(n: &str) -> MirExpr {
+        MirExpr { kind: MirExprKind::Var(n.into()) }
+    }
+    fn call(n: &str) -> MirExpr {
+        MirExpr { kind: MirExprKind::Call { callee: Box::new(var(n)), args: vec![] } }
+    }
+    fn b(op: BinOp, l: MirExpr, r: MirExpr) -> MirExpr {
+        MirExpr { kind: MirExprKind::Binary { op, left: Box::new(l), right: Box::new(r) } }
+    }
+    fn u(op: UnaryOp, x: MirExpr) -> MirExpr {
+        MirExpr { kind: MirExprKind::Unary { op, operand: Box::new(x) } }
+    }
+    fn run(mut e: MirExpr) -> (usize, String) {
+        let n = visit(&mut e);
+        (n, format!("{:?}", e.kind))
+    }
+
+    #[test]
+    fn every_operator_round_trips() {
+        for op in BINOPS {
+            assert_eq!(BINOPS[bin_code(op) as usize], op);
+        }
+        for op in UNOPS {
+            assert_eq!(UNOPS[un_code(op) as usize], op);
+        }
+    }
+
+    #[test]
+    fn identities_on_typed_literal_trees_fire() {
+        let five = b(BinOp::Add, lit_i(2), lit_i(3));
+        let (n, got) = run(b(BinOp::Mul, five.clone(), lit_i(1)));
+        assert!(n > 0);
+        assert_eq!(got, format!("{:?}", five.kind));
+    }
+
+    #[test]
+    fn no_identity_fires_on_an_unknown_variable() {
+        // `x * 1` with `x` untyped could be `"a" * 1`, an error the rewrite would erase.
+        let (n, _) = run(b(BinOp::Mul, var("x"), lit_i(1)));
+        assert_eq!(n, 0);
+    }
+
+    #[test]
+    fn float_add_zero_never_fires() {
+        // `-0.0 + 0` is `+0.0`: R1 is Int only.
+        let (n, _) = run(b(BinOp::Add, lit_f(-0.0), lit_i(0)));
+        assert_eq!(n, 0);
+    }
+
+    #[test]
+    fn sub_minus_zero_float_never_fires() {
+        // `x - (-0.0)` is not `x` for `x = -0.0`; only `+0.0` qualifies (R3).
+        let (n, _) = run(b(BinOp::Sub, lit_f(1.5), lit_f(-0.0)));
+        assert_eq!(n, 0);
+    }
+
+    #[test]
+    fn a_call_is_never_dropped_or_duplicated() {
+        // `f() * 0` must still call f; `f() * 2` must not become `f() + f()`.
+        assert_eq!(run(b(BinOp::Mul, call("f"), lit_i(0))).0, 0);
+        assert_eq!(run(b(BinOp::Mul, call("f"), lit_i(2))).0, 0);
+    }
+
+    #[test]
+    fn times_two_becomes_a_sum_of_a_trivial_operand() {
+        let (n, got) = run(b(BinOp::Mul, lit_f(1.5), lit_i(2)));
+        assert!(n > 0);
+        assert_eq!(got, format!("{:?}", b(BinOp::Add, lit_f(1.5), lit_f(1.5)).kind));
+    }
+
+    #[test]
+    fn double_negation_and_boolean_identities() {
+        let (_, got) = run(u(UnaryOp::Neg, u(UnaryOp::Neg, lit_i(i64::MIN))));
+        assert_eq!(got, format!("{:?}", lit_i(i64::MIN).kind));
+        let t = MirExpr { kind: MirExprKind::BoolLit(true) };
+        let cmp = b(BinOp::Lt, lit_i(1), lit_i(2));
+        let (_, got) = run(b(BinOp::And, t, cmp.clone()));
+        assert_eq!(got, format!("{:?}", cmp.kind));
+        // `false && f()` is `false` without calling f, as at runtime.
+        let f = MirExpr { kind: MirExprKind::BoolLit(false) };
+        let (_, got) = run(b(BinOp::And, f.clone(), call("g")));
+        assert_eq!(got, format!("{:?}", f.kind));
+    }
+
+    #[test]
+    fn calls_inside_are_visited() {
+        // The argument `(2 + 3) * 1` sits under a call; it is still rewritten.
+        let five = b(BinOp::Add, lit_i(2), lit_i(3));
+        let mut e = MirExpr {
+            kind: MirExprKind::Call { callee: Box::new(var("print")), args: vec![b(BinOp::Mul, five.clone(), lit_i(1))] },
+        };
+        assert!(visit(&mut e) > 0);
+        let MirExprKind::Call { args, .. } = &e.kind else { unreachable!() };
+        assert_eq!(format!("{:?}", args[0].kind), format!("{:?}", five.kind));
+    }
+}

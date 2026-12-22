@@ -116,8 +116,9 @@ pub fn same_outcome(a: &Outcome, b: &Outcome) -> bool {
 
 /// `--mir-opt` runs the passes that CANA picks for each function; `--mir-mono`
 /// runs the whole default sequence. A pass that CANA skips is tested only by
-/// the second.
-pub const EXECUTORS: [&str; 4] = ["eval", "mir", "mir-opt", "mir-mono"];
+/// the second. `mir-egraph` runs only the Phase 4 e-graph pass (ADR-0062): with
+/// no constant folding before it, its rules fire on literal trees.
+pub const EXECUTORS: [&str; 5] = ["eval", "mir", "mir-opt", "mir-mono", "mir-egraph"];
 
 fn guarded(f: impl FnOnce() -> Outcome) -> Outcome {
     catch_unwind(AssertUnwindSafe(f)).unwrap_or_else(|p| {
@@ -147,7 +148,7 @@ fn mir_outcome(r: Result<Value, MirExecError>) -> Outcome {
 }
 
 /// Outcomes in [`EXECUTORS`] order, or the parse errors.
-pub fn run_all(src: &str) -> Result<[Outcome; 4], String> {
+pub fn run_all(src: &str) -> Result<[Outcome; 5], String> {
     let (program, diags) = cjc_parser::parse_source(src);
     if diags.has_errors() {
         return Err(diags.render_all_short(src, "program"));
@@ -158,6 +159,9 @@ pub fn run_all(src: &str) -> Result<[Outcome; 4], String> {
         guarded(|| mir_outcome(cjc_mir_exec::run_program(&program, 42))),
         guarded(|| mir_outcome(cjc_mir_exec::run_program_optimized(&program, 42))),
         guarded(|| mir_outcome(cjc_mir_exec::run_program_monomorphized(&program, 42))),
+        guarded(|| {
+            mir_outcome(cjc_mir_exec::run_program_with_passes_with_executor(&program, 42, &["egraph"]).map(|(v, _)| v))
+        }),
     ])
 }
 
@@ -186,7 +190,7 @@ fn label(o: &Outcome) -> String {
 
 /// `None` when every executor agrees. Otherwise a signature; failures with
 /// equal signatures are treated as one bug.
-pub fn disagreement(outcomes: &[Outcome; 4]) -> Option<String> {
+pub fn disagreement(outcomes: &[Outcome; 5]) -> Option<String> {
     if outcomes.iter().all(|a| outcomes.iter().all(|b| same_outcome(a, b))) {
         return None;
     }

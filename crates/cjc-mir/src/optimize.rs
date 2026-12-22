@@ -201,6 +201,9 @@ pub fn apply_pass_with_diagnostics(
             None
         }
         "strength_reduce" | "sr" => Some(strength_reduce_fn(func)),
+        // Phase 4 (ADR-0062): R1-R15 by equality saturation. Not in the default
+        // sequence; runs only when a plan names it (owner decision Q4).
+        "egraph" => Some(crate::egraph_pass::egraph_fn(func)),
         "dce" | "dead_code_elimination" => {
             dce_fn(func);
             // Same story as CF — DCE's effect is exactly captured by

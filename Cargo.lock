@@ -645,6 +645,7 @@ version = "0.1.11"
 dependencies = [
  "cjc-ast",
  "cjc-diag",
+ "cjc-egraph",
  "cjc-hir",
  "cjc-repro",
  "cjc-types",

@@ -6925,6 +6925,35 @@ pub fn run_program_monomorphized_with_executor(
     Ok((result, executor))
 }
 
+/// [`run_program_monomorphized_with_executor`] with one explicit pass list for every
+/// function instead of [`cjc_mir::optimize::DEFAULT_PASS_SEQUENCE`]. For differential
+/// tests of optimizer passes (DAPP Phase 4: the `"egraph"` pass against
+/// `"strength_reduce"`, ADR-0062).
+pub fn run_program_with_passes_with_executor(
+    program: &cjc_ast::Program,
+    seed: u64,
+    passes: &[&str],
+) -> Result<(Value, MirExecutor), MirExecError> {
+    let mut ast_lowering = cjc_hir::AstLowering::new();
+    let hir = ast_lowering.lower_program(program);
+    let mut hir_to_mir = cjc_mir::HirToMir::new();
+    let mir = hir_to_mir.lower_program(&hir);
+    let (monomorphized, _report) = cjc_mir::monomorph::monomorphize_program(&mir);
+
+    let list: Vec<String> = passes.iter().map(|p| p.to_string()).collect();
+    let mut plan = cjc_mir::optimize::PassPlan::empty();
+    for f in &monomorphized.functions {
+        plan = plan.with_function(f.name.clone(), list.clone());
+    }
+    let mut optimized = cjc_mir::optimize::optimize_program_with_plan(&monomorphized, &plan);
+    cjc_mir::escape::annotate_program(&mut optimized);
+
+    let mut executor = MirExecutor::new(seed);
+    executor.scan_ast_imports(program);
+    let result = executor.exec(&optimized)?;
+    Ok((result, executor))
+}
+
 /// Run a multi-file CJC program starting from the entry file path.
 ///
 /// This function:
