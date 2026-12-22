@@ -47,6 +47,6 @@ Neither comes from the eight commits. A build from journal 0022 gives the same 3
    This is for the owner: the Scholium repository is read-only here.
 
 The 32 failures are that `clamp` (2, one per backward pass) and 30 signed zeros: `backward` and `backward_with_seed` differ in the sign of zero
-for `clamp`, `relu` and `pow`, as in journal 0013.
+for `clamp`, `relu` and `pow`, as in journal 0013. Fixed in journal 0046.
 
 Evidence: `bench_results/phase2_rerun/`.

@@ -19,8 +19,9 @@ fn t(data: &[f64], shape: &[usize]) -> Tensor {
     Tensor::from_vec_unchecked(data.to_vec(), shape)
 }
 
-fn hd(g: &mut GradGraph, loss: usize, p: usize, eps: f64) -> Vec<f64> {
-    g.hessian_diag(loss, p, eps).expect("hessian_diag").to_vec()
+// Exact since journal 0048; it took a finite-difference step `eps` before.
+fn hd(g: &GradGraph, loss: usize, p: usize) -> Vec<f64> {
+    g.hessian_diag(loss, p).expect("hessian_diag").to_vec()
 }
 
 fn close(got: f64, want: f64, tol: f64) -> bool {
@@ -59,7 +60,7 @@ fn hessian_diag_p4_composed() {
         let y = g.mul(p, p);
         let loss = g.mul(y, y);
         g.backward(loss);
-        let h = hd(&mut g, loss, p, 1e-5);
+        let h = hd(&g, loss, p);
         assert_vec_close("p^4", &h, &[12.0 * p0 * p0], 1e-6);
     }
 }
@@ -73,7 +74,7 @@ fn hessian_diag_exp_sin_vector() {
     let s = g.sin(p);
     let e = g.exp(s);
     let loss = g.sum(e);
-    let h = hd(&mut g, loss, p, 1e-5);
+    let h = hd(&g, loss, p);
     let want: Vec<f64> = p0
         .iter()
         .map(|&x| x.sin().exp() * (x.cos() * x.cos() - x.sin()))
@@ -95,7 +96,7 @@ fn hessian_diag_chain_with_intermediate() {
     let u = g.add(pw, sp);
     let uu = g.mul(u, u);
     let loss = g.sum(uu);
-    let h = hd(&mut g, loss, p, 1e-5);
+    let h = hd(&g, loss, p);
     let want: Vec<f64> = p0
         .iter()
         .zip(w0.iter())
@@ -119,7 +120,7 @@ fn hessian_diag_restores_forward_state() {
     let before: Vec<Vec<u64>> = (0..=loss)
         .map(|i| g.tensor(i).to_vec().iter().map(|v| v.to_bits()).collect())
         .collect();
-    let _ = hd(&mut g, loss, p, 1e-5);
+    let _ = hd(&g, loss, p);
     let after: Vec<Vec<u64>> = (0..=loss)
         .map(|i| g.tensor(i).to_vec().iter().map(|v| v.to_bits()).collect())
         .collect();
@@ -163,7 +164,7 @@ fn hessian_diag_log2() {
     let p = g.parameter(t(&p0, &[3]));
     let y = g.log2(p);
     let loss = weighted_sq_loss(&mut g, y, &w0);
-    let h = hd(&mut g, loss, p, 1e-5);
+    let h = hd(&g, loss, p);
     // d2/dp2 (log2 p)^2 = 2(1 - ln p) / (p^2 ln^2 2)
     let l2 = std::f64::consts::LN_2;
     let want: Vec<f64> = p0
@@ -182,7 +183,7 @@ fn hessian_diag_softmax() {
     let p = g.parameter(t(&p0, &[3]));
     let y = g.softmax(p);
     let loss = weighted_sq_loss(&mut g, y, &w0);
-    let h = hd(&mut g, loss, p, 1e-5);
+    let h = hd(&g, loss, p);
     let f = |v: &[f64]| wsq(&plain_softmax(v), &w0);
     assert_vec_close("softmax", &h, &fd_hess_diag(&f, &p0), 1e-5);
 }
@@ -195,7 +196,7 @@ fn hessian_diag_cross_entropy() {
     let p = g.parameter(t(&p0, &[3]));
     let tg = g.input(t(&t0, &[3]));
     let loss = g.cross_entropy(p, tg);
-    let h = hd(&mut g, loss, p, 1e-5);
+    let h = hd(&g, loss, p);
     // d2/dp_i2 CE = s_i (1 - s_i)
     let s = plain_softmax(&p0);
     let want: Vec<f64> = s.iter().map(|&si| si * (1.0 - si)).collect();
@@ -211,7 +212,7 @@ fn hessian_diag_layer_norm_and_batch_norm() {
         let p = g.parameter(t(&p0, &[4]));
         let y = if which == 0 { g.layer_norm(p) } else { g.batch_norm(p) };
         let loss = weighted_sq_loss(&mut g, y, &w0);
-        let h = hd(&mut g, loss, p, 1e-5);
+        let h = hd(&g, loss, p);
         let f = |v: &[f64]| wsq(&plain_norm(v), &w0);
         assert_vec_close(
             if which == 0 { "layer_norm" } else { "batch_norm" },
@@ -236,7 +237,7 @@ fn hessian_diag_where_cat_gather() {
         let pp = g.mul(p, p);
         let y = g.where_cond(c, sp, pp);
         let loss = weighted_sq_loss(&mut g, y, &w0);
-        let h = hd(&mut g, loss, p, 1e-5);
+        let h = hd(&g, loss, p);
         let f = |v: &[f64]| {
             let y: Vec<f64> = v
                 .iter()
@@ -256,7 +257,7 @@ fn hessian_diag_where_cat_gather() {
         let pp = g.mul(p, p);
         let y = g.cat(&[sp, pp], 0);
         let loss = weighted_sq_loss(&mut g, y, &w0);
-        let h = hd(&mut g, loss, p, 1e-5);
+        let h = hd(&g, loss, p);
         let f = |v: &[f64]| {
             let mut y: Vec<f64> = v.iter().map(|x| x.sin()).collect();
             y.extend(v.iter().map(|x| x * x));
@@ -273,7 +274,7 @@ fn hessian_diag_where_cat_gather() {
         let sp = g.sin(p);
         let y = g.gather(sp, &idx, 0);
         let loss = weighted_sq_loss(&mut g, y, &w0);
-        let h = hd(&mut g, loss, p, 1e-5);
+        let h = hd(&g, loss, p);
         let f = |v: &[f64]| {
             let y: Vec<f64> = idx.iter().map(|&i| v[i].sin()).collect();
             wsq(&y, &w0)
@@ -325,7 +326,7 @@ fn reforward_errors_on_unrecomputable_op() {
     let y = g.mul(sf, sf);
     let loss = g.sum(y);
     assert!(g.reforward(sf, loss).is_err(), "reforward must reject StructField");
-    let r = g.hessian_diag(loss, p, 1e-5);
+    let r = g.hessian_diag(loss, p);
     assert!(r.is_err(), "hessian_diag must propagate the reforward error");
     assert!(g.hessian(loss, p).is_err());
     assert!(g.double_backward(loss, p).is_err());
@@ -349,7 +350,7 @@ fn reforward_ignores_unrecomputable_op_not_downstream_of_param() {
     let y2 = g.mul(y, y);
     let z = g.mul(y2, sf);
     let loss = g.sum(z);
-    let h = hd(&mut g, loss, p, 1e-5);
+    let h = hd(&g, loss, p);
     assert_vec_close("p^4 * 3", &h, &[36.0], 1e-6);
 }
 

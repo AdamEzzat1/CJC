@@ -1,0 +1,4 @@
+﻿chain_fwd              old_med=  16748.00us new_med=  17248.21us ratio_med=1.003 range=[0.914,1.610] speedup_med=1.00x bits_equal=True
+chain                  old_med=  22802.14us new_med=  20925.07us ratio_med=1.000 range=[0.783,1.258] speedup_med=1.00x bits_equal=True
+gelu_fb                old_med=   4723.43us new_med=   4774.25us ratio_med=1.012 range=[0.786,1.210] speedup_med=0.99x bits_equal=True
+exp_fb                 old_med=   1631.48us new_med=   1812.60us ratio_med=1.148 range=[0.870,1.378] speedup_med=0.87x bits_equal=True

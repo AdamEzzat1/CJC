@@ -1,0 +1,36 @@
+---
+ crates/scholium-cjc/src/second_order.rs                     |    92 +-
+ crates/scholium-core/src/gate.rs                            |    87 +-
+ jobs/0001-sigmoid-tanh-gradient-tails/RESULT.md             |    23 +
+ jobs/0001-sigmoid-tanh-gradient-tails/derivation.md         |    17 +
+ jobs/0001-sigmoid-tanh-gradient-tails/gate.jsonl            |     2 +
+ jobs/0001-sigmoid-tanh-gradient-tails/patch.diff            |   201 +
+ jobs/0001-sigmoid-tanh-gradient-tails/records.attempt1.json |  6806 ++++++++++++
+ jobs/0001-sigmoid-tanh-gradient-tails/records.attempt2.json |  6806 ++++++++++++
+ jobs/0001-sigmoid-tanh-gradient-tails/sites.md              |    13 +
+ jobs/0001-sigmoid-tanh-gradient-tails/spec-tanh.json        |    30 +
+ jobs/0001-sigmoid-tanh-gradient-tails/spec.json             |    32 +
+ jobs/0002-exact-second-order/RESULT.md                      |    26 +
+ jobs/0002-exact-second-order/derivation.md                  |    13 +
+ jobs/0002-exact-second-order/gate.jsonl                     |     2 +
+ jobs/0002-exact-second-order/patch.diff                     |  2344 +++++
+ jobs/0002-exact-second-order/records.attempt1.json          | 10798 ++++++++++++++++++++
+ jobs/0002-exact-second-order/records.attempt2.json          | 11134 ++++++++++++++++++++
+ jobs/0002-exact-second-order/sites.md                       |    14 +
+ jobs/0003-one-copy-per-formula/RESULT.md                    |    16 +
+ jobs/0003-one-copy-per-formula/derivation.md                |     5 +
+ jobs/0003-one-copy-per-formula/gate.jsonl                   |     2 +
+ jobs/0003-one-copy-per-formula/patch.diff                   |  2717 +++++
+ jobs/0003-one-copy-per-formula/records.attempt1.json        | 27736 +++++++++++++++++++++++++++++++++++++++++++++++++
+ jobs/0003-one-copy-per-formula/records.attempt2.json        | 27820 ++++++++++++++++++++++++++++++++++++++++++++++++++
+ jobs/0003-one-copy-per-formula/sites.md                     |    16 +
+ jobs/0007-gelu-tails/job.md                                 |    35 +
+ ledger/scholium.jsonl                                       |  1013 ++
+ reports/sweep.json                                          |  3668 ++++---
+ reports/sweep.md                                            |   136 +-
+ specs/ops/sigmoid.json                                      |    11 +-
+ specs/ops/tanh.json                                         |    10 +-
+ specs/proposed/sigmoid_grad_stable.json                     |    29 -
+ specs/proposed/tanh_grad_stable.json                        |    27 -
+ 33 files changed, 100247 insertions(+), 1434 deletions(-)
+

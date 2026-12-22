@@ -112,8 +112,10 @@ plain optimised MIR path (:1099-1106); `--pinn-weights` selects the PINN v2 plan
   therefore fixed by program order: deterministic by construction.
 - Gradient fan-in uses `accumulate_grad` (:3619) → `add_assign_unchecked`, a plain element-wise
   add in node order (deterministic, not compensated). `unbroadcast` (:3662) uses Kahan.
-- Second order (`hessian`, `hessian_diag`, `double_backward`) is finite differences and returns
-  `Result` since PR #19; exact second order is Scholium job 0002.
+- Second order (`hvp`, `gradient_and_hvp`, `hessian`, `hessian_diag`, `double_backward`) is exact
+  since journal 0048: forward-over-reverse, the one backward pass run on `DualTensor`s
+  (`crates/cjc-ad/src/value.rs`). It was central differences before (Scholium job 0002).
+  A tangent that is exactly zero contributes zero (`rules::strong`, journal 0049), as JAX's symbolic zeros.
 - From `.cjcl`: `GradGraph.new()` / `g.parameter(..)` etc. and the 24 `grad_graph_*` builtins go
   through `dispatch_grad_graph` (`crates/cjc-ad/src/dispatch.rs:230`), a thread-local ambient
   graph, called from `cjc-eval` (`lib.rs:2884`) and `cjc-mir-exec` (`lib.rs:2510`, :3003).

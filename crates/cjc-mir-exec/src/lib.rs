@@ -5715,7 +5715,7 @@ impl MirExecutor {
                 "hessian_diag" => {
                     if args.len() < 2 || args.len() > 3 {
                         return Err(MirExecError::Runtime(
-                            "hessian_diag requires 2-3 args: loss_idx, param_idx[, eps]".into(),
+                            "hessian_diag requires 2-3 args: loss_idx, param_idx[, eps (unused)]".into(),
                         ));
                     }
                     let loss_idx = match &args[0] {
@@ -5726,22 +5726,18 @@ impl MirExecutor {
                         Value::Int(i) => *i as usize,
                         _ => return Err(MirExecError::Runtime("expected Int".into())),
                     };
-                    let eps = if args.len() == 3 {
-                        match &args[2] {
-                            Value::Float(f) => *f,
-                            _ => {
-                                return Err(MirExecError::Runtime("expected Float for eps".into()))
-                            }
-                        }
-                    } else {
-                        1e-5
-                    };
-                    let mut borrow = inner.borrow_mut();
+                    // Exact since journal 0048 (forward-over-reverse). The
+                    // finite-difference step `eps` is still accepted, so older
+                    // scripts run, and is not used.
+                    if args.len() == 3 && !matches!(args[2], Value::Float(_)) {
+                        return Err(MirExecError::Runtime("expected Float for eps".into()));
+                    }
+                    let borrow = inner.borrow();
                     let graph = borrow
-                        .downcast_mut::<cjc_ad::GradGraph>()
+                        .downcast_ref::<cjc_ad::GradGraph>()
                         .ok_or_else(|| MirExecError::Runtime("expected GradGraph object".into()))?;
                     let hd = graph
-                        .hessian_diag(loss_idx, param_idx, eps)
+                        .hessian_diag(loss_idx, param_idx)
                         .map_err(|e| MirExecError::Runtime(format!("hessian_diag: {e}")))?;
                     Ok(Value::Tensor(hd))
                 }

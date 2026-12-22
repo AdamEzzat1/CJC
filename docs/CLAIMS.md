@@ -550,3 +550,77 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **As tested:** relative error at most 4.9e-9 against the exact k = 2 identity on 120 cases down to p = 4e-272, 2.5e-15 against
   mpmath on 7 cases with k = 3 to 20; 606 values of `oracles/small_p.py` within 6.1e-10 (journal 0044).
 - **Scope:** df >= 1. SciPy is reliable only for p > 1e-5 here and R's `ptukey` is wrong in heavy tails; neither is the judge.
+
+### C-62 "Each elementwise derivative rule is written once, and the backward pass agrees with itself to the bit"
+- **Verdict:** SUPPORTED · ENFORCED (`crates/cjc-ad/tests/one_rule_per_op.rs`, the gradient fuzzer's self-check)
+- **As tested:** the 16 elementwise ops have one forward rule and one pullback (`crates/cjc-ad/src/rules.rs`), used by the
+  constructors, `reforward`, the backward pass and the fused layers; the rules keep the old formulas' bits on 423 inputs.
+  `backward` is `backward_with_seed(ones)`, to the bit with the sign of zero, on 19,915 fuzzer graphs; fused MLP layers have
+  the gradients of the same layer from separate ops, to the bit, for all 9 activations (journal 0046).
+- **Scope:** reverse mode on `f64`. Structural and row-wise ops were one copy before and are not generic over `Scalar` yet.
+
+### C-63 "The gradients of sigmoid and tanh are accurate to a few ulp everywhere, the tails included"
+- **Verdict:** SUPPORTED · ENFORCED (`crates/cjc-ad/tests/sigmoid_tanh_tails.rs`)
+- **As tested:** the slopes are computed from the input, `s / (1 + s)²` with `s = e^-|x|` (sigmoid) and `4s / (1 + s)²`
+  with `s = e^-2|x|` (tanh), in the one rule every site uses. Against mpmath at 50 digits on 12,045 inputs from 1e-8 to 800
+  and both signs, the largest error is 3.15 ulp (sigmoid) and 3.07 ulp (tanh); before, the slopes were 0 at sigmoid x > 37
+  and tanh |x| > 19 (`oracles/act_grad.py`). The 80-digit judge's job-0001 cases on the 1,468 fuzzer graphs that changed
+  drop from 570 to 46, none in a plain sigmoid or tanh group (journal 0047).
+- **Scope:** sigmoid and tanh, including the fused layers. SiLU and GELU still lose digits in their tails. Costs one
+  exponential per element: `tanh` forward and backward is 1.44× slower than at `f0486bf`.
+
+### C-64 "Second derivatives are exact up to rounding, with no step size"
+- **Verdict:** SUPPORTED · ENFORCED (`crates/cjc-ad/tests/exact_second_order.rs`; fuzzer self-check "gradient_and_hvp
+  and backward")
+- **As tested:** `hvp`, `gradient_and_hvp`, `hessian`, `hessian_diag` and `double_backward` run the one backward pass on
+  dual tensors after a forward pass with tangent `v` (forward-over-reverse, ADR-0050). Scholium's `second_order_exact`
+  case within 1e-13; cross-entropy's `diag(p) - p pᵀ` within 4e-16; ⟨u, Hv⟩ = ⟨Hu, v⟩ within 1e-13 on five graph families;
+  the gradient part equals `backward` to the bit on 19,915 fuzzer graphs, whose first-order bits are those of `e297a1b`.
+  Against a 120-digit reference on 1,791 graphs (`oracles/hvp.py`): no "CJC wrong"; 80 graphs miss the first-order
+  tolerance where PyTorch or JAX also does, CJC's error at most 16 times that teacher's (journal 0048).
+- **Scope:** second derivatives of one parameter (H·v, its rows, its diagonal). Zero curvature at kinks, as in JAX. Not
+  for graphs with `StructField` or `MapLookup` between parameter and loss (an error). No Taylor mode (`Jet<N>`). One
+  H·v costs 3-7 backward passes.
+
+### C-65 "Every derivative rule is within a few ulp of the exact value, up to second order, away from documented edges"
+- **Verdict:** SUPPORTED · ENFORCED (`crates/cjc-ad/tests/edge_rules.rs`; `oracles/rules.py` exits 0 only when every
+  case off the reference is in its `KNOWN` list)
+- **As tested:** 861 fixed cases (`cjc-difffuzz rules`): 19 unary ops, pow at 8 exponents, division, softmax and
+  cross-entropy, at signed zeros, subnormals, overflow edges, ±1e300, infinities and NaN. Against closed forms at 60
+  digits, value, first and second derivative are within 1.8 ulp for every op except GELU's tails and sigmoid
+  and SiLU below x = -745 (known, journal 0049), cross-entropy's gradient (2.7 ulp) and SiLU's slope (6.7 ulp at
+  x = 20, inside the 8 ulp tolerance; corrected in journal 0051, which first read "0.5 to 2.7 ulp for every op"). ChainRules 1.74.15 and JAX 0.4.35 run on the same cases; where no
+  reference exists their outcome kinds are listed as conventions. Cross-entropy's gradient has Stan's form.
+- **Scope:** single ops at fixed points; graphs are C-62 to C-64's. Second derivatives where a zero tangent meets an
+  infinite value use strong zeros (as JAX). abs, relu, clamp and pow(0) give gradient 0 at NaN.
+
+### C-66 "Kahan summation keeps infinities"
+- **Verdict:** SUPPORTED · ENFORCED (`crates/cjc-repro/tests/kahan_infinities.rs`)
+- **As tested:** every accumulator in `cjc-repro` (`KahanAccumulatorF64`, `F32`, `F64x4`, `F64x8`, `kahan_sum_f64`,
+  `kahan_sum_f32`) gives the IEEE sum (±inf or NaN) for nine inputs with infinities, NaN or overflow; [inf, 1] gave NaN
+  before. Finite sums keep their bits.
+- **Scope:** `cjc-repro` only. 14 hand-written Kahan loops in 9 other files are not fixed (journal 0049). Costs about 5%
+  per `add`.
+
+### C-67 "From `.cjcl`, the runtime tape costs about 2× a hand-written adjoint; without the interpreter, about 100×"
+- **Verdict:** SUPPORTED (measured once, not enforced)
+- **As tested:** a 400-node scalar graph (100 rounds of sin, mul, add, tanh|sigmoid). Rust: tape 81-115× slower than a
+  hand-written adjoint with the same gradient bits. `.cjcl`: 1.8-2.5×, median 2.2, 5 alternating rounds. Release,
+  Windows 11, 2026-12-21 (`bench_results/phase3_step5/`, journal 0050).
+- **Scope:** scalar graphs; the tape's cost is per node (2-4 µs) and small next to large tensor ops. Wall clock.
+
+### C-68 "Every autodiff op is specified: its reference rule, how it is checked, and its known edges"
+- **Verdict:** SUPPORTED · ENFORCED (`crates/cjc-ad/tests/spec_covers_every_op.rs`: a `GradOp` without a row in
+  `docs/AUTODIFF-SPEC.md` fails)
+- **As tested:** 40 `GradOp` variants, 40 rows. ChainRules locations from the pinned package; Scholium sweep of
+  `b01737e` 141/141, ledger intact; 19/19 CAS specs pass (journal 0051).
+- **Scope:** the spec lists evidence, it does not re-check it. 10 ops have no Scholium record (the fuzzer checks them); the open
+  findings are in its §4.
+
+### C-69 "Scholium accepts jobs 0001-0003 (sigmoid/tanh tails, exact second order, one copy per rule)"
+- **Verdict:** SUPPORTED in the Scholium scratch clone (`cjc-phase3-jobs`, `f62046c`); not yet in Scholium itself
+  (PR pending)
+- **As tested:** CJC `ebc0cfe`; 96, 144 and 361 records, all pass; gate attempt 2 `accept` under per-kind required
+  checks (owner decision 2026-12-21; attempt 1 `retry` with no failing check). Second-order records now include
+  determinism and H·v symmetry. Journal 0052.
+- **Scope:** job 0003's "one copy" criterion holds per crate, not across `cjc-ad` and `cjc-runtime`. Kani not run.

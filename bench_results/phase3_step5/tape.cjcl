@@ -1,0 +1,24 @@
+fn f(p0: f64, q0: f64) -> f64 {
+    grad_graph_new();
+    let p = grad_graph_param(Tensor.from_vec([p0], [1]));
+    let q = grad_graph_param(Tensor.from_vec([q0], [1]));
+    let mut cur = p;
+    let mut k = 0;
+    while k < 100 {
+        let s = grad_graph_sin(cur);
+        let m = grad_graph_mul(s, q);
+        let a = grad_graph_add(m, p);
+        cur = grad_graph_tanh(a);
+        k = k + 1;
+    }
+    let loss = grad_graph_sum(cur);
+    grad_graph_backward(loss);
+    let gp = grad_graph_param_grad(p);
+    gp.sum()
+}
+fn main() {
+    let mut acc = 0.0;
+    let mut i = 0;
+    while i < 200 { acc = acc + f(0.3, -0.7); i = i + 1; }
+    print(acc);
+}

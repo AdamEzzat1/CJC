@@ -207,7 +207,8 @@ pub fn kahan_sum_f64(values: &[f64]) -> f64 {
     for &val in values {
         let y = val - compensation;
         let t = sum + y;
-        compensation = (t - sum) - y;
+        // An infinite or NaN sum is final: inf - inf must not reach it.
+        compensation = if t.is_finite() { (t - sum) - y } else { 0.0 };
         sum = t;
     }
     sum
@@ -236,7 +237,8 @@ pub fn kahan_sum_f32(values: &[f32]) -> f32 {
     for &val in values {
         let y = val - compensation;
         let t = sum + y;
-        compensation = (t - sum) - y;
+        // An infinite or NaN sum is final: inf - inf must not reach it.
+        compensation = if t.is_finite() { (t - sum) - y } else { 0.0 };
         sum = t;
     }
     sum

@@ -1,0 +1,4 @@
+case backward gradient_and_hvp ratio (median thread cycles per call / 1e9, release, 2026-12-20)
+mlp_tanh 1.512e-3 7.170e-3 4.74
+mlp_tanh_fused 2.382e-3 7.160e-3 3.01
+chain 1.115e-2 7.770e-2 6.97
