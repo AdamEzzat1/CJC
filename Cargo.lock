@@ -549,6 +549,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "cjc-egraph"
+version = "0.1.11"
+
+[[package]]
 name = "cjc-eval"
 version = "0.1.11"
 dependencies = [

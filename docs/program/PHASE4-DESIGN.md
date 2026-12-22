@@ -1,6 +1,6 @@
 # DAPP Phase 4 design: an e-graph with certified rewrites
 
-- **Status:** questions answered 2026-12-21 (section 5). Step 1 done (ADR-0062, journal 0053).
+- **Status:** questions answered 2026-12-21 (section 5). Steps 1-2 done (ADR-0062, journals 0053-0054).
 - **Branch:** `claude/dapp-phase4-egraph`, base `26a1c05` (Phases 1-3 merged).
 - **Program:** `docs/program/DAPP-PROGRAM-v2.md`, "Phase 4".
 - **Numbers that are free:** journal 0053, claim C-70, ADR-0062 (0061 is held for Phase 3 step 5's open Q2).

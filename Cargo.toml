@@ -43,6 +43,7 @@ members = [
     "crates/cjc-ad",
     "crates/cjc-data",
     "crates/cjc-repro",
+    "crates/cjc-egraph",
     "crates/cjc-cli",
     "crates/cjc-hir",
     "crates/cjc-mir",
@@ -165,6 +166,7 @@ lto = true
 codegen-units = 1
 
 [workspace.dependencies]
+cjc-egraph = { path = "crates/cjc-egraph", version = "0.1.11" }
 cjc-ast = { path = "crates/cjc-ast", version = "0.1.11" }
 cjc-diag = { path = "crates/cjc-diag", version = "0.1.11" }
 cjc-lexer = { path = "crates/cjc-lexer", version = "0.1.11" }

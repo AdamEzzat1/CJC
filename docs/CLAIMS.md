@@ -633,3 +633,11 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
   optimized MIR-exec. Mutation (no `quiet_nan` in `Tensor::from_bytes`) fails 3 of 5. Journal 0053, ADR-0062.
 - **Scope:** decoders in `cjc-runtime` and `cjc-snap` (source scan). `cjc-abng`, `cjc-cana-compress` and
   `cjc-locke` binary formats still decode raw bits. RISC-V and default-NaN modes are outside the claim.
+
+### C-71 "`cjc-egraph` restores congruence exactly and deterministically, and every equality it finds has a replayable explanation"
+- **Verdict:** SUPPORTED by tests (not proved; Kani not run, owner decision Q3)
+- **As tested:** `crates/cjc-egraph/tests/egraph.rs`, 16 tests: rebuild equals a naive congruence closure on 150
+  deterministic random cases; saturation independent of rule order on egg's division example; node-limited runs
+  repeat bit for bit; every explanation in the saturated example replays as rule instances and congruences.
+  Mutations of rebuild: 3 of 4 caught, the fourth shown equivalent. Journal 0054.
+- **Scope:** generic over any totally ordered operator type; not yet bound to MIR (step 3). No performance claim.
