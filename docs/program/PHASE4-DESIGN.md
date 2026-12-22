@@ -1,6 +1,6 @@
 # DAPP Phase 4 design: an e-graph with certified rewrites
 
-- **Status:** questions answered 2026-12-21 (section 5). Nothing is built.
+- **Status:** questions answered 2026-12-21 (section 5). Step 1 done (ADR-0062, journal 0053).
 - **Branch:** `claude/dapp-phase4-egraph`, base `26a1c05` (Phases 1-3 merged).
 - **Program:** `docs/program/DAPP-PROGRAM-v2.md`, "Phase 4".
 - **Numbers that are free:** journal 0053, claim C-70, ADR-0062 (0061 is held for Phase 3 step 5's open Q2).
@@ -37,7 +37,8 @@ every program that hits it. It belongs to step 6 below.
 to floats by both optimizers. Measured on this machine (rustc release): `x * 1.0` turns the signaling NaN
 `0x7ff0000000000001` into the quiet `0x7ff8000000000001`; quiet NaN payloads, `-0.0` and infinities are kept. A
 `.cjcl` program can build a signaling NaN (`Tensor.from_bytes`), but no builtin found shows NaN bits:
-`snap_hash` canonicalises NaN (`cjc-snap/src/encode.rs:72`). So today the difference cannot be seen. The e-graph
+`snap_hash` canonicalises NaN (`cjc-snap/src/encode.rs:72`). So today the difference cannot be seen. **Correction (step 1):** it can: maps compare float keys by bits
+(`det_map.rs:334`). See ADR-0062. The e-graph
 needs a stated rule for it: question Q1.
 
 ## 2. Goal and limits
@@ -149,8 +150,9 @@ report, then stop.
 
 ## 5. Owner decisions (2026-12-21)
 
-- **Q1:** NaN bits unobservable. ADR-0062 and the determinism contract say any NaN may become any other NaN; the
-  current float rules stay; float certificates use SMT-LIB FP.
+- **Q1:** first answered "NaN bits unobservable". Step 1 found that premise wrong (maps compare NaN keys
+  by bits, `det_map.rs:334`). Asked again, the owner chose **no signaling NaNs**: decoders quiet them, so the
+  current float rules keep every bit. ADR-0062 D2.
 - **Q2:** install Z3 (`z3-solver` in a virtual environment under `oracles/`, pinned in `teachers.lock.json`).
 - **Q3:** Kani skipped; its properties run as property tests. Recorded as not run.
 - **Q4:** the e-graph pass runs beside today's passes and must match them bit for bit; replacing them is later work.

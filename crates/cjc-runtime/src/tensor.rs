@@ -1837,7 +1837,7 @@ impl Tensor {
                     let off = i * 8;
                     let mut buf = [0u8; 8];
                     buf.copy_from_slice(&bytes[off..off + 8]);
-                    data.push(f64::from_le_bytes(buf));
+                    data.push(cjc_repro::quiet_nan(f64::from_le_bytes(buf)));
                 }
                 Ok(Tensor {
                     buffer: Buffer::from_vec(data),
@@ -1859,7 +1859,7 @@ impl Tensor {
                     let off = i * 4;
                     let mut buf = [0u8; 4];
                     buf.copy_from_slice(&bytes[off..off + 4]);
-                    data.push(f32::from_le_bytes(buf) as f64);
+                    data.push(cjc_repro::quiet_nan(f32::from_le_bytes(buf) as f64));
                 }
                 Ok(Tensor {
                     buffer: Buffer::from_vec(data),

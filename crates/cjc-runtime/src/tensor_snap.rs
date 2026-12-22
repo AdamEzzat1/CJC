@@ -222,7 +222,7 @@ pub fn decode_list(bytes: &[u8]) -> Result<Vec<Tensor>, TensorSnapError> {
         for _ in 0..numel {
             let mut chunk = [0u8; 8];
             chunk.copy_from_slice(&bytes[cursor..cursor + 8]);
-            data.push(f64::from_le_bytes(chunk));
+            data.push(cjc_repro::quiet_nan(f64::from_le_bytes(chunk)));
             cursor += 8;
         }
 

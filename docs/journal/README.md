@@ -59,3 +59,4 @@ not copied, and an interview version that serves as the answer key for the learn
 | [0050](0050-ad-as-transform.md) | AD as a compiler transform: design only, not now | 2026-12-21 | C-67 |
 | [0051](0051-autodiff-spec.md) | the autodiff specification, one row per op | 2026-12-21 | C-68 |
 | [0052](0052-scholium-jobs-closed.md) | Scholium jobs 0001-0003 closed; per-kind gate checks | 2026-12-21 | C-69 |
+| [0053](0053-rewrite-contract.md) | the rewrite contract; no signaling NaNs | 2026-12-21 | C-70 |

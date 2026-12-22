@@ -624,3 +624,12 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
   checks (owner decision 2026-12-21; attempt 1 `retry` with no failing check). Second-order records now include
   determinism and H·v symmetry. Journal 0052.
 - **Scope:** job 0003's "one copy" criterion holds per crate, not across `cjc-ad` and `cjc-runtime`. Kani not run.
+
+### C-70 "No CJC value is a signaling NaN, so `x * 1`, `x / 1` and `x - 0` keep every bit of every float a program holds"
+- **Verdict:** SUPPORTED on x86-64 (this machine); argued for AArch64 with `FPCR.DN = 0` from IEEE 754 §6.2.3, not
+  tested there
+- **As tested:** `tests/no_signaling_nan.rs` (5) and `cjc-repro` `nan::tests` (4). Before the change a map held a
+  decoded signaling NaN and `x * 1.0` as two keys (printed `2` in both executors); after, `1` in eval, MIR-exec and
+  optimized MIR-exec. Mutation (no `quiet_nan` in `Tensor::from_bytes`) fails 3 of 5. Journal 0053, ADR-0062.
+- **Scope:** decoders in `cjc-runtime` and `cjc-snap` (source scan). `cjc-abng`, `cjc-cana-compress` and
+  `cjc-locke` binary formats still decode raw bits. RISC-V and default-NaN modes are outside the claim.
