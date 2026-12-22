@@ -5,7 +5,7 @@
 - **Program:** `docs/program/DAPP-PROGRAM-v2.md`, "Phase 3".
 - **Status:** approved. **Owner decision (2026-12-20):** "Approve recommended": Q1–Q7 all take answer (a).
 - **Branch:** `claude/dapp-phase3-autodiff`, from `master` at `2f38c75`.
-- **Progress:** step 1 (job 0003) done, journal 0046; step 2 (job 0001) done, journal 0047; step 3 (job 0002) done, journal 0048, ADR-0050; step 4 done, journal 0049.
+- **Progress:** step 1 (job 0003) done, journal 0046; step 2 (job 0001) done, journal 0047; step 3 (job 0002) done, journal 0048, ADR-0050; step 4 done, journal 0049; step 5 design written, journal 0050, `PHASE3-STEP5-AD-AS-TRANSFORM.md` (accepted 2026-12-21: no transform now).
 
 ## 1. Where things stand (the code wins)
 

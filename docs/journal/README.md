@@ -56,3 +56,4 @@ not copied, and an interview version that serves as the answer key for the learn
 | [0047](0047-sigmoid-tanh-tails.md) | the gradients of sigmoid and tanh keep their digits in the tails | 2026-12-20 | C-63 |
 | [0048](0048-exact-second-order.md) | second order is exact (forward-over-reverse) | 2026-12-20 | C-64 |
 | [0049](0049-rules-cross-check.md) | every derivative rule against ChainRules, JAX and a 60-digit reference | 2026-12-21 | C-65, C-66 |
+| [0050](0050-ad-as-transform.md) | AD as a compiler transform: design only, not now | 2026-12-21 | C-67 |

@@ -600,3 +600,10 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
   before. Finite sums keep their bits.
 - **Scope:** `cjc-repro` only. 14 hand-written Kahan loops in 9 other files are not fixed (journal 0049). Costs about 5%
   per `add`.
+
+### C-67 "From `.cjcl`, the runtime tape costs about 2× a hand-written adjoint; without the interpreter, about 100×"
+- **Verdict:** SUPPORTED (measured once, not enforced)
+- **As tested:** a 400-node scalar graph (100 rounds of sin, mul, add, tanh|sigmoid). Rust: tape 81-115× slower than a
+  hand-written adjoint with the same gradient bits. `.cjcl`: 1.8-2.5×, median 2.2, 5 alternating rounds. Release,
+  Windows 11, 2026-12-21 (`bench_results/phase3_step5/`, journal 0050).
+- **Scope:** scalar graphs; the tape's cost is per node (2-4 µs) and small next to large tensor ops. Wall clock.
