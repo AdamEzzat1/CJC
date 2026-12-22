@@ -160,3 +160,14 @@ decodes bytes.
 - `cjc-repro` `nan::tests`: non-NaN values unchanged bit for bit; sign and payload kept; quiet NaNs unchanged;
   `quiet_nan` equals the hardware's `x * 1.0` on this target.
 - Mutation: removing `quiet_nan` from `Tensor::from_bytes` fails 3 of the 5 integration tests.
+
+## Certificates delivered (Phase 4 step 4, 2026-12-22)
+
+D6 is met for every rule in D7. Scholium job 0008 (`tools/smt/rewrite_cert.py`, `specs/rewrite/r01-r15.json`)
+checks 21 rule forms against a Z3 model of the runtime (kinds, wrapping BV64, binary64 round-to-nearest-even
+with signed zeros, short circuit, failing operands): 31 records, all `unsat`, z3-solver 5.5.0. Three known-bad
+rules are refuted (`x+0.0` at `-0.0`; R8 without "cannot fail"; R5 for an Int `x`). Lean
+(`lean/ScholiumProofs/Rewrite.lean`) proves the ring forms over any commutative ring, including `BitVec 64`,
+and the Bool forms. NaN payloads remain under D2. CJC keeps the records in
+`tests/refs/rewrite_certificates.jsonl`; `tests/rewrite_certificates.rs` fails if `egraph_pass::rules()` and
+the records disagree, so a new rule cannot land without its certificate. Journal 0056, claim C-73.

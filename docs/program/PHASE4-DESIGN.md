@@ -1,6 +1,6 @@
 # DAPP Phase 4 design: an e-graph with certified rewrites
 
-- **Status:** questions answered 2026-12-21 (section 5). Steps 1-2 done (ADR-0062, journals 0053-0054).
+- **Status:** questions answered 2026-12-21 (section 5). Steps 1-4 done (ADR-0062, journals 0053-0056). Step 4 deviation: rewrite specs live in Scholium's `specs/rewrite/`, not `specs/proposed/` (journal 0056).
 - **Branch:** `claude/dapp-phase4-egraph`, base `26a1c05` (Phases 1-3 merged).
 - **Program:** `docs/program/DAPP-PROGRAM-v2.md`, "Phase 4".
 - **Numbers that are free:** journal 0053, claim C-70, ADR-0062 (0061 is held for Phase 3 step 5's open Q2).
@@ -17,7 +17,7 @@
 | Lean | core Lean, no Mathlib; theorems over `Lean.Grind.CommSemiring`. No IEEE-754 model | `scholium/lean/ScholiumProofs/` |
 | Exhaustiveness | top-level only: enum variants and `bool`; error E0130. Nested patterns, tuples, structs and literals are not analysed. Runs in `cjcl check` and `run_program_type_checked`, not in `cjcl run` | `cjc-types/src/lib.rs:3170` |
 | Symbolic shapes | `ShapeDim::Known(n)` and `ShapeDim::Symbolic(name)`, unified at type check | `cjc-types/src/lib.rs:427`, `:946` |
-| Toolchains | Lean 4.36 present. **Not installed:** Z3 (binary or `z3-solver`), cvc5, Kani, OCaml, GHC. Kani does not run on Windows; WSL is not enabled on this machine | `which`, `pip list`, `wsl --status` |
+| Toolchains | Lean 4.36 present. Z3: `z3-solver` 5.5.0 installed 2026-12-22 in `oracles/.venv-z3` (owner decision Q2). **Not installed:** cvc5, Kani, OCaml, GHC. Kani does not run on Windows; WSL is not enabled on this machine | `which`, `pip list`, `wsl --status` |
 
 ### Two findings from the survey
 

@@ -62,7 +62,11 @@ routing them through `f64_from_bits_quiet` is a follow-up.
 
 ## Checks
 
-(filled in after the workspace suite)
+Workspace suite at the step 1 tree (`cargo test --workspace --no-fail-fast`, debug, 2026-12-21/22): 384 test
+binaries, 12,840 passed, 0 failed, 122 ignored. One target failed to build: the `cjc-mir` doctests, with
+"unresolved import `cjc_egraph`". The suite ran for hours, and step 3 added `egraph_pass.rs` to the worktree before
+it reached those doctests, so it compiled a mix of old and new files. On the current tree,
+`cargo test -p cjc-mir --doc` passes (3 ignored, as before). `fixed_tree::tests::golden_hash_same_in_every_build` (0x1f74_89ba_5f5d_518b) passed.
 
 ## Interview version
 

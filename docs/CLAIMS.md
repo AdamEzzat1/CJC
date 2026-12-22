@@ -641,3 +641,23 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
   repeat bit for bit; every explanation in the saturated example replays as rule instances and congruences.
   Mutations of rebuild: 3 of 4 caught, the fourth shown equivalent. Journal 0054.
 - **Scope:** generic over any totally ordered operator type; not yet bound to MIR (step 3). No performance claim.
+
+### C-72 "The `egraph` pass gives the same results as today's pipeline, bit for bit"
+- **Verdict:** SUPPORTED by tests (differential; not proved)
+- **As tested:** `tests/egraph_pass_parity.rs`: `tests/fixtures` and `fuzz/corpus` under the default sequence,
+  with `egraph` instead of and after `strength_reduce`, and `egraph` alone vs no passes; 12 targeted programs
+  (signed zeros, NaN, infinities, i64 extremes, printing calls, failing operands) also match the AST interpreter.
+  Differential fuzzer with a fifth executor `mir-egraph`: 10,000 programs, 0 disagreements. Whole tracked
+  corpus (184 files): 166 same, 0 differ, 16 non-deterministic (clock), 1 timeout, 1 parse-error fixture. Mutants of R1, R3, R8, R9 caught. Journal 0055.
+- **Scope:** owner decision Q4: the pass is not in the default sequence. Rules fire only where a kind is known
+  statically (literal trees), as in strength reduction. Cost: 19.3× strength reduction's cycles (journal 0055); not a speed claim.
+
+### C-73 "Every rule the `egraph` pass applies is exact for every input its condition admits"
+- **Verdict:** PROVED by Z3 against a model of the runtime, and by Lean for the ring and Bool forms; NaN
+  payloads by ADR-0062 D2 and a hardware test, not proved
+- **As tested:** Scholium job 0008: `specs/rewrite/r01-r15.json`, 31 records `unsat` (z3-solver 5.5.0);
+  3 known-bad rules refuted (`x+0.0` at `-0.0`, R8 hiding a failure, Int `x*1.0`); 4 spec mutations refuted.
+  `lean/ScholiumProofs/Rewrite.lean`. `tests/rewrite_certificates.rs` ties the records to `rules()`.
+  Journal 0056.
+- **Scope:** the model is transcribed from `binop_int`, `binop_float`, `eval_unary`; that the pass checks the
+  conditions correctly is tested (C-72), not proved.

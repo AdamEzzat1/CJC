@@ -50,3 +50,6 @@ bench_results/**/work/
 
 # Python bytecode anywhere in the tree
 __pycache__/
+
+# Z3 for rewrite certificates (DAPP Phase 4, dev only)
+oracles/.venv-z3/

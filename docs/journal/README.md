@@ -61,3 +61,5 @@ not copied, and an interview version that serves as the answer key for the learn
 | [0052](0052-scholium-jobs-closed.md) | Scholium jobs 0001-0003 closed; per-kind gate checks | 2026-12-21 | C-69 |
 | [0053](0053-rewrite-contract.md) | the rewrite contract; no signaling NaNs | 2026-12-21 | C-70 |
 | [0054](0054-egraph-core.md) | CJC's own e-graph | 2026-12-21 | C-71 |
+| [0055](0055-egraph-pass.md) | the egraph pass, R1-R15 by equality saturation | 2026-12-22 | C-72 |
+| [0056](0056-rewrite-certificates.md) | certificates for the rewrite rules (Z3, Lean, Scholium job 0008) | 2026-12-22 | C-73 |
