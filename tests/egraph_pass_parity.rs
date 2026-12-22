@@ -98,6 +98,9 @@ const TARGETED: &[&str] = &[
     "print(-0.0 + 0);\nprint(0 + -0.0);\nprint(1.5 - -0.0);\nprint(-0.0 - -0.0);\nprint((0.0 / 0.0) * 0);\nprint((1.0 / 0.0) * 0);",
     // Mixed Int and Float: the result type changes, the value must not.
     "print(2 * 1.0);\nprint(7 / 1.0);\nprint(7 - 0.0);\nprint(3 * 2);\nprint(3.0 * 2);",
+    // `print` shows the Float 2.0 as `2`, so a rule that turned `2 * 1.0` into the Int 2 would
+    // pass the line above. Integer division shows the kind: 3.5 as a Float, 3 as an Int.
+    "print((7 * 1.0) / 2);\nprint((1.0 * 7) / 2);\nprint((7 / 1.0) / 2);\nprint((7 - 0.0) / 2);\nprint((7 * 1) / 2);",
     // Booleans, short circuit, double not.
     "print(true && (1 < 2));\nprint((1 < 2) && true);\nprint(false || (2 < 1));\nprint((2 < 1) || false);\nprint(!!(1 == 1));\nprint(false && (1 / 0 == 0));\nprint(true || (1 / 0 == 0));",
     // Calls that print, inside arithmetic: never dropped, duplicated or moved. (Arrays are

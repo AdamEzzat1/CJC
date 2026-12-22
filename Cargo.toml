@@ -129,6 +129,8 @@ cjc-locke.workspace = true
 cjc-detcheck = { path = "tools/cjc-detcheck" }
 bolero = "0.13.4"
 proptest = "1"
+# Phase 4 step 5: e-graph property tests (tests/egraph_properties.rs).
+cjc-egraph.workspace = true
 tempfile = "3"
 insta = "1"
 # CANA Phase 3.5a integration tests need to assert against the fusion

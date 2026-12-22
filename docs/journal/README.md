@@ -63,3 +63,4 @@ not copied, and an interview version that serves as the answer key for the learn
 | [0054](0054-egraph-core.md) | CJC's own e-graph | 2026-12-21 | C-71 |
 | [0055](0055-egraph-pass.md) | the egraph pass, R1-R15 by equality saturation | 2026-12-22 | C-72 |
 | [0056](0056-rewrite-certificates.md) | certificates for the rewrite rules (Z3, Lean, Scholium job 0008) | 2026-12-22 | C-73 |
+| [0057](0057-egraph-properties.md) | the Kani properties, as property tests | 2026-12-22 | C-74 |

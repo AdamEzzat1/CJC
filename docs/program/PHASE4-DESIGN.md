@@ -1,6 +1,6 @@
 # DAPP Phase 4 design: an e-graph with certified rewrites
 
-- **Status:** questions answered 2026-12-21 (section 5). Steps 1-4 done (ADR-0062, journals 0053-0056). Step 4 deviation: rewrite specs live in Scholium's `specs/rewrite/`, not `specs/proposed/` (journal 0056).
+- **Status:** questions answered 2026-12-21 (section 5). Steps 1-5 done (ADR-0062, journals 0053-0057; Kani not run, Q3). Step 4 deviation: rewrite specs live in Scholium's `specs/rewrite/`, not `specs/proposed/` (journal 0056).
 - **Branch:** `claude/dapp-phase4-egraph`, base `26a1c05` (Phases 1-3 merged).
 - **Program:** `docs/program/DAPP-PROGRAM-v2.md`, "Phase 4".
 - **Numbers that are free:** journal 0053, claim C-70, ADR-0062 (0061 is held for Phase 3 step 5's open Q2).

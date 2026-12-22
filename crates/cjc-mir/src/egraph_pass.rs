@@ -503,3 +503,236 @@ mod tests {
         assert_eq!(format!("{:?}", args[0].kind), format!("{:?}", five.kind));
     }
 }
+
+/// DAPP Phase 4 step 5: "a rule match implies its side conditions", planned as a Kani
+/// harness (owner decision Q3: Kani does not run here), as a seeded property test.
+///
+/// A rule's condition asks an e-class for its kind, "cannot fail" and "trivial". Those
+/// answers must be strength reduction's own (`optimize::static_kind`, `is_int_total`,
+/// `is_trivial_operand`) on the subtree the class came from, before saturation and after.
+#[cfg(test)]
+mod properties {
+    use super::*;
+    use crate::optimize::{is_int_total, is_trivial_operand, static_kind, StaticKind};
+
+    /// SplitMix64, as in `cjc-repro`.
+    struct Rng(u64);
+    impl Rng {
+        fn next(&mut self) -> u64 {
+            self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut z = self.0;
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            z ^ (z >> 31)
+        }
+        fn below(&mut self, n: usize) -> usize {
+            (self.next() % n as u64) as usize
+        }
+    }
+
+    const INTS: [i64; 7] = [0, 1, 2, -1, 7, i64::MIN, i64::MAX];
+    const FLOATS: [f64; 8] = [0.0, -0.0, 1.0, 2.0, 1.5, f64::NAN, f64::INFINITY, f64::MIN_POSITIVE / 4.0];
+
+    fn gen(rng: &mut Rng, depth: u32, calls: &mut u32) -> MirExpr {
+        let leaf = depth == 0 || rng.below(4) == 0;
+        let kind = if leaf {
+            match rng.below(6) {
+                0 | 1 => MirExprKind::IntLit(INTS[rng.below(INTS.len())]),
+                2 => MirExprKind::FloatLit(FLOATS[rng.below(FLOATS.len())]),
+                3 => MirExprKind::BoolLit(rng.below(2) == 0),
+                4 => MirExprKind::Var(["x", "y"][rng.below(2)].into()),
+                _ => {
+                    *calls += 1;
+                    let callee = MirExpr { kind: MirExprKind::Var(format!("f{calls}")) };
+                    MirExprKind::Call { callee: Box::new(callee), args: vec![] }
+                }
+            }
+        } else if rng.below(5) == 0 {
+            let op = UNOPS[rng.below(UNOPS.len())];
+            MirExprKind::Unary { op, operand: Box::new(gen(rng, depth - 1, calls)) }
+        } else {
+            // Bias towards the operators the rules use.
+            let op = if rng.below(2) == 0 {
+                [BinOp::Add, BinOp::Sub, BinOp::Mul, BinOp::Div, BinOp::And, BinOp::Or][rng.below(6)]
+            } else {
+                BINOPS[rng.below(BINOPS.len())]
+            };
+            let (mut l, mut r) = (gen(rng, depth - 1, calls), gen(rng, depth - 1, calls));
+            // A third of the time, one side is a literal the rules match on.
+            if rng.below(3) == 0 {
+                const UNITS: [MirExprKind; 7] = [
+                    MirExprKind::IntLit(0),
+                    MirExprKind::IntLit(1),
+                    MirExprKind::IntLit(2),
+                    MirExprKind::FloatLit(0.0),
+                    MirExprKind::FloatLit(1.0),
+                    MirExprKind::BoolLit(true),
+                    MirExprKind::BoolLit(false),
+                ];
+                let unit = MirExpr { kind: UNITS[rng.below(UNITS.len())].clone() };
+                if rng.below(2) == 0 { l = unit } else { r = unit }
+            }
+            MirExprKind::Binary { op, left: Box::new(l), right: Box::new(r) }
+        };
+        MirExpr { kind }
+    }
+
+    /// The class id of every subtree, found by walking in `add_tree`'s order and looking
+    /// each node up (opaque leaves are numbered left to right).
+    fn subtree_ids<'a>(eg: &EGraph<MOp>, e: &'a MirExpr, next_leaf: &mut u32, out: &mut Vec<(&'a MirExpr, Id)>) -> Id {
+        let node = match &e.kind {
+            MirExprKind::IntLit(n) => Node::leaf(MOp::Int(*n)),
+            MirExprKind::FloatLit(x) => Node::leaf(MOp::Float(x.to_bits())),
+            MirExprKind::BoolLit(b) => Node::leaf(MOp::Bool(*b)),
+            MirExprKind::Binary { op, left, right } => {
+                let l = subtree_ids(eg, left, next_leaf, out);
+                let r = subtree_ids(eg, right, next_leaf, out);
+                Node::new(MOp::Bin(bin_code(*op)), vec![l, r])
+            }
+            MirExprKind::Unary { op, operand } => {
+                let x = subtree_ids(eg, operand, next_leaf, out);
+                Node::new(MOp::Un(un_code(*op)), vec![x])
+            }
+            k => {
+                let leaf = if matches!(k, MirExprKind::Var(_)) { Leaf::Var } else { Leaf::Other };
+                *next_leaf += 1;
+                Node::leaf(MOp::Opaque(*next_leaf - 1, leaf))
+            }
+        };
+        let id = eg.lookup(&node).expect("every subtree is in the e-graph");
+        out.push((e, id));
+        id
+    }
+
+    fn as_kind(k: StaticKind) -> Kind {
+        match k {
+            StaticKind::Int => Kind::Int,
+            StaticKind::Float => Kind::Float,
+            StaticKind::Bool => Kind::Bool,
+            StaticKind::Unknown => Kind::Unknown,
+        }
+    }
+
+    fn calls_in(e: &MirExpr, out: &mut Vec<String>) {
+        match &e.kind {
+            MirExprKind::Call { callee, .. } => out.push(format!("{:?}", callee.kind)),
+            MirExprKind::Binary { left, right, .. } => {
+                calls_in(left, out);
+                calls_in(right, out);
+            }
+            MirExprKind::Unary { operand, .. } => calls_in(operand, out),
+            _ => {}
+        }
+    }
+
+    fn has_short_circuit(e: &MirExpr) -> bool {
+        match &e.kind {
+            MirExprKind::Binary { op, left, right } => {
+                matches!(op, BinOp::And | BinOp::Or) || has_short_circuit(left) || has_short_circuit(right)
+            }
+            MirExprKind::Unary { operand, .. } => has_short_circuit(operand),
+            _ => false,
+        }
+    }
+
+    #[test]
+    fn class_analyses_are_strength_reductions_before_and_after_saturation() {
+        let mut rng = Rng(20261222);
+        let names: Vec<String> = rules().iter().map(|r| r.name.clone()).collect();
+        let (mut per_rule, mut checked) = (vec![0usize; names.len()], 0usize);
+        for case in 0..10_000 {
+            let mut calls = 0;
+            let tree = gen(&mut rng, 4, &mut calls);
+            let mut eg = EGraph::new();
+            let mut leaves = Vec::new();
+            let root = add_tree(&mut eg, &tree, &mut leaves);
+            let mut subs = Vec::new();
+            let found = subtree_ids(&eg, &tree, &mut 0, &mut subs);
+            assert_eq!(eg.find(found), eg.find(root), "case {case}");
+
+            // Before saturation: each class answers exactly as strength reduction does.
+            for &(t, id) in &subs {
+                assert_eq!(class_kind(&eg, id, &mut BTreeSet::new()), as_kind(static_kind(t)), "case {case}: kind of {t:?}");
+                assert_eq!(class_total(&eg, id, &mut BTreeSet::new()), is_int_total(t), "case {case}: total {t:?}");
+                assert_eq!(class_trivial(&eg, id), is_trivial_operand(t), "case {case}: trivial {t:?}");
+                checked += 1;
+            }
+
+            // A match the condition accepts satisfies strength reduction's own predicate for
+            // that rule on the subtree `x` came from (the design's Kani property).
+            let table = rules();
+            for (i, rule) in table.iter().enumerate() {
+                for (_, subst) in rule.lhs.search(&eg) {
+                    if !rule.condition.as_ref().map_or(true, |c| c(&eg, &subst)) {
+                        continue;
+                    }
+                    per_rule[i] += 1;
+                    let x = eg.find(subst["x"]);
+                    let ts: Vec<&MirExpr> = subs.iter().filter(|(_, id)| eg.find(*id) == x).map(|(t, _)| *t).collect();
+                    let sr = |t: &MirExpr| -> bool {
+                        let k = static_kind(t);
+                        match rule.name.split(' ').next().unwrap() {
+                            "R1" => k == StaticKind::Int,
+                            "R2" | "R4" | "R6" | "R14" => k.is_numeric(),
+                            "R3" | "R5" | "R7" => k == StaticKind::Float,
+                            "R8" => is_int_total(t),
+                            "R9" => k.is_numeric() && is_trivial_operand(t),
+                            "R10" | "R12" | "R15" => k == StaticKind::Bool,
+                            "R11" | "R13" => true,
+                            other => panic!("rule {other} has no predicate here"),
+                        }
+                    };
+                    assert!(!ts.is_empty() && ts.iter().all(|t| sr(t)), "case {case}: {} on {ts:?}", rule.name);
+                }
+            }
+
+            saturate(&mut eg, &table, Limits::default());
+
+            // After: no class holds nodes of two different known kinds (so "the first known
+            // kind" is the kind), known facts survive, and nothing new becomes total.
+            for (id, class) in eg.classes() {
+                let kinds: BTreeSet<String> = class
+                    .nodes
+                    .iter()
+                    .map(|n| node_kind(&eg, n, &mut BTreeSet::new()))
+                    .filter(|&k| k != Kind::Unknown)
+                    .map(|k| format!("{k:?}"))
+                    .collect();
+                assert!(kinds.len() <= 1, "case {case}: class {id:?} has kinds {kinds:?}");
+            }
+            for &(t, id) in &subs {
+                let k = static_kind(t);
+                if k != StaticKind::Unknown {
+                    assert_eq!(class_kind(&eg, id, &mut BTreeSet::new()), as_kind(k), "case {case}: {t:?}");
+                }
+                if is_int_total(t) {
+                    assert!(class_total(&eg, id, &mut BTreeSet::new()), "case {case}: {t:?}");
+                }
+            }
+
+            // The whole pass: the kind is kept, and calls are never added, duplicated or
+            // reordered; one may be dropped only behind `&&`/`||` (R11, R13), where the
+            // runtime would not have evaluated it either.
+            let mut out = tree.clone();
+            visit(&mut out);
+            let k = static_kind(&tree);
+            if k != StaticKind::Unknown {
+                assert_eq!(static_kind(&out), k, "case {case}");
+            }
+            let (mut before, mut after) = (Vec::new(), Vec::new());
+            calls_in(&tree, &mut before);
+            calls_in(&out, &mut after);
+            if has_short_circuit(&tree) {
+                let mut it = before.iter();
+                assert!(after.iter().all(|c| it.any(|b| b == c)), "case {case}: {before:?} -> {after:?}");
+            } else {
+                assert_eq!(before, after, "case {case}");
+            }
+        }
+        // Guard against a property that holds because nothing happened: every rule form
+        // fires somewhere in the 10,000 trees.
+        let never: Vec<&String> = names.iter().zip(&per_rule).filter(|(_, &n)| n == 0).map(|(r, _)| r).collect();
+        eprintln!("accepted matches per rule {per_rule:?}, subtrees checked {checked}");
+        assert!(never.is_empty() && checked > 20_000, "rules that never fired: {never:?}");
+    }
+}

@@ -129,3 +129,10 @@ fuzz corpus and 10,000 fuzzed programs with and without the pass, and requires i
 3. *How do you know the gate isn't passing because nothing happened?* A test counts rule unions on
    the targeted programs (26), and mutants that weaken a rule's condition make the gate fail. One
    weakened rule was not caught, and I showed why: a second guard blocks the same bug.
+
+## Addendum (2026-12-22, step 5)
+
+Step 5's matcher property found a hole in this gate: with R5's condition weakened to "numeric", an Int
+`2 * 1.0` became the Int 2, and nothing failed, because `print` shows the Float `2.0` as `2`. A 13th
+targeted program now divides after the rewrite (`(7 * 1.0) / 2`: 3.5 as a Float, 3 as an Int), and the
+gate catches that mutation of R3, R5 and R7. Journal 0057.

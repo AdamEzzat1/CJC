@@ -661,3 +661,11 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
   Journal 0056.
 - **Scope:** the model is transcribed from `binop_int`, `binop_float`, `eval_unary`; that the pass checks the
   conditions correctly is tested (C-72), not proved.
+
+### C-74 "The e-graph keeps its union-find and hash-consing invariants, and a rule's condition says yes only when strength reduction's would"
+- **Verdict:** SUPPORTED by property tests (not proved; Kani not run, owner decision Q3)
+- **As tested:** `tests/egraph_properties.rs` (proptest, 3 properties x 512 cases); `egraph_pass.rs` module
+  `properties` (10,000 seeded MIR trees, 76,666 subtrees, every rule form accepted at least once). Mutations:
+  7 of 7 caught (3 in the e-graph, 4 in the conditions). Journal 0057.
+- **Scope:** random inputs, not all inputs. The matcher property is relative to `optimize::static_kind`,
+  `is_int_total` and `is_trivial_operand`; their link to the runtime is C-72 and C-73.

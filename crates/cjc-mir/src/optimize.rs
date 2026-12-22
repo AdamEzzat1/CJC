@@ -1312,7 +1312,7 @@ pub(crate) fn is_int_total(expr: &MirExpr) -> bool {
 /// True if evaluating `expr` twice is indistinguishable from once: a plain
 /// variable read or a literal. Required by rewrites that DUPLICATE an
 /// operand (`x * 2 => x + x`) — duplicating a call would repeat its effects.
-fn is_trivial_operand(expr: &MirExpr) -> bool {
+pub(crate) fn is_trivial_operand(expr: &MirExpr) -> bool {
     matches!(
         expr.kind,
         MirExprKind::IntLit(_)
