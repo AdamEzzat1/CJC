@@ -587,8 +587,9 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
   case off the reference is in its `KNOWN` list)
 - **As tested:** 861 fixed cases (`cjc-difffuzz rules`): 19 unary ops, pow at 8 exponents, division, softmax and
   cross-entropy, at signed zeros, subnormals, overflow edges, ±1e300, infinities and NaN. Against closed forms at 60
-  digits, value, first and second derivative are within 0.5 to 2.7 ulp for every op except GELU's tails and sigmoid
-  and SiLU below x = -745 (known, journal 0049). ChainRules 1.74.15 and JAX 0.4.35 run on the same cases; where no
+  digits, value, first and second derivative are within 1.8 ulp for every op except GELU's tails and sigmoid
+  and SiLU below x = -745 (known, journal 0049), cross-entropy's gradient (2.7 ulp) and SiLU's slope (6.7 ulp at
+  x = 20, inside the 8 ulp tolerance; corrected in journal 0051, which first read "0.5 to 2.7 ulp for every op"). ChainRules 1.74.15 and JAX 0.4.35 run on the same cases; where no
   reference exists their outcome kinds are listed as conventions. Cross-entropy's gradient has Stan's form.
 - **Scope:** single ops at fixed points; graphs are C-62 to C-64's. Second derivatives where a zero tangent meets an
   infinite value use strong zeros (as JAX). abs, relu, clamp and pow(0) give gradient 0 at NaN.
@@ -607,3 +608,11 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
   hand-written adjoint with the same gradient bits. `.cjcl`: 1.8-2.5×, median 2.2, 5 alternating rounds. Release,
   Windows 11, 2026-12-21 (`bench_results/phase3_step5/`, journal 0050).
 - **Scope:** scalar graphs; the tape's cost is per node (2-4 µs) and small next to large tensor ops. Wall clock.
+
+### C-68 "Every autodiff op is specified: its reference rule, how it is checked, and its known edges"
+- **Verdict:** SUPPORTED · ENFORCED (`crates/cjc-ad/tests/spec_covers_every_op.rs`: a `GradOp` without a row in
+  `docs/AUTODIFF-SPEC.md` fails)
+- **As tested:** 40 `GradOp` variants, 40 rows. ChainRules locations from the pinned package; Scholium sweep of
+  `b01737e` 141/141, ledger intact; 19/19 CAS specs pass (journal 0051).
+- **Scope:** the spec lists evidence, it does not re-check it. 10 ops have no Scholium record (the fuzzer checks them); the open
+  findings are in its §4.

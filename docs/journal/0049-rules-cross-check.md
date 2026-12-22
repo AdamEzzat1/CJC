@@ -34,7 +34,8 @@ CJC uses, and the judge finds CJC within 2.67 ulp of the 60-digit reference for 
 ### What it found
 
 Away from the findings below, every op's value, first and second derivative is within 0.5 to 2.7 ulp of the reference
-(table in `bench_results/phase3_step4/rules_before.md`). Many of JAX's differences are its CPU backend flushing
+(table in `bench_results/phase3_step4/rules_before.md`). **Correction (journal 0051):** except SiLU's slope, 6.7 ulp
+at x = 20 (inside the 8 ulp tolerance, so the judge did not list it): `1 - σ` cancels. Many of JAX's differences are its CPU backend flushing
 subnormals to zero: it takes ln(-5e-324) as ln(-0) = -inf.
 
 | Finding | Where | Decision |
