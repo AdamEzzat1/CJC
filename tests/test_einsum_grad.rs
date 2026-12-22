@@ -385,7 +385,7 @@ fn reforward_and_hessian_diag_see_einsum() {
     let loss = g.sum(sq);
     g.backward(loss);
     assert_eq!(g.grad(p).unwrap().to_vec(), vec![1.0, -2.5, 4.0]);
-    let hd = g.hessian_diag(loss, p, 1.0 / 1024.0).unwrap().to_vec();
+    let hd = g.hessian_diag(loss, p).unwrap().to_vec();
     for v in hd {
         // Exact: the loss is quadratic and every value is a dyadic rational.
         assert_eq!(v, 2.0);
@@ -395,6 +395,58 @@ fn reforward_and_hessian_diag_see_einsum() {
     g.reforward(p + 1, loss).unwrap();
     assert_eq!(g.tensor(sq).to_vec(), vec![1.0, 4.0, 9.0]);
     assert_eq!(g.value(loss), 14.0);
+}
+
+#[test]
+fn hvp_through_einsum_matches_closed_form() {
+    // f(W) = Σ einsum("ij,jk,lk->il", X, W, W), X constant: W fills two
+    // operand slots, so the forward-over-reverse tangent sums two non-zero
+    // terms and skips X's zero one. With c_j = Σ_i X_ij, s_k(W) = Σ_l W_lk,
+    // u_k(W) = Σ_j c_j W_jk: f = Σ_k u_k s_k, so
+    //   ∇f[a,b] = c_a s_b(W) + u_b(W),  (H·V)[a,b] = c_a s_b(V) + u_b(V).
+    // Integer inputs: every value is exact, so the bits must match.
+    let x = [1.0, -2.0, 3.0, 0.0, 4.0, -1.0]; // 2 x 3
+    let w = [2.0, -1.0, 0.0, 3.0, 1.0, 1.0]; // 3 x 2
+    let v = [1.0, 0.0, -2.0, 1.0, 3.0, -1.0]; // 3 x 2
+    let c: Vec<f64> = (0..3).map(|j| x[j] + x[3 + j]).collect();
+    let s = |m: &[f64; 6], k: usize| m[k] + m[2 + k] + m[4 + k];
+    let u = |m: &[f64; 6], k: usize| c[0] * m[k] + c[1] * m[2 + k] + c[2] * m[4 + k];
+    let want_grad: Vec<f64> = (0..6).map(|i| c[i / 2] * s(&w, i % 2) + u(&w, i % 2)).collect();
+    let want_hvp: Vec<f64> = (0..6).map(|i| c[i / 2] * s(&v, i % 2) + u(&v, i % 2)).collect();
+
+    let mut g = GradGraph::new();
+    let xi = g.input(Tensor::from_vec(x.to_vec(), &[2, 3]).unwrap());
+    let wi = g.parameter(Tensor::from_vec(w.to_vec(), &[3, 2]).unwrap());
+    let e = g.einsum("ij,jk,lk->il", &[xi, wi, wi]);
+    let loss = g.sum(e);
+    g.backward(loss);
+    assert_eq!(bits(&g.grad(wi).unwrap().to_vec()), bits(&want_grad));
+    let hv = g.hvp(loss, wi, &Tensor::from_vec(v.to_vec(), &[3, 2]).unwrap()).unwrap();
+    assert_eq!(bits(&hv.to_vec()), bits(&want_hvp));
+}
+
+#[test]
+fn hvp_sums_every_tangent_term_of_an_einsum() {
+    // e = einsum("i,i->", w, w) = |w|^2, loss = e * e = |w|^4. The loss is
+    // non-linear in e, so e's forward tangent 2 w.v matters, and the
+    // backward einsum sees two non-zero tangents (upstream 2e and w):
+    //   grad = 4|w|^2 w,  H.v = 4|w|^2 v + 8 (w.v) w.  Exact on integers.
+    let w = [1.0, -2.0, 3.0];
+    let v = [2.0, 1.0, -1.0];
+    let n2: f64 = w.iter().map(|x| x * x).sum();
+    let wv: f64 = w.iter().zip(&v).map(|(a, b)| a * b).sum();
+    let want_grad: Vec<f64> = w.iter().map(|x| 4.0 * n2 * x).collect();
+    let want_hvp: Vec<f64> = (0..3).map(|i| 4.0 * n2 * v[i] + 8.0 * wv * w[i]).collect();
+
+    let mut g = GradGraph::new();
+    let wi = g.parameter(Tensor::from_vec(w.to_vec(), &[3]).unwrap());
+    let e = g.einsum("i,i->", &[wi, wi]);
+    let sq = g.mul(e, e);
+    let loss = g.sum(sq);
+    g.backward(loss);
+    assert_eq!(bits(&g.grad(wi).unwrap().to_vec()), bits(&want_grad));
+    let hv = g.hvp(loss, wi, &Tensor::from_vec(v.to_vec(), &[3]).unwrap()).unwrap();
+    assert_eq!(bits(&hv.to_vec()), bits(&want_hvp));
 }
 
 #[test]

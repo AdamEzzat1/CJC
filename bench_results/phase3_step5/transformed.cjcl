@@ -1,0 +1,31 @@
+fn f(p: f64, q: f64) -> f64 {
+    let mut cs = [];
+    let mut as_ = [];
+    let mut cur = p;
+    let mut k = 0;
+    while k < 100 {
+        let a = sin(cur) * q + p;
+        cs = array_push(cs, cur);
+        as_ = array_push(as_, a);
+        cur = tanh(a);
+        k = k + 1;
+    }
+    let mut gp = 0.0;
+    let mut gc = 1.0;
+    let mut j = 99;
+    while j >= 0 {
+        let a = as_[j];
+        let e = exp(2.0 * a);
+        let ga = gc * 4.0 * e / ((1.0 + e) * (1.0 + e));
+        gp = gp + ga;
+        gc = ga * q * cos(cs[j]);
+        j = j - 1;
+    }
+    gp + gc
+}
+fn main() {
+    let mut acc = 0.0;
+    let mut i = 0;
+    while i < 200 { acc = acc + f(0.3, -0.7); i = i + 1; }
+    print(acc);
+}

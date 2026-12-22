@@ -134,6 +134,20 @@ PyTorch and JAX run from `py/grad_batch.py`. The reference holds **no derivative
 the forward definitions at 80 digits and takes central differences. `scholium.py` only calls Scholium, which
 must be built against the `cjc-ad` under test. Exit codes are those of `fuzz.py`.
 
+Second order and single rules (Phase 3):
+
+```
+python oracles/hvp.py graphs.jsonl --report hvp.md          # H·v of the same graphs (journal 0048)
+cargo run --release -p cjc-difffuzz -- rules --out rules.jsonl
+python oracles/rules.py rules.jsonl --report rules.md       # every rule at edge inputs (journal 0049)
+```
+
+`hvp.py` differences `grad.py`'s gradient again along each graph's direction, at 120 digits, and runs
+JAX (`jvp` of `grad`) and PyTorch (double backward) through `py/grad_batch.py --hvp`. `rules.py` judges one
+op at a time at 27 fixed points against closed forms at 60 digits, ChainRules (`julia/rules.jl`, pinned as
+`julia_rules` in `teachers.lock.json`) and JAX (`py/rules_jax.py`); where there is no reference
+(infinities, NaN, kinks) it lists the conventions instead.
+
 ## Relationship to existing harnesses
 
 - `docs/julia_comparison/ACCURACY_HARNESS_PLAN.md` designs `bench/julia_compare/` (Rust runner,

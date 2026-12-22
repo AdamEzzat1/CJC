@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
 
-use cjc_difffuzz::{archive, ast::Program, gen, grad, run, shrink, teach, tidy};
+use cjc_difffuzz::{archive, ast::Program, gen, grad, rules, run, shrink, teach, tidy};
 
 const USAGE: &str = "\
 usage:
@@ -16,6 +16,7 @@ usage:
   cjc-difffuzz probe FILE
   cjc-difffuzz cases --profile teacher|tidy --out FILE [--seed N] [--count N]
   cjc-difffuzz grad --out FILE [--seed N] [--count N]
+  cjc-difffuzz rules --out FILE
   cjc-difffuzz archive --profile P|all --out FILE [--seed N] [--count N]
 
 run    check seeds N, N+1, ... and print one minimized program per bug.
@@ -91,6 +92,10 @@ fn main() -> ExitCode {
         }),
         Some("cases") => cases(&args[1..]),
         Some("grad") => gradients(&args[1..]),
+        Some("rules") if args.len() == 3 && args[1] == "--out" => {
+            std::panic::set_hook(Box::new(|_| {}));
+            std::fs::write(&args[2], rules::all()).map_err(|e| format!("{}: {e}", args[2])).map(|_| false)
+        }
         Some("archive") => archive(&args[1..]),
         Some("probe") if args.len() == 2 => probe(Path::new(&args[1])),
         _ => Err(USAGE.into()),
@@ -144,7 +149,7 @@ fn gradients(args: &[String]) -> Result<bool, String> {
         };
         for d in bad {
             let what = d.split(':').next().unwrap_or("").to_string();
-            let size = g.case(&grad::Run { value: (vec![], vec![]), grads: vec![] }).len();
+            let size = g.case(&grad::Run { value: (vec![], vec![]), grads: vec![], hvps: vec![] }).len();
             let shown = format!("seed {seed}: {d}\n{g:?}");
             let e = found.entry((what, g.kernel())).or_insert((0, usize::MAX, String::new()));
             e.0 += 1;

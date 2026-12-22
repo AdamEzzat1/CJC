@@ -41,6 +41,9 @@ pub struct Graph {
     pub nodes: Vec<Node>,
     /// Gradient of the loss with respect to the last node.
     pub seed: Vec<f64>,
+    /// One direction per leaf for a Hessian-vector product (journal 0048);
+    /// empty for an input.
+    pub dirs: Vec<Vec<f64>>,
 }
 
 /// Every operation of `GradGraph`, with its weight.
@@ -345,6 +348,9 @@ pub fn generate(seed: u64) -> Option<Graph> {
     }
     let size = m.g.tensor(m.g.len() - 1).to_vec().len();
     let seed = (0..size).map(|_| m.number(false)).collect();
+    // Drawn last, so every earlier draw, and so every graph, is as before.
+    let wanted: Vec<(bool, usize)> = m.leaves.iter().map(|l| (l.param, l.data.len())).collect();
+    let dirs = wanted.into_iter().map(|(p, n)| if p { (0..n).map(|_| m.number(false)).collect() } else { vec![] }).collect();
     // Leaves first, then operations.
     let at = |i: usize| match m.kind[i] {
         (true, k) => k,
@@ -354,7 +360,7 @@ pub fn generate(seed: u64) -> Option<Graph> {
     for n in &mut nodes {
         n.args = n.args.iter().map(|&i| at(i)).collect();
     }
-    Some(Graph { leaves: m.leaves, nodes, seed })
+    Some(Graph { leaves: m.leaves, nodes, seed, dirs })
 }
 
 /// Equal unless the bits differ; every NaN counts as the same.
@@ -365,16 +371,13 @@ fn bits(t: &Tensor) -> (Vec<usize>, Vec<u64>) {
 
 type Bits = (Vec<usize>, Vec<u64>);
 
-/// `backward` adds into zeros, so it never gives -0.0; `backward_with_seed` may.
-fn plain_zero(g: Vec<Option<Bits>>) -> Vec<Option<Bits>> {
-    let fix = |b: u64| if b == (-0.0f64).to_bits() { 0 } else { b };
-    g.into_iter().map(|g| g.map(|(s, b)| (s, b.into_iter().map(fix).collect()))).collect()
-}
-
 pub struct Run {
     pub value: Bits,
     /// One per leaf; `None` for inputs.
     pub grads: Vec<Option<Bits>>,
+    /// `hvp` of the loss along `dirs`, one per leaf; `None` for inputs and
+    /// where it is an error (a value from outside the graph).
+    pub hvps: Vec<Option<Bits>>,
 }
 
 impl Graph {
@@ -416,11 +419,24 @@ impl Graph {
     }
 
     pub fn run(&self) -> Result<Run, String> {
-        guarded("backward", || {
+        let (value, grads) = guarded("backward", || {
             let (g, _) = self.backward();
             let out = self.leaves.len() + self.nodes.len() - 1;
-            Run { value: bits(&g.tensor(out)), grads: self.grads(&g) }
+            (bits(&g.tensor(out)), self.grads(&g))
+        })?;
+        // A panic here is reported by `check`.
+        let hvps = guarded("hvp", || {
+            let (g, loss) = self.backward();
+            (0..self.leaves.len()).map(|i| self.hvp(&g, loss, i).and_then(Result::ok).map(|(_, h)| bits(&h))).collect()
         })
+        .unwrap_or_else(|_| vec![None; self.leaves.len()]);
+        Ok(Run { value, grads, hvps })
+    }
+
+    /// `gradient_and_hvp` of leaf `i` along its direction; `None` for an input.
+    fn hvp(&self, g: &GradGraph, loss: usize, i: usize) -> Option<Result<(Tensor, Tensor), String>> {
+        let l = &self.leaves[i];
+        l.param.then(|| g.gradient_and_hvp(loss, i, &tensor(&l.shape, self.dirs[i].clone())))
     }
 
     /// CJC against itself: what must agree to the bit and does not.
@@ -442,10 +458,21 @@ impl Graph {
                 let out = g.len() - 1;
                 let seed = tensor(g.tensor(out).shape(), self.seed.clone());
                 g.backward_with_seed(out, &seed);
-                plain_zero(self.grads(&g))
+                self.grads(&g)
             }),
-            &plain_zero(want.grads.clone()),
+            // One backward pass since journal 0046, so the sign of zero agrees too.
+            &want.grads,
         );
+        // Forward-over-reverse carries the gradient as its value part.
+        same(&mut bad, "gradient_and_hvp and backward, leaf", guarded("gradient_and_hvp", || {
+            let (g, loss) = self.backward();
+            (0..self.leaves.len()).map(|i| match self.hvp(&g, loss, i) {
+                Some(Ok((grad, _))) => Some(bits(&grad)),
+                // A value from outside the graph: nothing to compare.
+                Some(Err(_)) => want.grads[i].clone(),
+                None => None,
+            }).collect()
+        }), &want.grads);
         // Gradients add up until `zero_grad`.
         let twice: Vec<Option<Bits>> = want.grads.iter().map(|g| {
             g.as_ref().map(|(s, b)| bits(&tensor(s, b.iter().map(|&b| 2.0 * f64::from_bits(b)).collect())))
@@ -545,9 +572,12 @@ impl Graph {
             )
         }).collect();
         let grads: Vec<String> = r.grads.iter().map(|g| g.as_ref().map_or("null".into(), t)).collect();
+        let dirs: Vec<String> = self.dirs.iter().map(|d| format!("[{}]", hex(&raw(d)))).collect();
+        let hvps: Vec<String> = r.hvps.iter().map(|g| g.as_ref().map_or("null".into(), t)).collect();
         format!(
-            "\"kernel\":\"{}\",\"leaves\":[{}],\"nodes\":[{}],\"seed\":[{}],\"value\":{},\"grads\":[{}]",
-            self.kernel(), leaves.join(","), nodes.join(","), hex(&raw(&self.seed)), t(&r.value), grads.join(",")
+            "\"kernel\":\"{}\",\"leaves\":[{}],\"nodes\":[{}],\"seed\":[{}],\"value\":{},\"grads\":[{}],\"dirs\":[{}],\"hvps\":[{}]",
+            self.kernel(), leaves.join(","), nodes.join(","), hex(&raw(&self.seed)), t(&r.value), grads.join(","),
+            dirs.join(","), hvps.join(",")
         )
     }
 
@@ -561,7 +591,7 @@ fn show(b: &Option<Bits>) -> String {
     format!("{:?} {s:?}", b.iter().map(|&b| f64::from_bits(b)).collect::<Vec<_>>())
 }
 
-fn guarded<T>(what: &str, f: impl FnOnce() -> T) -> Result<T, String> {
+pub(crate) fn guarded<T>(what: &str, f: impl FnOnce() -> T) -> Result<T, String> {
     catch_unwind(AssertUnwindSafe(f)).map_err(|p| {
         let text = p.downcast_ref::<String>().cloned().or(p.downcast_ref::<&str>().map(|s| s.to_string()));
         format!("{what} panicked: {}", text.unwrap_or_default().lines().next().unwrap_or(""))

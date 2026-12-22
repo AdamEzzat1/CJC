@@ -78,8 +78,8 @@ container, not inside `GradGraph`.
   wrapper around `zero_grad + backward + grad`-loop
 - `reforward(start, end)` — loop-based partial re-evaluation
 - `jacobian(out, param)` — for-loop over output dims, repeated `backward_with_seed`
-- `hessian_diag`, `hessian` — finite-diff over parameter dims
-- `double_backward` — finite-diff over parameter dims
+- `hessian_diag`, `hessian` — finite-diff over parameter dims (exact since journal 0048: one H·v per dim, ADR-0050)
+- `double_backward` — finite-diff over parameter dims (exact since journal 0048)
 - `vmap_forward(input, batch: &[Tensor]) -> Vec<usize>` — explicit batch loop
 
 These contain control flow that user code will write directly.

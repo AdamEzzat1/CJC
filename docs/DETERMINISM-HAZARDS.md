@@ -170,7 +170,8 @@ can change on a toolchain upgrade.
 
 `hessian`, `hessian_diag` and `double_backward` use central differences (`eps = 1e-5`): rel err
 3.50e-11 on `ebe9cf7` (Scholium sweep, ledger tip `4a46b93b…c01d7b`), and the "same" Hessian
-changes with `eps`. **Scholium job 0002.**
+changes with `eps`. **Scholium job 0002.** Fixed in journal 0048: forward-over-reverse, exact up to
+rounding, no step size (the `.cjcl` `hessian_diag` still accepts an `eps` and does not use it).
 
 ## H-11. Duplicated derivative formulas drift apart (D1 across code paths) — Confirmed (Scholium)
 
@@ -178,7 +179,8 @@ changes with `eps`. **Scholium job 0002.**
 (Scholium sweep on `ebe9cf7`, the 2 non-second-order failures). Fused and unfused paths carry
 separate copies. **Scholium job 0003.** Also job 0001 (sigmoid/tanh gradient tails), which the
 oracle case `sigmoid-grad-tail` reproduces through the language: `sigmoid'(-40) = 4.25e-18`
-(correct) but `sigmoid'(+40) = 0`.
+(correct) but `sigmoid'(+40) = 0`. Fixed in journals 0046 (one copy of each rule, one backward
+pass, fused equal to unfused to the bit) and 0047 (the sigmoid and tanh tails).
 
 ## H-12. View-unaware reductions (D1-correctness) — Confirmed (Scholium)
 

@@ -14,6 +14,7 @@ pub mod gen;
 pub mod grad;
 pub mod meta;
 pub mod rng;
+pub mod rules;
 pub mod run;
 pub mod shrink;
 pub mod stats;

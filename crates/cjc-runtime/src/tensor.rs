@@ -329,6 +329,16 @@ impl Tensor {
         self.buffer.set(offset, val)
     }
 
+    /// Call `f` with the elements in row-major order, borrowed without a copy
+    /// when the tensor is contiguous (as [`Tensor::to_vec`] otherwise).
+    pub fn with_slice<R>(&self, f: impl FnOnce(&[f64]) -> R) -> R {
+        if self.is_contiguous() {
+            let full = self.buffer.borrow_data();
+            return f(&full[..self.len()]);
+        }
+        f(&self.to_vec())
+    }
+
     /// Extract the raw data as a `Vec<f64>`, respecting strides and offset.
     pub fn to_vec(&self) -> Vec<f64> {
         if self.is_contiguous() {
@@ -1441,12 +1451,11 @@ impl Tensor {
 
     /// GELU activation (approximate): x * 0.5 * (1 + tanh(√(2/π) * (x + 0.044715 * x³)))
     pub fn gelu(&self) -> Tensor {
+        // One copy of the formula in the runtime (`kernel::gelu_raw`); the AD
+        // rule in `cjc_ad::rules` is tested against it bit for bit.
         let data = self.to_vec();
-        let sqrt_2_over_pi = (2.0_f64 / std::f64::consts::PI).sqrt();
-        let result: Vec<f64> = data.iter().map(|&x| {
-            let inner = sqrt_2_over_pi * (x + 0.044715 * x * x * x);
-            0.5 * x * (1.0 + inner.det_tanh())
-        }).collect();
+        let mut result = vec![0.0; data.len()];
+        kernel_fns::gelu_raw(&data, &mut result);
         Tensor::from_vec(result, &self.shape).unwrap()
     }
 

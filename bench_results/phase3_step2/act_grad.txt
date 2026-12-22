@@ -1,0 +1,7 @@
+12045 inputs; error in ulp of the 50-digit slope
+| Slope | Largest error | At x | Inputs over 4 ulp |
+|---|---|---|---|
+| sigmoid new | 3.15 | 17.380000000000003 | 0 |
+| sigmoid old | 9e+15 | 201.0133956395359 | 2762 |
+| tanh new | 3.07 | 1.739402139780303 | 0 |
+| tanh old | 9e+15 | 25.299999999999997 | 5490 |
