@@ -616,3 +616,11 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
   `b01737e` 141/141, ledger intact; 19/19 CAS specs pass (journal 0051).
 - **Scope:** the spec lists evidence, it does not re-check it. 10 ops have no Scholium record (the fuzzer checks them); the open
   findings are in its §4.
+
+### C-69 "Scholium accepts jobs 0001-0003 (sigmoid/tanh tails, exact second order, one copy per rule)"
+- **Verdict:** SUPPORTED in the Scholium scratch clone (`cjc-phase3-jobs`, `f62046c`); not yet in Scholium itself
+  (PR pending)
+- **As tested:** CJC `ebc0cfe`; 96, 144 and 361 records, all pass; gate attempt 2 `accept` under per-kind required
+  checks (owner decision 2026-12-21; attempt 1 `retry` with no failing check). Second-order records now include
+  determinism and H·v symmetry. Journal 0052.
+- **Scope:** job 0003's "one copy" criterion holds per crate, not across `cjc-ad` and `cjc-runtime`. Kani not run.

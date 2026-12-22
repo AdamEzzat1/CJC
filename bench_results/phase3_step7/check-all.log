@@ -1,0 +1,384 @@
+
+== Rust unit tests (scholium-core, scholium-check, scholium-fixes, scholium-tensor)
+warning: unused import: `crate::accumulator::BinnedAccumulatorF64`
+  --> C:\Users\adame\AppData\Local\Temp\claude\s\155465027669\scratchpad\cjc-ebc0cfe\crates\cjc-runtime\src\builtins.rs:16:5
+   |
+16 | use crate::accumulator::BinnedAccumulatorF64;
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable does not need to be mutable
+   --> C:\Users\adame\AppData\Local\Temp\claude\s\155465027669\scratchpad\cjc-ebc0cfe\crates\cjc-runtime\src\linalg.rs:634:13
+    |
+634 |         let mut lo = 0usize;
+    |             ----^^
+    |             |
+    |             help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: value assigned to `f` is never read
+   --> C:\Users\adame\AppData\Local\Temp\claude\s\155465027669\scratchpad\cjc-ebc0cfe\crates\cjc-runtime\src\distributions.rs:127:17
+    |
+127 |     let mut f = 1.0;
+    |                 ^^^ this value is reassigned later and never used
+...
+132 |     f = d;
+    |     ----- `f` is overwritten here before the previous value is read
+    |
+    = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable `total_n` is assigned to, but never used
+    --> C:\Users\adame\AppData\Local\Temp\claude\s\155465027669\scratchpad\cjc-ebc0cfe\crates\cjc-runtime\src\hypothesis.rs:1283:9
+     |
+1283 |     let mut total_n = 0usize;
+     |         ^^^^^^^^^^^
+     |
+     = note: consider using `_total_n` instead
+     = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: value assigned to `total_n` is never read
+    --> C:\Users\adame\AppData\Local\Temp\claude\s\155465027669\scratchpad\cjc-ebc0cfe\crates\cjc-runtime\src\hypothesis.rs:1291:9
+     |
+1291 |         total_n += z.len();
+     |         ^^^^^^^^^^^^^^^^^^
+     |
+     = help: maybe it is overwritten before being read?
+
+warning: associated function `givens_rotation` is never used
+    --> C:\Users\adame\AppData\Local\Temp\claude\s\155465027669\scratchpad\cjc-ebc0cfe\crates\cjc-runtime\src\linalg.rs:1492:8
+     |
+  25 | impl Tensor {
+     | ----------- associated function in this implementation
+...
+1492 |     fn givens_rotation(a: f64, b: f64) -> (f64, f64, f64) {
+     |        ^^^^^^^^^^^^^^^
+     |
+     = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: constant `DF_CV_TREND` is never used
+  --> C:\Users\adame\AppData\Local\Temp\claude\s\155465027669\scratchpad\cjc-ebc0cfe\crates\cjc-runtime\src\stationarity.rs:30:7
+   |
+30 | const DF_CV_TREND: &[(f64, f64)] = &[
+   |       ^^^^^^^^^^^
+
+warning: constant `KPSS_CV_TREND` is never used
+  --> C:\Users\adame\AppData\Local\Temp\claude\s\155465027669\scratchpad\cjc-ebc0cfe\crates\cjc-runtime\src\stationarity.rs:85:7
+   |
+85 | const KPSS_CV_TREND: &[(f64, f64)] = &[
+   |       ^^^^^^^^^^^^^
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+  --> C:\Users\adame\AppData\Local\Temp\claude\s\155465027669\scratchpad\cjc-ebc0cfe\crates\cjc-runtime\src\buffer.rs:89:24
+   |
+89 |     pub fn borrow_data(&self) -> Ref<Vec<T>> {
+   |                        ^^^^^     ^^^^^^^^^^^ the same lifetime is hidden here
+   |                        |
+   |                        the lifetime is elided here
+   |
+   = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+   = note: `#[warn(mismatched_lifetime_syntaxes)]` on by default
+help: use `'_` for type paths
+   |
+89 |     pub fn borrow_data(&self) -> Ref<'_, Vec<T>> {
+   |                                      +++
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+  --> C:\Users\adame\AppData\Local\Temp\claude\s\155465027669\scratchpad\cjc-ebc0cfe\crates\cjc-runtime\src\buffer.rs:95:28
+   |
+95 |     pub fn borrow_data_mut(&self) -> RefMut<Vec<T>> {
+   |                            ^^^^^     ^^^^^^^^^^^^^^ the same lifetime is hidden here
+   |                            |
+   |                            the lifetime is elided here
+   |
+   = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+help: use `'_` for type paths
+   |
+95 |     pub fn borrow_data_mut(&self) -> RefMut<'_, Vec<T>> {
+   |                                             +++
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+   --> C:\Users\adame\AppData\Local\Temp\claude\s\155465027669\scratchpad\cjc-ebc0cfe\crates\cjc-runtime\src\tensor_dtype.rs:319:25
+    |
+319 |     pub fn borrow_bytes(&self) -> Ref<Vec<u8>> {
+    |                         ^^^^^     ^^^^^^^^^^^^ the same lifetime is hidden here
+    |                         |
+    |                         the lifetime is elided here
+    |
+    = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+help: use `'_` for type paths
+    |
+319 |     pub fn borrow_bytes(&self) -> Ref<'_, Vec<u8>> {
+    |                                       +++
+
+
+running 13 tests
+.............
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 16 tests
+................
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+
+running 12 tests
+............
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+
+
+running 10 tests
+..........
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+== Build the scholium CLI against C:/Users/adame/AppData/Local/Temp/claude/s/155465027669/scratchpad/cjc-ebc0cfe
+warning: unused import: `crate::accumulator::BinnedAccumulatorF64`
+  --> C:\Users\adame\AppData\Local\Temp\claude\s\155465027669\scratchpad\cjc-ebc0cfe\crates\cjc-runtime\src\builtins.rs:16:5
+   |
+16 | use crate::accumulator::BinnedAccumulatorF64;
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable does not need to be mutable
+   --> C:\Users\adame\AppData\Local\Temp\claude\s\155465027669\scratchpad\cjc-ebc0cfe\crates\cjc-runtime\src\linalg.rs:634:13
+    |
+634 |         let mut lo = 0usize;
+    |             ----^^
+    |             |
+    |             help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: value assigned to `f` is never read
+   --> C:\Users\adame\AppData\Local\Temp\claude\s\155465027669\scratchpad\cjc-ebc0cfe\crates\cjc-runtime\src\distributions.rs:127:17
+    |
+127 |     let mut f = 1.0;
+    |                 ^^^ this value is reassigned later and never used
+...
+132 |     f = d;
+    |     ----- `f` is overwritten here before the previous value is read
+    |
+    = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable `total_n` is assigned to, but never used
+    --> C:\Users\adame\AppData\Local\Temp\claude\s\155465027669\scratchpad\cjc-ebc0cfe\crates\cjc-runtime\src\hypothesis.rs:1283:9
+     |
+1283 |     let mut total_n = 0usize;
+     |         ^^^^^^^^^^^
+     |
+     = note: consider using `_total_n` instead
+     = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: value assigned to `total_n` is never read
+    --> C:\Users\adame\AppData\Local\Temp\claude\s\155465027669\scratchpad\cjc-ebc0cfe\crates\cjc-runtime\src\hypothesis.rs:1291:9
+     |
+1291 |         total_n += z.len();
+     |         ^^^^^^^^^^^^^^^^^^
+     |
+     = help: maybe it is overwritten before being read?
+
+warning: associated function `givens_rotation` is never used
+    --> C:\Users\adame\AppData\Local\Temp\claude\s\155465027669\scratchpad\cjc-ebc0cfe\crates\cjc-runtime\src\linalg.rs:1492:8
+     |
+  25 | impl Tensor {
+     | ----------- associated function in this implementation
+...
+1492 |     fn givens_rotation(a: f64, b: f64) -> (f64, f64, f64) {
+     |        ^^^^^^^^^^^^^^^
+     |
+     = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: constant `DF_CV_TREND` is never used
+  --> C:\Users\adame\AppData\Local\Temp\claude\s\155465027669\scratchpad\cjc-ebc0cfe\crates\cjc-runtime\src\stationarity.rs:30:7
+   |
+30 | const DF_CV_TREND: &[(f64, f64)] = &[
+   |       ^^^^^^^^^^^
+
+warning: constant `KPSS_CV_TREND` is never used
+  --> C:\Users\adame\AppData\Local\Temp\claude\s\155465027669\scratchpad\cjc-ebc0cfe\crates\cjc-runtime\src\stationarity.rs:85:7
+   |
+85 | const KPSS_CV_TREND: &[(f64, f64)] = &[
+   |       ^^^^^^^^^^^^^
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+  --> C:\Users\adame\AppData\Local\Temp\claude\s\155465027669\scratchpad\cjc-ebc0cfe\crates\cjc-runtime\src\buffer.rs:89:24
+   |
+89 |     pub fn borrow_data(&self) -> Ref<Vec<T>> {
+   |                        ^^^^^     ^^^^^^^^^^^ the same lifetime is hidden here
+   |                        |
+   |                        the lifetime is elided here
+   |
+   = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+   = note: `#[warn(mismatched_lifetime_syntaxes)]` on by default
+help: use `'_` for type paths
+   |
+89 |     pub fn borrow_data(&self) -> Ref<'_, Vec<T>> {
+   |                                      +++
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+  --> C:\Users\adame\AppData\Local\Temp\claude\s\155465027669\scratchpad\cjc-ebc0cfe\crates\cjc-runtime\src\buffer.rs:95:28
+   |
+95 |     pub fn borrow_data_mut(&self) -> RefMut<Vec<T>> {
+   |                            ^^^^^     ^^^^^^^^^^^^^^ the same lifetime is hidden here
+   |                            |
+   |                            the lifetime is elided here
+   |
+   = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+help: use `'_` for type paths
+   |
+95 |     pub fn borrow_data_mut(&self) -> RefMut<'_, Vec<T>> {
+   |                                             +++
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+   --> C:\Users\adame\AppData\Local\Temp\claude\s\155465027669\scratchpad\cjc-ebc0cfe\crates\cjc-runtime\src\tensor_dtype.rs:319:25
+    |
+319 |     pub fn borrow_bytes(&self) -> Ref<Vec<u8>> {
+    |                         ^^^^^     ^^^^^^^^^^^^ the same lifetime is hidden here
+    |                         |
+    |                         the lifetime is elided here
+    |
+    = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+help: use `'_` for type paths
+    |
+319 |     pub fn borrow_bytes(&self) -> Ref<'_, Vec<u8>> {
+    |                                       +++
+
+warning: variable does not need to be mutable
+  --> crates\scholium-cjc\src\second_order.rs:64:14
+   |
+64 |         let (mut g, p, loss) = build(&x);
+   |              ----^
+   |              |
+   |              help: remove this `mut`
+   |
+   = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable does not need to be mutable
+  --> crates\scholium-cjc\src\second_order.rs:83:14
+   |
+83 |         let (mut g, p, loss) = build(&x);
+   |              ----^
+   |              |
+   |              help: remove this `mut`
+
+warning: variable does not need to be mutable
+  --> crates\scholium-cjc\src\second_order.rs:91:14
+   |
+91 |         let (mut g, p, loss) = build(&x);
+   |              ----^
+   |              |
+   |              help: remove this `mut`
+
+
+== Sweep cjc-ad (gradcheck, adjoint test, determinism, backward consistency, second order)
+sweep: 141 records — 141 pass, 0 fail, 0 error. Wrote reports/latest\sweep.json and reports/latest\sweep.md
+{"error":0,"fail":0,"pass":141,"records":141,"report_json":"reports/latest\\sweep.json","report_md":"reports/latest\\sweep.md","seed":20261117,"subject_revision":"ebc0cfe1e61e6cd8720b3d9eaf52d4ed30b0e2df"}
+
+== Tensor sweep (forward correctness, views, reductions, matmul, edge shapes)
+tensor-sweep: 409 checks in 8 families, 1 not passing. Wrote reports/latest\tensor-sweep.json and reports/latest\tensor-sweep.md
+{"checks":409,"not_passing":1,"report_md":"reports/latest\\tensor-sweep.md","seed":20261117,"subject_revision":"ebc0cfe1e61e6cd8720b3d9eaf52d4ed30b0e2df"}
+FAIL: tensor sweep has failing checks (see reports/latest/tensor-sweep.md)
+
+== CAS: every spec's VJP is the derivative of its forward formula
+pass   abs: claimed VJP equals ybar * d(forward) symbolically
+pass   cos: claimed VJP equals ybar * d(forward) symbolically
+pass   div: claimed VJP equals ybar * d(forward) symbolically
+pass   elu: claimed VJP equals ybar * d(forward) symbolically
+pass   exp: claimed VJP equals ybar * d(forward) symbolically
+pass   gelu: claimed VJP equals ybar * d(forward) symbolically
+pass   ln: claimed VJP equals ybar * d(forward) symbolically
+pass   log2: claimed VJP equals ybar * d(forward) symbolically
+pass   mul: claimed VJP equals ybar * d(forward) symbolically
+pass   pow: claimed VJP equals ybar * d(forward) symbolically
+pass   selu: claimed VJP equals ybar * d(forward) symbolically
+pass   sigmoid: claimed VJP equals ybar * d(forward) numerically at 50 digits (simplify was inconclusive)
+pass   silu: claimed VJP equals ybar * d(forward) symbolically
+pass   sin: claimed VJP equals ybar * d(forward) symbolically
+pass   sqrt: claimed VJP equals ybar * d(forward) symbolically
+pass   tanh: claimed VJP equals ybar * d(forward) numerically at 50 digits (simplify was inconclusive)
+pass   gelu_stable: claimed VJP equals ybar * d(forward) symbolically
+
+== Stability probes (forward and gradient, condition-aware)
+Pass  elu: worst error 0 ulps, within 4 ulps x condition number at every point (rel 0.00e0)
+Pass  d/dx elu: worst error 0 ulps, within 4 ulps x condition number at every point (rel 0.00e0)
+Pass  exp: worst error 0 ulps, within 4 ulps x condition number at every point (rel 0.00e0)
+Pass  d/dx exp: worst error 0 ulps, within 4 ulps x condition number at every point (rel 0.00e0)
+Fail  gelu: 5 point(s) exceed 4 ulps x condition number; worst error 4054502521738645482 ulps (rel 1.00e0)
+FAIL: stability gelu forward
+Fail  d/dx gelu: 5 point(s) exceed 4 ulps x condition number; worst error 4075004502648718721 ulps (rel 1.00e0)
+FAIL: stability gelu gradient
+Pass  ln: worst error 0 ulps, within 4 ulps x condition number at every point (rel 0.00e0)
+Pass  d/dx ln: worst error 0 ulps, within 4 ulps x condition number at every point (rel 0.00e0)
+Pass  log2: worst error 0 ulps, within 4 ulps x condition number at every point (rel 0.00e0)
+Pass  d/dx log2: worst error 1 ulps, within 4 ulps x condition number at every point (rel 2.06e-16)
+Pass  selu: worst error 2 ulps, within 4 ulps x condition number at every point (rel 2.24e-16)
+Pass  d/dx selu: worst error 2 ulps, within 4 ulps x condition number at every point (rel 2.53e-16)
+Pass  sigmoid: worst error 1 ulps, within 4 ulps x condition number at every point (rel 1.81e-16)
+Pass  d/dx sigmoid: worst error 0 ulps, within 4 ulps x condition number at every point (rel 0.00e0)
+Pass  silu: worst error 1 ulps, within 4 ulps x condition number at every point (rel 1.45e-16)
+Pass  d/dx silu: worst error 2 ulps, within 4 ulps x condition number at every point (rel 4.08e-16)
+Pass  sqrt: worst error 0 ulps, within 4 ulps x condition number at every point (rel 0.00e0)
+Pass  d/dx sqrt: worst error 1 ulps, within 4 ulps x condition number at every point (rel 1.57e-16)
+Pass  tanhact: worst error 0 ulps, within 4 ulps x condition number at every point (rel 0.00e0)
+Pass  d/dx tanhact: worst error 1 ulps, within 4 ulps x condition number at every point (rel 1.41e-16)
+
+== Lean: core rules (broadcast, VJP composition, linearity, fan-out)
+✔ [2/12] Built ScholiumProofs.Sum (29s)
+✔ [4/12] Built ScholiumProofs.Broadcast (1.4s)
+✔ [6/12] Built ScholiumProofs.Vjp (1.4s)
+✔ [8/12] Built ScholiumProofs.Tensor (1.6s)
+✔ [10/12] Built ScholiumProofs (1.4s)
+Build completed successfully (12 jobs).
+
+== Kani: bounded proofs for sum_to_shape
+
+== Julia oracle
+wrote reports/latest/oracle/gelu.jl
+wrote 9 forward and gradient reference points
+Fail  gelu: 5 point(s) exceed 4 ulps x condition number; worst error 4054502521738645482 ulps (rel 1.00e0)
+FAIL: julia oracle gelu forward
+Fail  d/dx gelu: 5 point(s) exceed 4 ulps x condition number; worst error 4075004502648718721 ulps (rel 1.00e0)
+FAIL: julia oracle gelu gradient
+wrote reports/latest/oracle/elu.jl
+wrote 7 forward and gradient reference points
+Pass  elu: worst error 0 ulps, within 4 ulps x condition number at every point (rel 0.00e0)
+Pass  d/dx elu: worst error 0 ulps, within 4 ulps x condition number at every point (rel 0.00e0)
+wrote reports/latest/oracle/selu.jl
+wrote 7 forward and gradient reference points
+Pass  selu: worst error 2 ulps, within 4 ulps x condition number at every point (rel 2.24e-16)
+Pass  d/dx selu: worst error 2 ulps, within 4 ulps x condition number at every point (rel 2.53e-16)
+
+== Exact accumulator vs CPython math.fsum
+300 cases, 0 mismatches with math.fsum
+
+== Ledger integrity
+ledger intact: 452 entries
+{"entries":452,"intact":true}
+
+Ran:     unit tests sweep tensor sweep CAS stability Lean Julia oracle fsum cross-check
+Skipped: Kani (cargo install --locked kani-verifier && cargo kani setup)
+Skipped checks are NOT passes. Do not report them as verified.
+EXIT 1
