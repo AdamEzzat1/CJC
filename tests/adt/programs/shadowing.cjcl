@@ -1,0 +1,9 @@
+// A variant name in a pattern is always the variant, even against a non-enum value;
+// any other name binds.
+enum Color { Red, Green }
+print(match 7 { Red => 1, x => x });
+print(match 7 { y => y + 1 });
+print(match 5 { None => 1, _ => 2 });
+print(match Green { Red => 1, other => 2 });
+let red = 10;
+print(match Red { red => 3 });

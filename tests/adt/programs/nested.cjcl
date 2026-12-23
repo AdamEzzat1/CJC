@@ -1,0 +1,20 @@
+enum Inner { A, B }
+enum Outer { X(Inner), Y(i64, Inner), Z }
+fn f(o: Outer) -> i64 {
+    match o {
+        X(A) => 1,
+        X(B) => 2,
+        Y(0, A) => 30,
+        Y(n, B) => 40 + n,
+        Y(n, _) => 50 + n,
+        Z => 6,
+    }
+}
+print(f(X(A)));
+print(f(X(B)));
+print(f(Y(0, A)));
+print(f(Y(2, B)));
+print(f(Y(3, A)));
+print(f(Z));
+print(match Some(Some(3)) { Some(Some(n)) => n, Some(None) => -1, None => -2 });
+print(match Some(None) { Some(Some(n)) => n, Some(None) => -1, None => -2 });

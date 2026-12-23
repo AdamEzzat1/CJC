@@ -1297,7 +1297,7 @@ impl Interpreter {
             ExprKind::Match { scrutinee, arms } => {
                 let scrut_val = self.eval_expr(scrutinee)?;
                 for arm in arms {
-                    if let Some(bindings) = Self::match_pattern(&arm.pattern, &scrut_val) {
+                    if let Some(bindings) = Self::match_pattern(&self.variant_to_enum, &arm.pattern, &scrut_val) {
                         self.push_scope();
                         for (name, val) in bindings {
                             self.define(&name, val);
@@ -1441,31 +1441,25 @@ impl Interpreter {
     }
 
     /// Try to match a value against a pattern. Returns Some(bindings) on match.
+    ///
+    /// `variants` is every declared variant name (prelude and user enums). A bare name
+    /// that is a variant is a unit-variant pattern, never a binding, as in HIR's
+    /// `lower_pattern` (crates/cjc-hir/src/lib.rs): it matches only that variant with no
+    /// fields, and never a non-enum value. (Before DAPP Phase 4 step 6 only `None` was
+    /// treated so, and even it bound a non-enum value: finding F1.)
     fn match_pattern(
+        variants: &BTreeMap<String, String>,
         pattern: &cjc_ast::Pattern,
         value: &Value,
     ) -> Option<Vec<(String, Value)>> {
         use cjc_ast::PatternKind;
         match &pattern.kind {
             PatternKind::Wildcard => Some(vec![]),
-            PatternKind::Binding(id) => {
-                // Check for well-known unit variant names that should match
-                // rather than bind (e.g., None, Ok, Err used as unit patterns)
-                let known_unit_variants = ["None"];
-                if known_unit_variants.contains(&id.name.as_str()) {
-                    // Treat as a variant pattern match
-                    match value {
-                        Value::Enum { variant, fields, .. }
-                            if variant == &id.name && fields.is_empty() =>
-                        {
-                            return Some(vec![]);
-                        }
-                        Value::Enum { .. } => return None,
-                        _ => {} // Fall through to normal binding for non-enum values
-                    }
-                }
-                Some(vec![(id.name.clone(), value.clone())])
-            }
+            PatternKind::Binding(id) if variants.contains_key(&id.name) => match value {
+                Value::Enum { variant, fields, .. } if variant == &id.name && fields.is_empty() => Some(vec![]),
+                _ => None,
+            },
+            PatternKind::Binding(id) => Some(vec![(id.name.clone(), value.clone())]),
             PatternKind::LitInt(v) => match value {
                 Value::Int(i) if i == v => Some(vec![]),
                 _ => None,
@@ -1486,7 +1480,7 @@ impl Interpreter {
                 Value::Tuple(vals) if pats.len() == vals.len() => {
                     let mut all = Vec::new();
                     for (p, v) in pats.iter().zip(vals.iter()) {
-                        match Self::match_pattern(p, v) {
+                        match Self::match_pattern(variants, p, v) {
                             Some(bindings) => all.extend(bindings),
                             None => return None,
                         }
@@ -1504,7 +1498,7 @@ impl Interpreter {
                     for f in fields {
                         let field_val = val_fields.get(&f.name.name)?;
                         if let Some(ref p) = f.pattern {
-                            match Self::match_pattern(p, field_val) {
+                            match Self::match_pattern(variants, p, field_val) {
                                 Some(bindings) => all.extend(bindings),
                                 None => return None,
                             }
@@ -1535,7 +1529,7 @@ impl Interpreter {
                     }
                     let mut all = Vec::new();
                     for (pat, val) in fields.iter().zip(val_fields.iter()) {
-                        match Self::match_pattern(pat, val) {
+                        match Self::match_pattern(variants, pat, val) {
                             Some(bindings) => all.extend(bindings),
                             None => return None,
                         }

@@ -1,0 +1,13 @@
+enum Shape { Circle(f64), Rect(f64, f64), Empty }
+fn area(s: Shape) -> f64 {
+    match s {
+        Circle(r) => 3.0 * r * r,
+        Rect(w, h) => w * h,
+        Empty => 0.0,
+    }
+}
+print(area(Circle(2.0)));
+print(area(Rect(3.0, 4.5)));
+print(area(Empty));
+print(match Rect(1.0, 2.0) { Rect(1.0, h) => h, Rect(w, _) => w, _ => -1.0 });
+print(match Rect(5.0, 2.0) { Rect(1.0, h) => h, Rect(w, _) => w, _ => -1.0 });

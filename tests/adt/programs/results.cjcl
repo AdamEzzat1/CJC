@@ -1,0 +1,12 @@
+fn safe_div(a: i64, b: i64) -> Any {
+    if b == 0 { Err("div by zero") } else { Ok(a / b) }
+}
+fn show(r: Any) -> i64 {
+    match r {
+        Ok(v) => v,
+        Err(_) => -1,
+    }
+}
+print(show(safe_div(7, 2)));
+print(show(safe_div(7, 0)));
+print(match Ok(Some(4)) { Ok(Some(n)) => n, Ok(None) => 0, Err(_) => -1 });

@@ -669,3 +669,20 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
   7 of 7 caught (3 in the e-graph, 4 in the conditions). Journal 0057.
 - **Scope:** random inputs, not all inputs. The matcher property is relative to `optimize::static_kind`,
   `is_int_total` and `is_trivial_operand`; their link to the runtime is C-72 and C-73.
+
+### C-75 "`cjc-eval` and MIR agree on unit-variant patterns" (finding F1 fixed)
+- **Verdict:** SUPPORTED by tests
+- **As tested:** `tests/adt/` runs six ADT programs in eval, MIR and optimized MIR against hand-worked output;
+  with the old eval, 3 fail in eval only. AST scan of all 184 tracked programs: none uses a bare variant name as a
+  pattern, so no tracked output changes. Journal 0058.
+- **Scope:** changes eval's output for programs matching on unit variants other than `None`, or on `None`
+  against a non-enum value: they now print what MIR printed.
+
+### C-76 "`cjcl check` finds every missing case of a `match` and every unreachable arm"
+- **Verdict:** SUPPORTED by tests (Maranget's algorithm, JFP 2007; not proved for CJC's implementation)
+- **As tested:** `tests/adt/exhaustiveness.rs`, 11 tests with nested variants, tuples, structs, records,
+  booleans, integers, a recursive enum, `Any` scrutinees and signed-zero literals; 8 fail on the old flat check.
+  No new diagnostic on the 184 tracked programs. Journal 0058.
+- **Scope:** no guards in CJC. Types come from the checker or are inferred from patterns; a pattern on an
+  unknown struct is treated as a constructor of its own. The checker runs in `check`, `ci` and `doctor`, not
+  in `run`.

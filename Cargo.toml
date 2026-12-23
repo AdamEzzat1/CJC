@@ -298,5 +298,9 @@ name = "state_space_tests"
 path = "tests/state_space_tests/mod.rs"
 
 [[test]]
+name = "adt"
+path = "tests/adt/mod.rs"
+
+[[test]]
 name = "final_phase_hardening_before_vm"
 path = "tests/final_phase_hardening_before_vm/mod.rs"
