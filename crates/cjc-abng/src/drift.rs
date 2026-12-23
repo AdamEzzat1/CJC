@@ -133,6 +133,11 @@ impl DriftBaseline {
         let mut acc = KahanAccumulatorF64::new();
         for i in 0..dz {
             let z = (mu_now[i] - mu_base[i]) / std_base[i].max(STD_FLOOR);
+            if z.is_nan() {
+                // Both the shift and the baseline std overflowed: the shift is beyond
+                // f64::MAX, so the drift is not small. Saturate, as density does.
+                return Ok(f64::INFINITY);
+            }
             acc.add(z * z);
         }
         Ok((acc.finalize() / dz as f64).sqrt())
@@ -198,6 +203,17 @@ mod tests {
         // Same tracker, same mean → drift = 0.
         let s = b.drift_score(&t).unwrap();
         assert!(s.abs() < 1e-12);
+    }
+
+    #[test]
+    fn drift_saturates_when_shift_and_std_both_overflow() {
+        let mut base = DensityTracker::new(1);
+        base.observe_batch(&[f64::MAX, f64::MAX / 4.0]).unwrap();
+        let b = DriftBaseline::from_density(&base).unwrap();
+        assert!(b.std.to_vec()[0].is_infinite(), "precondition: std overflowed");
+        let mut now = DensityTracker::new(1);
+        now.observe_batch(&[f64::MIN, f64::MIN]).unwrap();
+        assert_eq!(b.drift_score(&now).unwrap(), f64::INFINITY);
     }
 
     #[test]
