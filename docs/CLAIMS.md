@@ -640,7 +640,10 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
   deterministic random cases; saturation independent of rule order on egg's division example; node-limited runs
   repeat bit for bit; every explanation in the saturated example replays as rule instances and congruences.
   Mutations of rebuild: 3 of 4 caught, the fourth shown equivalent. Journal 0054.
-- **Scope:** generic over any totally ordered operator type; not yet bound to MIR (step 3). No performance claim.
+- **Scope:** generic over any totally ordered operator type. No performance claim.
+- **On MIR (step 7):** the proof of every rewrite the `egraph` pass makes on 10,000 seeded random trees replays (773
+  trees changed, 811 rule steps); two mutations of the recorded reason are caught. Rule steps are checked up to
+  equalities already in the graph. Journal 0055, step 7 addendum.
 
 ### C-72 "The `egraph` pass gives the same results as today's pipeline, bit for bit"
 - **Verdict:** SUPPORTED by tests (differential; not proved)

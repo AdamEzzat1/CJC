@@ -136,3 +136,28 @@ Step 5's matcher property found a hole in this gate: with R5's condition weakene
 `2 * 1.0` became the Int 2, and nothing failed, because `print` shows the Float `2.0` as `2`. A 13th
 targeted program now divides after the rewrite (`(7 * 1.0) / 2`: 3.5 as a Float, 3 as an Int), and the
 gate catches that mutation of R3, R5 and R7. Journal 0057.
+
+## Addendum (2026-12-22, step 7): the proof chain of a rewrite
+
+The program asks every rewrite to record its proof chain and the journal to cite it. Step 2 recorded the reasons, but
+nothing showed a chain for a MIR rewrite. This is one, for `((2 + 3) * 1 - 0) < 7`, which the pass turns into
+`(2 + 3) < 7`:
+
+```
+Sub(Mul(Add(2, 3), 1), 0) = Mul(Add(2, 3), 1)  [R2 x-0]
+Mul(Add(2, 3), 1) = Add(2, 3)                  [R4 x*1]
+```
+
+The `<` on top is congruence: its left side is replaced by something equal. `egraph_pass.rs` pins this chain
+(`the_cited_explanation`), and `every_rewrite_the_pass_makes_has_a_replayable_proof` replays the proof of every
+rewrite on 10,000 seeded random trees: 773 trees change, 811 rule steps, each an instance of the named rule with its
+condition true. A tree changes exactly when its proof uses a rule.
+
+**A trap found on the way.** The first version of the test called `explain(root, result)` and got an empty chain.
+Ids name nodes, not terms: once `x * 1 = x`, `(x * 1) < 7` and `x < 7` are the same node, so there is nothing to
+explain at the top and the rewrite is one level down. A proof of a whole term has to explain each child as well.
+Counted the wrong way, only 96 of the 773 changed trees seemed to change. `explain`'s documentation now says so.
+
+**Mutations** of the recorded reason, both caught by both tests: every union blamed on the first rule; rule unions
+recorded as congruence. **Limits:** a rule step is checked up to equalities already in the graph (its operands may be
+any equal form), and proofs are checked in tests, not printed or stored by a compile.

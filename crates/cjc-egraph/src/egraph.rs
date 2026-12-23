@@ -315,6 +315,9 @@ impl<O: Clone + Ord + Debug> EGraph<O> {
 
     /// Why `a` and `b` are equal: a chain of steps from `a` to `b`, each a given fact, a
     /// rule instance or a congruence. `None` if they are not in one class.
+    ///
+    /// Ids name nodes, not terms: once `p = q`, `f(p)` and `f(q)` are one node and their
+    /// chain is empty. To explain a whole term, explain each child against its own id too.
     pub fn explain(&self, a: Id, b: Id) -> Option<Vec<Step>> {
         if self.find(a) != self.find(b) {
             return None;

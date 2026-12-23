@@ -513,6 +513,7 @@ mod tests {
 #[cfg(test)]
 mod properties {
     use super::*;
+    use cjc_egraph::Why;
     use crate::optimize::{is_int_total, is_trivial_operand, static_kind, StaticKind};
 
     /// SplitMix64, as in `cjc-repro`.
@@ -734,5 +735,137 @@ mod properties {
         let never: Vec<&String> = names.iter().zip(&per_rule).filter(|(_, &n)| n == 0).map(|(r, _)| r).collect();
         eprintln!("accepted matches per rule {per_rule:?}, subtrees checked {checked}");
         assert!(never.is_empty() && checked > 20_000, "rules that never fired: {never:?}");
+    }
+
+    /// Saturate `e`'s e-graph; returns it with the root and the extracted tree.
+    fn saturated(e: &MirExpr) -> (EGraph<MOp>, Id, RecExpr<MOp>) {
+        let mut eg = EGraph::new();
+        let root = add_tree(&mut eg, e, &mut Vec::new());
+        saturate(&mut eg, &rules(), Limits::default());
+        let (_, best) = extract(&eg, root, &MirCost);
+        (eg, root, best)
+    }
+
+    /// The node as text, by its children as first added.
+    fn show(eg: &EGraph<MOp>, id: Id) -> String {
+        let n = eg.node(id);
+        let kid = |i: usize| show(eg, n.children[i]);
+        match &n.op {
+            MOp::Int(v) => v.to_string(),
+            MOp::Float(b) => format!("{:?}", f64::from_bits(*b)),
+            MOp::Bool(b) => b.to_string(),
+            MOp::Opaque(k, _) => format!("leaf{k}"),
+            MOp::Un(c) => format!("{:?}({})", UNOPS[*c as usize], kid(0)),
+            MOp::Bin(c) => format!("{:?}({}, {})", BINOPS[*c as usize], kid(0), kid(1)),
+        }
+    }
+
+    /// Check the proof that `a = b` and write it to `out`, indented by `depth`. A rule step
+    /// must be an instance of that rule, in one direction, with its condition true; a
+    /// congruence step must join equal operators whose children are proved equal in turn.
+    /// Returns the number of rule steps.
+    fn replay(eg: &EGraph<MOp>, table: &[Rewrite<MOp>], a: Id, b: Id, depth: usize, out: &mut Vec<String>) -> usize {
+        let steps = eg.explain(a, b).expect("equal nodes have an explanation");
+        let (mut at, mut used) = (a, 0);
+        for s in &steps {
+            assert_eq!(s.from, at, "the chain is connected");
+            at = s.to;
+            let line = |why: &str| format!("{}{} = {}  [{why}]", "  ".repeat(depth), show(eg, s.from), show(eg, s.to));
+            match &s.why {
+                Why::Rule(name) => {
+                    let r = table.iter().find(|r| &r.name == name).expect("a rule of the pass");
+                    let instance = |l: Id, rhs: Id| {
+                        r.lhs.match_node(eg, eg.node(l), &Subst::new()).iter().any(|sub| {
+                            let mut probe = eg.clone();
+                            let made = r.rhs.instantiate(&mut probe, sub);
+                            let same_op = match &r.rhs {
+                                Pattern::Node(op, _) => *op == eg.node(rhs).op,
+                                Pattern::Var(_) => true,
+                            };
+                            r.condition.as_ref().map_or(true, |c| c(eg, sub)) && same_op && probe.find(made) == probe.find(rhs)
+                        })
+                    };
+                    assert!(instance(s.from, s.to) || instance(s.to, s.from), "not an instance: {}", line(name));
+                    out.push(line(name));
+                    used += 1;
+                }
+                Why::Congruence => {
+                    let (p, q) = (eg.node(s.from).clone(), eg.node(s.to).clone());
+                    assert_eq!((&p.op, p.children.len()), (&q.op, q.children.len()), "{}", line("congruence"));
+                    out.push(line("congruence"));
+                    for (&x, &y) in p.children.iter().zip(&q.children) {
+                        used += replay(eg, table, x, y, depth + 1, out);
+                    }
+                }
+                Why::Given(g) => panic!("the pass states no facts of its own: {g}"),
+            }
+        }
+        assert_eq!(at, b, "the chain ends at the result");
+        used
+    }
+
+    /// Check the proof that node `a`, read as the term it was added as, equals entry `t` of
+    /// the extracted tree. `explain` alone is not enough: `x * 1 < 7` and `x < 7` are one
+    /// node once `x * 1 = x`, so their chain is empty and the rewrite is in the children.
+    fn prove(eg: &EGraph<MOp>, table: &[Rewrite<MOp>], a: Id, best: &RecExpr<MOp>, t: usize, depth: usize, out: &mut Vec<String>) -> usize {
+        fn class_of(eg: &EGraph<MOp>, best: &RecExpr<MOp>, t: usize) -> Id {
+            let kids = best.nodes[t].children.iter().map(|c| class_of(eg, best, c.0 as usize)).collect();
+            eg.lookup(&Node::new(best.nodes[t].op.clone(), kids)).expect("the extracted tree is in the e-graph")
+        }
+        let at = class_of(eg, best, t);
+        let mut used = replay(eg, table, a, at, depth, out);
+        assert_eq!(eg.node(at).op, best.nodes[t].op);
+        for (&x, c) in eg.node(at).children.iter().zip(&best.nodes[t].children) {
+            used += prove(eg, table, x, best, c.0 as usize, depth + 1, out);
+        }
+        used
+    }
+
+    fn show_tree(best: &RecExpr<MOp>, t: usize) -> String {
+        let mut plain = EGraph::new();
+        let mut ids: Vec<Id> = Vec::new();
+        for n in &best.nodes[..=t] {
+            ids.push(plain.add(Node::new(n.op.clone(), n.children.iter().map(|c| ids[c.0 as usize]).collect())));
+        }
+        show(&plain, ids[t])
+    }
+
+    /// The proof chain journal 0055 cites.
+    #[test]
+    fn the_cited_explanation() {
+        let bin = |op, l, r| MirExpr { kind: MirExprKind::Binary { op, left: Box::new(l), right: Box::new(r) } };
+        let int = |n| MirExpr { kind: MirExprKind::IntLit(n) };
+        // ((2 + 3) * 1 - 0) < 7
+        let e = bin(BinOp::Mul, bin(BinOp::Add, int(2), int(3)), int(1));
+        let e = bin(BinOp::Lt, bin(BinOp::Sub, e, int(0)), int(7));
+        let (eg, root, best) = saturated(&e);
+        let mut out = Vec::new();
+        prove(&eg, &rules(), root, &best, best.nodes.len() - 1, 0, &mut out);
+        assert_eq!(show_tree(&best, best.nodes.len() - 1), "Lt(Add(2, 3), 7)");
+        assert_eq!(
+            out,
+            [
+                "  Sub(Mul(Add(2, 3), 1), 0) = Mul(Add(2, 3), 1)  [R2 x-0]",
+                "  Mul(Add(2, 3), 1) = Add(2, 3)  [R4 x*1]",
+            ]
+        );
+    }
+
+    #[test]
+    fn every_rewrite_the_pass_makes_has_a_replayable_proof() {
+        let (table, mut rng) = (rules(), Rng(20261222));
+        let (mut changed, mut steps) = (0usize, 0usize);
+        for _ in 0..10_000 {
+            let tree = gen(&mut rng, 4, &mut 0);
+            let (eg, root, best) = saturated(&tree);
+            let last = best.nodes.len() - 1;
+            let used = prove(&eg, &table, root, &best, last, 0, &mut Vec::new());
+            // The tree changed exactly when the proof uses a rule.
+            assert_eq!(show(&eg, root) != show_tree(&best, last), used > 0, "{tree:?}");
+            changed += usize::from(used > 0);
+            steps += used;
+        }
+        eprintln!("{changed} rewritten trees, {steps} rule steps replayed");
+        assert!(changed > 500, "only {changed} trees changed");
     }
 }
