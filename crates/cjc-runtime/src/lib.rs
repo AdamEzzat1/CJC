@@ -80,6 +80,7 @@ pub mod builtins;
 pub mod buffer;
 /// N-dimensional tensor with element-wise, reduction, linalg, and NN operations.
 pub mod tensor;
+pub mod tensor_arith;
 /// Deterministic binary serialization for tensors and tensor lists.
 pub mod tensor_snap;
 /// Pre-allocated KV-cache scratchpad for zero-allocation transformer inference.

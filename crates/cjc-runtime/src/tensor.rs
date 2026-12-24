@@ -42,6 +42,8 @@
 use cjc_repro::dmath::DetMath;
 use cjc_repro::Rng;
 
+use std::rc::Rc;
+
 use crate::accumulator::{binned_sum_f64, BinnedAccumulatorF64};
 
 use crate::accumulator;
@@ -73,12 +75,13 @@ use crate::tensor_simd::{self, BinOp, UnaryOp};
 pub struct Tensor {
     /// The underlying COW data buffer.
     pub buffer: Buffer<f64>,
-    /// Dimensions of the tensor (e.g., `[3, 4]` for a 3x4 matrix).
-    pub(crate) shape: Vec<usize>,
+    /// Dimensions of the tensor (e.g., `[3, 4]` for a 3x4 matrix). Shared, so that cloning a tensor
+    /// or giving a result the shape of its operand allocates nothing.
+    pub(crate) shape: Rc<[usize]>,
     /// Row-major strides for each dimension. Non-contiguous views may have
     /// strides that differ from the standard row-major pattern (e.g., stride=0
     /// for broadcast dimensions).
-    pub(crate) strides: Vec<usize>,
+    pub(crate) strides: Rc<[usize]>,
     /// Byte offset into the buffer where this tensor's data begins.
     /// Non-zero for slice views.
     pub(crate) offset: usize,
@@ -94,6 +97,17 @@ impl Tensor {
             strides[i] = strides[i + 1] * shape[i + 1];
         }
         strides
+    }
+
+    /// A contiguous tensor of the shape of `self` with other elements. Shares the shape, and the
+    /// strides if they fit.
+    fn with_data(&self, data: Vec<f64>) -> Tensor {
+        let strides = if self.is_contiguous() {
+            self.strides.clone()
+        } else {
+            Self::compute_strides(&self.shape).into()
+        };
+        Tensor { buffer: Buffer::from_vec(data), shape: self.shape.clone(), strides, offset: 0 }
     }
 
     /// Total number of elements implied by `shape`.
@@ -127,8 +141,8 @@ impl Tensor {
         let numel = Self::shape_numel(shape);
         Tensor {
             buffer: Buffer::alloc(numel, 0.0),
-            shape: shape.to_vec(),
-            strides: Self::compute_strides(shape),
+            shape: shape.into(),
+            strides: Self::compute_strides(shape).into(),
             offset: 0,
         }
     }
@@ -138,8 +152,8 @@ impl Tensor {
         let numel = Self::shape_numel(shape);
         Tensor {
             buffer: Buffer::alloc(numel, 1.0),
-            shape: shape.to_vec(),
-            strides: Self::compute_strides(shape),
+            shape: shape.into(),
+            strides: Self::compute_strides(shape).into(),
             offset: 0,
         }
     }
@@ -151,8 +165,8 @@ impl Tensor {
         let data: Vec<f64> = (0..numel).map(|_| rng.next_normal_f64()).collect();
         Tensor {
             buffer: Buffer::from_vec(data),
-            shape: shape.to_vec(),
-            strides: Self::compute_strides(shape),
+            shape: shape.into(),
+            strides: Self::compute_strides(shape).into(),
             offset: 0,
         }
     }
@@ -173,8 +187,8 @@ impl Tensor {
         }
         Ok(Tensor {
             buffer: Buffer::from_vec(data),
-            shape: shape.to_vec(),
-            strides: Self::compute_strides(shape),
+            shape: shape.into(),
+            strides: Self::compute_strides(shape).into(),
             offset: 0,
         })
     }
@@ -227,8 +241,14 @@ impl Tensor {
         if self.offset != 0 {
             return false;
         }
-        let expected = Self::compute_strides(&self.shape);
-        self.strides == expected
+        // Compares with `compute_strides` of the shape, without building that list.
+        let mut expected = 1;
+        self.shape.iter().zip(self.strides.iter()).rev().all(|(dim, stride)| {
+            let same = *stride == expected;
+            // The first dimension is not part of any stride and may be huge.
+            expected = dim.wrapping_mul(expected);
+            same
+        })
     }
 
     /// Create a zero-copy slice (view) of this tensor.
@@ -254,7 +274,7 @@ impl Tensor {
         }
         Ok(Tensor {
             buffer: self.buffer.clone(), // shared — zero copy
-            shape: new_shape,
+            shape: new_shape.into(),
             strides: self.strides.clone(),
             offset: new_offset,
         })
@@ -266,12 +286,7 @@ impl Tensor {
             return self.clone();
         }
         let data = self.to_vec();
-        Tensor {
-            buffer: Buffer::from_vec(data),
-            shape: self.shape.clone(),
-            strides: Self::compute_strides(&self.shape),
-            offset: 0,
-        }
+        self.with_data(data)
     }
 
     /// Create a broadcast view of this tensor to `target_shape`.
@@ -306,8 +321,8 @@ impl Tensor {
         }
         Ok(Tensor {
             buffer: self.buffer.clone(),
-            shape: target_shape.to_vec(),
-            strides: new_strides,
+            shape: target_shape.into(),
+            strides: new_strides.into(),
             offset: self.offset,
         })
     }
@@ -393,8 +408,8 @@ impl Tensor {
         let tensor = if self.is_contiguous() { self.clone() } else { self.to_contiguous() };
         Ok(Tensor {
             buffer: tensor.buffer,
-            shape: new_shape.to_vec(),
-            strides: Self::compute_strides(new_shape),
+            shape: new_shape.into(),
+            strides: Self::compute_strides(new_shape).into(),
             offset: 0,
         })
     }
@@ -414,12 +429,7 @@ impl Tensor {
             let a = &self.buffer.borrow_data()[..self.len()];
             let b = &other.buffer.borrow_data()[..other.len()];
             let data: Vec<f64> = a.iter().zip(b.iter()).map(|(&x, &y)| op(x, y)).collect();
-            return Ok(Tensor {
-                buffer: Buffer::from_vec(data),
-                shape: self.shape.clone(),
-                strides: Self::compute_strides(&self.shape),
-                offset: 0,
-            });
+            return Ok(self.with_data(data));
         }
 
         // Broadcasting path: compute result shape
@@ -466,8 +476,8 @@ impl Tensor {
 
         Ok(Tensor {
             buffer: Buffer::from_vec(data),
-            shape: result_shape.clone(),
-            strides: Self::compute_strides(&result_shape),
+            shape: result_shape.clone().into(),
+            strides: Self::compute_strides(&result_shape).into(),
             offset: 0,
         })
     }
@@ -511,12 +521,7 @@ impl Tensor {
             let a = &self.buffer.borrow_data()[..self.len()];
             let b = &other.buffer.borrow_data()[..other.len()];
             let data = tensor_simd::simd_binop(a, b, op);
-            return Ok(Tensor {
-                buffer: Buffer::from_vec(data),
-                shape: self.shape.clone(),
-                strides: Self::compute_strides(&self.shape),
-                offset: 0,
-            });
+            return Ok(self.with_data(data));
         }
         // Broadcast path: fall through to generic
         self.elementwise_binop(other, fallback)
@@ -564,12 +569,7 @@ impl Tensor {
             for i in 0..n {
                 out[i] = a_data[i] * b_data[i] + c_data[i];
             }
-            return Ok(Tensor {
-                buffer: Buffer::from_vec(out),
-                shape: self.shape.clone(),
-                strides: Self::compute_strides(&self.shape),
-                offset: 0,
-            });
+            return Ok(self.with_data(out));
         }
         // Non-contiguous fallback: mul then add
         let temp = self.mul_elem(b)?;
@@ -595,12 +595,7 @@ impl Tensor {
             for i in 0..n {
                 out[i] = alpha * x_data[i] + y_data[i];
             }
-            return Ok(Tensor {
-                buffer: Buffer::from_vec(out),
-                shape: self.shape.clone(),
-                strides: Self::compute_strides(&self.shape),
-                offset: 0,
-            });
+            return Ok(self.with_data(out));
         }
         // Non-contiguous fallback: scalar_mul then add.
         self.scalar_mul(alpha).add(y)
@@ -623,12 +618,7 @@ impl Tensor {
             for i in 0..n {
                 out[i] = a_data[i] * b_data[i] - c_data[i];
             }
-            return Ok(Tensor {
-                buffer: Buffer::from_vec(out),
-                shape: self.shape.clone(),
-                strides: Self::compute_strides(&self.shape),
-                offset: 0,
-            });
+            return Ok(self.with_data(out));
         }
         let temp = self.mul_elem(b)?;
         temp.sub(c)
@@ -652,12 +642,7 @@ impl Tensor {
                 let d = a_data[i] - b_data[i];
                 out[i] = d * d;
             }
-            return Ok(Tensor {
-                buffer: Buffer::from_vec(out),
-                shape: self.shape.clone(),
-                strides: Self::compute_strides(&self.shape),
-                offset: 0,
-            });
+            return Ok(self.with_data(out));
         }
         let d = self.sub(b)?;
         d.mul_elem(&d)
@@ -692,13 +677,12 @@ impl Tensor {
 
     /// Apply a unary function to every element, returning a new contiguous tensor.
     pub fn map(&self, f: impl Fn(f64) -> f64) -> Tensor {
-        let data: Vec<f64> = self.to_vec().iter().map(|&x| f(x)).collect();
-        Tensor {
-            buffer: Buffer::from_vec(data),
-            shape: self.shape.clone(),
-            strides: Self::compute_strides(&self.shape),
-            offset: 0,
-        }
+        let data = if self.is_contiguous() {
+            self.buffer.borrow_data()[..self.len()].iter().map(|&x| f(x)).collect()
+        } else {
+            self.to_vec().into_iter().map(f).collect()
+        };
+        self.with_data(data)
     }
 
     /// SIMD-accelerated unary map for known operations (sqrt, abs, neg, relu).
@@ -708,12 +692,7 @@ impl Tensor {
     pub fn map_simd(&self, op: UnaryOp) -> Tensor {
         let src = self.to_vec();
         let data = tensor_simd::simd_unary(&src, op);
-        Tensor {
-            buffer: Buffer::from_vec(data),
-            shape: self.shape.clone(),
-            strides: Self::compute_strides(&self.shape),
-            offset: 0,
-        }
+        self.with_data(data)
     }
 
     // -- Reductions (using BinnedAccumulator) --------------------------------
@@ -785,7 +764,7 @@ impl Tensor {
         }
 
         // Build output shape: same as input but with axis dimension = 1
-        let mut out_shape = self.shape.clone();
+        let mut out_shape = self.shape.to_vec();
         out_shape[axis] = 1;
         let out_numel = Self::shape_numel(&out_shape);
         let out_strides = Self::compute_strides(&out_shape);
@@ -840,14 +819,14 @@ impl Tensor {
             return self.clone();
         }
         // Reverse shape and strides — zero-copy view
-        let mut new_shape = self.shape.clone();
-        let mut new_strides = self.strides.clone();
+        let mut new_shape = self.shape.to_vec();
+        let mut new_strides = self.strides.to_vec();
         new_shape.reverse();
         new_strides.reverse();
         Tensor {
             buffer: self.buffer.clone(), // shared — zero copy
-            shape: new_shape,
-            strides: new_strides,
+            shape: new_shape.into(),
+            strides: new_strides.into(),
             offset: self.offset,
         }
     }
@@ -879,8 +858,8 @@ impl Tensor {
         let new_strides: Vec<usize> = axes.iter().map(|&ax| self.strides[ax]).collect();
         Ok(Tensor {
             buffer: self.buffer.clone(),
-            shape: new_shape,
-            strides: new_strides,
+            shape: new_shape.into(),
+            strides: new_strides.into(),
             offset: self.offset,
         })
     }
@@ -1356,7 +1335,7 @@ impl Tensor {
                 }
             }
         }
-        let mut out_shape = tensors[0].shape.clone();
+        let mut out_shape = tensors[0].shape.to_vec();
         for t in tensors.iter().skip(1) {
             out_shape[axis] += t.shape[axis];
         }
@@ -1796,7 +1775,7 @@ impl Tensor {
             }
         }
 
-        let mut out_shape = self.shape.clone();
+        let mut out_shape = self.shape.to_vec();
         out_shape[nd - 2] = cols;
         out_shape[nd - 1] = rows;
         Tensor::from_vec(result, &out_shape)
@@ -1841,8 +1820,8 @@ impl Tensor {
                 }
                 Ok(Tensor {
                     buffer: Buffer::from_vec(data),
-                    shape: shape.to_vec(),
-                    strides: Self::compute_strides(shape),
+                    shape: shape.into(),
+                    strides: Self::compute_strides(shape).into(),
                     offset: 0,
                 })
             }
@@ -1863,8 +1842,8 @@ impl Tensor {
                 }
                 Ok(Tensor {
                     buffer: Buffer::from_vec(data),
-                    shape: shape.to_vec(),
-                    strides: Self::compute_strides(shape),
+                    shape: shape.into(),
+                    strides: Self::compute_strides(shape).into(),
                     offset: 0,
                 })
             }
@@ -1905,21 +1884,21 @@ impl Tensor {
         // Reshape [B, S, H*D] -> [B, S, H, D] then transpose to [B, H, S, D]
         let reshaped = Tensor {
             buffer: tensor.buffer.clone(),
-            shape: vec![batch, seq, num_heads, head_dim],
-            strides: Self::compute_strides(&[batch, seq, num_heads, head_dim]),
+            shape: [batch, seq, num_heads, head_dim].into(),
+            strides: Self::compute_strides(&[batch, seq, num_heads, head_dim]).into(),
             offset: 0,
         };
         // Transpose dims 1 and 2: [B, S, H, D] -> [B, H, S, D]
         // New strides: swap strides[1] and strides[2]
         Ok(Tensor {
             buffer: reshaped.buffer,
-            shape: vec![batch, num_heads, seq, head_dim],
-            strides: vec![
+            shape: [batch, num_heads, seq, head_dim].into(),
+            strides: [
                 reshaped.strides[0], // batch stride unchanged
                 reshaped.strides[2], // head stride (was dim 2)
                 reshaped.strides[1], // seq stride (was dim 1)
                 reshaped.strides[3], // head_dim stride unchanged
-            ],
+            ].into(),
             offset: 0,
         })
     }
@@ -1941,13 +1920,13 @@ impl Tensor {
         // Transpose dims 1 and 2 first
         let transposed = Tensor {
             buffer: self.buffer.clone(),
-            shape: vec![batch, seq, num_heads, head_dim],
-            strides: vec![
+            shape: [batch, seq, num_heads, head_dim].into(),
+            strides: [
                 self.strides[0],
                 self.strides[2], // seq stride
                 self.strides[1], // head stride
                 self.strides[3],
-            ],
+            ].into(),
             offset: self.offset,
         };
         // Materialize contiguous then reshape
@@ -1955,8 +1934,8 @@ impl Tensor {
         let model_dim = num_heads * head_dim;
         Ok(Tensor {
             buffer: contig.buffer,
-            shape: vec![batch, seq, model_dim],
-            strides: Self::compute_strides(&[batch, seq, model_dim]),
+            shape: [batch, seq, model_dim].into(),
+            strides: Self::compute_strides(&[batch, seq, model_dim]).into(),
             offset: 0,
         })
     }
@@ -2204,7 +2183,7 @@ impl Tensor {
 
         let axis_len = self.shape[axis];
         // Build output shape
-        let mut out_shape: Vec<usize> = self.shape.clone();
+        let mut out_shape: Vec<usize> = self.shape.to_vec();
         out_shape[axis] = 1;
         let out_numel = Self::shape_numel(&out_shape);
         let out_strides = Self::compute_strides(&out_shape);
@@ -2278,7 +2257,7 @@ impl Tensor {
             return Err(RuntimeError::IndexOutOfBounds { index: axis, length: ndim });
         }
         let axis_len = self.shape[axis];
-        let mut out_shape = self.shape.clone();
+        let mut out_shape = self.shape.to_vec();
         out_shape[axis] = 1;
         let out_numel = Self::shape_numel(&out_shape);
         let out_strides = Self::compute_strides(&out_shape);
@@ -2338,7 +2317,7 @@ impl Tensor {
             return Err(RuntimeError::IndexOutOfBounds { index: axis, length: ndim });
         }
         let axis_len = self.shape[axis];
-        let mut out_shape = self.shape.clone();
+        let mut out_shape = self.shape.to_vec();
         out_shape[axis] = 1;
         let out_numel = Self::shape_numel(&out_shape);
         let out_strides = Self::compute_strides(&out_shape);
@@ -2674,7 +2653,7 @@ impl Tensor {
 
         // Pre-read input data
         let input_data: Vec<Vec<f64>> = inputs.iter().map(|t| t.to_vec()).collect();
-        let input_strides: Vec<Vec<usize>> = inputs.iter().map(|t| t.strides.clone()).collect();
+        let input_strides: Vec<Vec<usize>> = inputs.iter().map(|t| t.strides.to_vec()).collect();
         let input_offsets: Vec<usize> = inputs.iter().map(|t| t.offset).collect();
 
         for out_idx in 0..out_numel {
@@ -2732,7 +2711,7 @@ impl Tensor {
         if dim > ndim {
             return Err(RuntimeError::IndexOutOfBounds { index: dim, length: ndim + 1 });
         }
-        let mut new_shape = self.shape.clone();
+        let mut new_shape = self.shape.to_vec();
         new_shape.insert(dim, 1);
         self.reshape(&new_shape)
     }
@@ -2750,7 +2729,7 @@ impl Tensor {
                         format!("squeeze: dimension {} has size {}, not 1", d, self.shape[d]),
                     ));
                 }
-                let mut new_shape = self.shape.clone();
+                let mut new_shape = self.shape.to_vec();
                 new_shape.remove(d);
                 if new_shape.is_empty() {
                     new_shape.push(1); // scalar

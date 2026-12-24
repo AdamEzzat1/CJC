@@ -45,6 +45,18 @@ use cjc_repro::Rng;
 use cjc_runtime::{GcHeap, Tensor, Value};
 use cjc_vizor::dispatch as vizor_dispatch;
 
+/// The operator as a tensor kernel, if tensors have it.
+fn tensor_op(op: BinOp) -> Option<cjc_runtime::tensor_simd::BinOp> {
+    use cjc_runtime::tensor_simd::BinOp as Kernel;
+    match op {
+        BinOp::Add => Some(Kernel::Add),
+        BinOp::Sub => Some(Kernel::Sub),
+        BinOp::Mul => Some(Kernel::Mul),
+        BinOp::Div => Some(Kernel::Div),
+        _ => None,
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Error type
 // ---------------------------------------------------------------------------
@@ -1747,6 +1759,15 @@ impl Interpreter {
         let lv = self.eval_expr(left)?;
         let rv = self.eval_expr(right)?;
 
+        // The operands are given away, so that a temporary can receive the result.
+        let (lv, rv) = match tensor_op(op) {
+            Some(op) => match cjc_runtime::tensor_arith::values(lv, rv, op) {
+                Ok(result) => return Ok(Value::Tensor(result?)),
+                Err(operands) => operands,
+            },
+            None => (lv, rv),
+        };
+
         match (&lv, &rv) {
             // NA propagation: any operation involving NA returns NA,
             // except == and != which return false/true respectively (SQL semantics).
@@ -1808,55 +1829,9 @@ impl Interpreter {
                 ))),
             },
             // Tensor x Tensor
-            (Value::Tensor(a), Value::Tensor(b)) => match op {
-                BinOp::Add => Ok(Value::Tensor(a.add(b)?)),
-                BinOp::Sub => Ok(Value::Tensor(a.sub(b)?)),
-                BinOp::Mul => Ok(Value::Tensor(a.mul_elem(b)?)),
-                BinOp::Div => Ok(Value::Tensor(a.div_elem(b)?)),
-                _ => Err(EvalError::Runtime(format!(
-                    "cannot apply `{op}` to Tensor values"
-                ))),
-            },
-            // Tensor x Float (scalar broadcast)
-            (Value::Tensor(t), Value::Float(s)) => match op {
-                BinOp::Mul => Ok(Value::Tensor(t.scalar_mul(*s))),
-                BinOp::Div => Ok(Value::Tensor(t.map(|x| x / *s))),
-                BinOp::Add => Ok(Value::Tensor(t.map(|x| x + *s))),
-                BinOp::Sub => Ok(Value::Tensor(t.map(|x| x - *s))),
-                _ => Err(EvalError::Runtime(format!(
-                    "cannot apply `{op}` to Tensor and Float"
-                ))),
-            },
-            // Float x Tensor (scalar broadcast)
-            (Value::Float(s), Value::Tensor(t)) => match op {
-                BinOp::Mul => Ok(Value::Tensor(t.scalar_mul(*s))),
-                BinOp::Add => Ok(Value::Tensor(t.map(|x| *s + x))),
-                BinOp::Sub => Ok(Value::Tensor(t.map(|x| *s - x))),
-                BinOp::Div => Ok(Value::Tensor(t.map(|x| *s / x))),
-                _ => Err(EvalError::Runtime(format!(
-                    "cannot apply `{op}` to Float and Tensor"
-                ))),
-            },
-            // Tensor x Int (scalar broadcast, promote to float)
-            (Value::Tensor(t), Value::Int(s)) => match op {
-                BinOp::Mul => Ok(Value::Tensor(t.scalar_mul(*s as f64))),
-                BinOp::Div => Ok(Value::Tensor(t.map(|x| x / *s as f64))),
-                BinOp::Add => Ok(Value::Tensor(t.map(|x| x + *s as f64))),
-                BinOp::Sub => Ok(Value::Tensor(t.map(|x| x - *s as f64))),
-                _ => Err(EvalError::Runtime(format!(
-                    "cannot apply `{op}` to Tensor and Int"
-                ))),
-            },
-            // Int x Tensor (scalar broadcast, promote to float)
-            (Value::Int(s), Value::Tensor(t)) => match op {
-                BinOp::Mul => Ok(Value::Tensor(t.scalar_mul(*s as f64))),
-                BinOp::Add => Ok(Value::Tensor(t.map(|x| *s as f64 + x))),
-                BinOp::Sub => Ok(Value::Tensor(t.map(|x| *s as f64 - x))),
-                BinOp::Div => Ok(Value::Tensor(t.map(|x| *s as f64 / x))),
-                _ => Err(EvalError::Runtime(format!(
-                    "cannot apply `{op}` to Int and Tensor"
-                ))),
-            },
+            (Value::Tensor(_), Value::Tensor(_)) => Err(EvalError::Runtime(format!(
+                "cannot apply `{op}` to Tensor values"
+            ))),
             // Structural equality for records and structs.
             (
                 Value::Struct { name: n1, fields: f1 },

@@ -141,8 +141,8 @@ impl Scratchpad {
         let shape = vec![self.current_len, self.dim];
         Tensor {
             buffer: self.buffer.clone(), // Rc clone, not data copy
-            shape: shape.clone(),
-            strides: Tensor::compute_strides(&shape),
+            shape: shape.as_slice().into(),
+            strides: Tensor::compute_strides(&shape).into(),
             offset: 0,
         }
     }

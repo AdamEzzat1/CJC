@@ -767,3 +767,12 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **As tested:** 10 to 2,400 small functions, 0.05 to 36 ms. The plans are byte-identical to the old ones in 1,720 comparisons.
   A test counts one prediction per program (`tests/planner_scaling.rs`).
 - **Scope:** the planner of `--mir-opt`. The legality gate is still quadratic with a small constant.
+
+### C-86 "Writing a result into a temporary never changes a value"
+- **Verdict:** SUPPORTED by tests since 2026-12-24 (journal 0065, ADR-0066)
+- **As tested:** every operator, side and nine sizes with special values, by bits against scalar code; nine kinds of view against each
+  other; tensors held by variables, arrays, tuples, structs, closures and globals; forced schedules with 1, 3 and 16 workers
+  (`tests/tensor_in_place.rs`). 10,000 fuzzer programs. Ten planted mistakes caught.
+- **Speed:** `a * b + c - d` takes 2 allocations, was 26, and 0.23 to 0.64 of the time through `cjcl run --mir-opt`. Two of five real
+  programs gain nothing measurable.
+- **Scope:** NaN bits are not compared (ADR-0062). Compound assignment in the AST executor and methods still allocate.

@@ -71,3 +71,4 @@ not copied, and an interview version that serves as the answer key for the learn
 | [0062](0062-recursion-limit.md) | deep recursion stops with an error instead of a crash | 2026-12-24 | C-83 |
 | [0063](0063-register-code.md) | register code for numeric functions, with a linear-scan allocator | 2026-12-24 | C-84 |
 | [0064](0064-planner-scaling.md) | the optimizer's planner no longer grows with the fourth power of the program | 2026-12-24 | C-85 |
+| [0065](0065-cheap-tensor-operations.md) | a tensor operation allocates twice, not ten times | 2026-12-24 | C-86 |
