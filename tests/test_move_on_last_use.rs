@@ -1,7 +1,7 @@
 //! ADR-0048: executor-level move on last use.
 //!
 //! For `x = f(..., x, ...)` where `f` is an owned-argument builtin
-//! (`array_push`, `array_pop`, `array_reverse`) and `x` is passed exactly
+//! (`array_push`, `array_pop`, `array_reverse`, `push`) and `x` is passed exactly
 //! once as a bare argument, both executors move `x` out of its binding
 //! before the call so the builtin's `Rc::make_mut` sees refcount 1.
 //!
@@ -42,8 +42,17 @@ fn mir_opt_output(src: &str) -> Vec<String> {
 }
 
 /// Runs `src` in all three execution modes, asserts they agree, and
-/// returns the shared output.
+/// returns the shared output. `push` is `array_push` by another name, so
+/// the program must also do the same with that name.
 fn parity(src: &str) -> Vec<String> {
+    let out = parity_of(src);
+    let renamed = parity_of(&src.replace("array_push", "push"));
+    let expected: Vec<String> = out.iter().map(|line| line.replace("array_push", "push")).collect();
+    assert_eq!(renamed, expected, "`push` differs from `array_push`");
+    out
+}
+
+fn parity_of(src: &str) -> Vec<String> {
     let eval = eval_output(src);
     let mir = mir_output(src);
     let opt = mir_opt_output(src);

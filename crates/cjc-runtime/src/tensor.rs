@@ -87,6 +87,9 @@ pub struct Tensor {
     pub(crate) offset: usize,
 }
 
+/// Up to this rank, broadcasting keeps its indices and strides on the stack.
+const STACK_RANK: usize = 8;
+
 impl Tensor {
     // -- Construction -------------------------------------------------------
 
@@ -99,13 +102,27 @@ impl Tensor {
         strides
     }
 
+    /// [`Self::compute_strides`] as a tensor stores them, in one allocation.
+    pub(crate) fn shared_strides(shape: &[usize]) -> Rc<[usize]> {
+        let mut strides: Rc<[usize]> = shape.into();
+        let sizes = Rc::get_mut(&mut strides).expect("just created");
+        let mut step = 1;
+        for (i, size) in sizes.iter_mut().enumerate().rev() {
+            // The first size is in no stride, so its product may overflow.
+            let next = if i > 0 { step * *size } else { 0 };
+            *size = step;
+            step = next;
+        }
+        strides
+    }
+
     /// A contiguous tensor of the shape of `self` with other elements. Shares the shape, and the
     /// strides if they fit.
     fn with_data(&self, data: Vec<f64>) -> Tensor {
         let strides = if self.is_contiguous() {
             self.strides.clone()
         } else {
-            Self::compute_strides(&self.shape).into()
+            Self::shared_strides(&self.shape)
         };
         Tensor { buffer: Buffer::from_vec(data), shape: self.shape.clone(), strides, offset: 0 }
     }
@@ -142,7 +159,7 @@ impl Tensor {
         Tensor {
             buffer: Buffer::alloc(numel, 0.0),
             shape: shape.into(),
-            strides: Self::compute_strides(shape).into(),
+            strides: Self::shared_strides(shape),
             offset: 0,
         }
     }
@@ -153,7 +170,7 @@ impl Tensor {
         Tensor {
             buffer: Buffer::alloc(numel, 1.0),
             shape: shape.into(),
-            strides: Self::compute_strides(shape).into(),
+            strides: Self::shared_strides(shape),
             offset: 0,
         }
     }
@@ -166,7 +183,7 @@ impl Tensor {
         Tensor {
             buffer: Buffer::from_vec(data),
             shape: shape.into(),
-            strides: Self::compute_strides(shape).into(),
+            strides: Self::shared_strides(shape),
             offset: 0,
         }
     }
@@ -188,7 +205,7 @@ impl Tensor {
         Ok(Tensor {
             buffer: Buffer::from_vec(data),
             shape: shape.into(),
-            strides: Self::compute_strides(shape).into(),
+            strides: Self::shared_strides(shape),
             offset: 0,
         })
     }
@@ -409,7 +426,7 @@ impl Tensor {
         Ok(Tensor {
             buffer: tensor.buffer,
             shape: new_shape.into(),
-            strides: Self::compute_strides(new_shape).into(),
+            strides: Self::shared_strides(new_shape),
             offset: 0,
         })
     }
@@ -432,54 +449,63 @@ impl Tensor {
             return Ok(self.with_data(data));
         }
 
-        // Broadcasting path: compute result shape
-        let result_shape = Self::broadcast_result_shape(&self.shape, &other.shape)?;
-        let a_broadcast = self.broadcast_to(&result_shape)?;
-        let b_broadcast = other.broadcast_to(&result_shape)?;
+        // Both operands are read with the strides of a view of the result's shape, without
+        // building that view.
+        let shape = Self::broadcast_result_shape(&self.shape, &other.shape)?;
+        let ndim = shape.len();
+        let (mut stack, mut heap) = ([0usize; 3 * STACK_RANK], Vec::new());
+        let scratch = if ndim <= STACK_RANK {
+            &mut stack[..3 * ndim]
+        } else {
+            heap.resize(3 * ndim, 0usize);
+            &mut heap[..]
+        };
+        let (index, strides) = scratch.split_at_mut(ndim);
+        let (strides_a, strides_b) = strides.split_at_mut(ndim);
+        self.broadcast_strides(&shape, strides_a);
+        other.broadcast_strides(&shape, strides_b);
 
-        let numel = Self::shape_numel(&result_shape);
-        let ndim = result_shape.len();
+        let numel = Self::shape_numel(&shape);
         let mut data = Vec::with_capacity(numel);
-        let mut indices = vec![0usize; ndim];
-
+        let (a, b) = (self.buffer.borrow_data(), other.buffer.borrow_data());
+        let (mut at_a, mut at_b) = (self.offset, other.offset);
+        let outside = |side: &str, at: usize, len: usize| {
+            RuntimeError::InvalidOperation(format!(
+                "broadcast binop: {side} operand index {at} out of bounds (buffer len {len})"
+            ))
+        };
         for _ in 0..numel {
-            let mut off_a = a_broadcast.offset;
-            let mut off_b = b_broadcast.offset;
-            for d in 0..ndim {
-                off_a += indices[d] * a_broadcast.strides[d];
-                off_b += indices[d] * b_broadcast.strides[d];
-            }
-            let va = a_broadcast.buffer.get(off_a).ok_or_else(|| {
-                RuntimeError::InvalidOperation(format!(
-                    "broadcast binop: left operand index {} out of bounds (buffer len {})",
-                    off_a,
-                    a_broadcast.buffer.len()
-                ))
-            })?;
-            let vb = b_broadcast.buffer.get(off_b).ok_or_else(|| {
-                RuntimeError::InvalidOperation(format!(
-                    "broadcast binop: right operand index {} out of bounds (buffer len {})",
-                    off_b,
-                    b_broadcast.buffer.len()
-                ))
-            })?;
+            let va = *a.get(at_a).ok_or_else(|| outside("left", at_a, a.len()))?;
+            let vb = *b.get(at_b).ok_or_else(|| outside("right", at_b, b.len()))?;
             data.push(op(va, vb));
 
+            // The next index, last dimension first.
             for d in (0..ndim).rev() {
-                indices[d] += 1;
-                if indices[d] < result_shape[d] {
+                index[d] += 1;
+                at_a += strides_a[d];
+                at_b += strides_b[d];
+                if index[d] < shape[d] {
                     break;
                 }
-                indices[d] = 0;
+                at_a -= strides_a[d] * index[d];
+                at_b -= strides_b[d] * index[d];
+                index[d] = 0;
             }
         }
 
-        Ok(Tensor {
-            buffer: Buffer::from_vec(data),
-            shape: result_shape.clone().into(),
-            strides: Self::compute_strides(&result_shape).into(),
-            offset: 0,
-        })
+        let strides = Self::shared_strides(&shape);
+        Ok(Tensor { buffer: Buffer::from_vec(data), shape: shape.into(), strides, offset: 0 })
+    }
+
+    /// The step in the buffer of `self` for each dimension of `shape`, a broadcast result of
+    /// `self`'s shape. A dimension that is repeated has step 0.
+    fn broadcast_strides(&self, shape: &[usize], out: &mut [usize]) {
+        // Shapes are aligned at their last dimension.
+        let missing = shape.len() - self.shape.len();
+        for (d, step) in out.iter_mut().enumerate() {
+            let repeated = d < missing || self.shape[d - missing] != shape[d];
+            *step = if repeated { 0 } else { self.strides[d - missing] };
+        }
     }
 
     /// Compute the broadcast result shape for two shapes (NumPy rules).
@@ -1821,7 +1847,7 @@ impl Tensor {
                 Ok(Tensor {
                     buffer: Buffer::from_vec(data),
                     shape: shape.into(),
-                    strides: Self::compute_strides(shape).into(),
+                    strides: Self::shared_strides(shape),
                     offset: 0,
                 })
             }
@@ -1843,7 +1869,7 @@ impl Tensor {
                 Ok(Tensor {
                     buffer: Buffer::from_vec(data),
                     shape: shape.into(),
-                    strides: Self::compute_strides(shape).into(),
+                    strides: Self::shared_strides(shape),
                     offset: 0,
                 })
             }
@@ -1885,7 +1911,7 @@ impl Tensor {
         let reshaped = Tensor {
             buffer: tensor.buffer.clone(),
             shape: [batch, seq, num_heads, head_dim].into(),
-            strides: Self::compute_strides(&[batch, seq, num_heads, head_dim]).into(),
+            strides: Self::shared_strides(&[batch, seq, num_heads, head_dim]),
             offset: 0,
         };
         // Transpose dims 1 and 2: [B, S, H, D] -> [B, H, S, D]
@@ -1935,7 +1961,7 @@ impl Tensor {
         Ok(Tensor {
             buffer: contig.buffer,
             shape: [batch, seq, model_dim].into(),
-            strides: Self::compute_strides(&[batch, seq, model_dim]).into(),
+            strides: Self::shared_strides(&[batch, seq, model_dim]),
             offset: 0,
         })
     }

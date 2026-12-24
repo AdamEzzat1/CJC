@@ -142,7 +142,7 @@ impl Scratchpad {
         Tensor {
             buffer: self.buffer.clone(), // Rc clone, not data copy
             shape: shape.as_slice().into(),
-            strides: Tensor::compute_strides(&shape).into(),
+            strides: Tensor::shared_strides(&shape),
             offset: 0,
         }
     }

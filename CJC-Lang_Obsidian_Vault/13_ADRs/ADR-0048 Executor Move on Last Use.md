@@ -305,3 +305,10 @@ is enough to know whether `x` changed. Only programs where a later argument chan
 Push loops run at the same speed within noise (after/before 1.02 in MIR and 0.95 in eval; the old build against itself
 0.94 and 0.98, `bench_results/phase5_step2/push.md`), and the scaling gates still pass. Tests:
 `parity_sibling_arg_that_changes_x` and `error_after_sibling_arg_changes_x_keeps_the_new_value`; both fail on the old code.
+
+## Amendment (2026-12-24): `push` too
+
+`push(a, x)` does the same as `array_push(a, x)` with other error messages, but was not in `OWNED_ARG_BUILTINS`, so
+`a = push(a, x)` copied the array at every step. It is in the list now and both names share the code. The MLP benchmark, which fills
+its arrays this way, allocates 11 MB, was 104 MB (journal 0066, with other changes in the same step). Every program in
+`tests/test_move_on_last_use.rs` now also runs with `push`.

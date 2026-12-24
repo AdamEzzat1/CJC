@@ -203,7 +203,7 @@ pub fn categorical_sample_with_u(probs: &Tensor, u: f64) -> Result<i64, String> 
 ///    user code can run while the binding holds a placeholder.
 /// 2. Its `dispatch_builtin_owned` arm leaves `args` untouched whenever it
 ///    returns `Err`, so the executor can restore the binding on failure.
-pub const OWNED_ARG_BUILTINS: &[&str] = &["array_push", "array_pop", "array_reverse"];
+pub const OWNED_ARG_BUILTINS: &[&str] = &["array_push", "array_pop", "array_reverse", "push"];
 
 /// Whether `name` has an ownership-taking fast path. See [`OWNED_ARG_BUILTINS`].
 pub fn is_owned_arg_builtin(name: &str) -> bool {
@@ -240,6 +240,12 @@ pub fn dispatch_builtin_owned(name: &str, args: &mut [Value]) -> Result<Option<V
             let val = std::mem::replace(&mut args[1], Value::Void);
             Ok(Some(array_push_rc(arr, val)))
         }
+        "push" => {
+            check_push(args)?;
+            let arr = take_array(&mut args[0]);
+            let val = std::mem::replace(&mut args[1], Value::Void);
+            Ok(Some(array_push_rc(arr, val)))
+        }
         "array_pop" => {
             check_array_pop(args)?;
             Ok(Some(array_pop_rc(take_array(&mut args[0]))))
@@ -263,6 +269,12 @@ fn take_array(slot: &mut Value) -> Rc<Vec<Value>> {
 fn check_array_push(args: &[Value]) -> Result<&Rc<Vec<Value>>, String> {
     if args.len() != 2 { return Err("array_push requires 2 args: array, value".into()); }
     match &args[0] { Value::Array(a) => Ok(a), _ => Err("array_push: first arg must be Array".into()) }
+}
+
+// `push` is `array_push` with other error messages.
+fn check_push(args: &[Value]) -> Result<&Rc<Vec<Value>>, String> {
+    if args.len() != 2 { return Err("push requires 2 arguments: array and value".into()); }
+    match &args[0] { Value::Array(a) => Ok(a), _ => Err("push requires an Array as first argument".into()) }
 }
 
 fn check_array_pop(args: &[Value]) -> Result<&Rc<Vec<Value>>, String> {
@@ -357,6 +369,8 @@ mod owned_dispatch_tests {
         let cases: Vec<(&str, Vec<Value>)> = vec![
             ("array_push", vec![Value::Array(ints(&[1]))]),
             ("array_push", vec![Value::Int(1), Value::Int(2)]),
+            ("push", vec![Value::Array(ints(&[1]))]),
+            ("push", vec![Value::Int(1), Value::Int(2)]),
             ("array_pop", vec![Value::Array(ints(&[]))]),
             ("array_pop", vec![Value::Array(ints(&[1])), Value::Int(0)]),
             ("array_reverse", vec![Value::Float(1.0)]),
@@ -375,7 +389,7 @@ mod owned_dispatch_tests {
     fn owned_and_borrowed_results_agree() {
         for name in OWNED_ARG_BUILTINS {
             let mut owned_args = vec![Value::Array(ints(&[4, 5, 6]))];
-            if *name == "array_push" {
+            if matches!(*name, "array_push" | "push") {
                 owned_args.push(Value::Int(7));
             }
             let borrowed_args = owned_args.clone();
@@ -836,17 +850,8 @@ pub fn dispatch_builtin(name: &str, args: &[Value]) -> Result<Option<Value>, Str
             }
         }
         "push" => {
-            if args.len() != 2 {
-                return Err("push requires 2 arguments: array and value".into());
-            }
-            match (&args[0], &args[1]) {
-                (Value::Array(a), val) => {
-                    let mut new_arr = (**a).clone();
-                    new_arr.push(val.clone());
-                    Ok(Some(Value::Array(Rc::new(new_arr))))
-                }
-                _ => Err("push requires an Array as first argument".into()),
-            }
+            let arr = check_push(args)?;
+            Ok(Some(array_push_rc(Rc::clone(arr), args[1].clone())))
         }
         "sort" => {
             if args.len() != 1 {

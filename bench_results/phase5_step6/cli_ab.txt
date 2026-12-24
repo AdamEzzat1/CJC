@@ -1,0 +1,14 @@
+opt  examples/01_mlp_xor.cjcl                     old     55 ms  new/old 0.87  old/old 1.01  rounds 40 same output True
+opt  examples/07_physics_informed_ml.cjcl         old     41 ms  new/old 0.96  old/old 1.02  rounds 40 same output True
+opt  examples/physics_ml/pinn_heat_1d_pure.cjcl   old    482 ms  new/old 0.94  old/old 1.01  rounds 9 same output True
+opt  n_bench/results/generated/bench_mini_t1.cjcl old     48 ms  new/old 0.69  old/old 0.95  rounds 40 same output False
+opt  bench/bench_rnn_latency.cjcl                 old    119 ms  new/old 0.89  old/old 1.00  rounds 26 same output False
+opt  examples/06_reinforcement_learning.cjcl      old     53 ms  new/old 0.97  old/old 1.00  rounds 40 same output True
+opt  demos/state_space_chess/demo.cjcl            old     37 ms  new/old 0.98  old/old 0.99  rounds 40 same output True
+eval examples/01_mlp_xor.cjcl                     old     69 ms  new/old 0.87  old/old 1.04  rounds 40 same output True
+eval examples/07_physics_informed_ml.cjcl         old     49 ms  new/old 0.96  old/old 1.01  rounds 40 same output True
+eval examples/physics_ml/pinn_heat_1d_pure.cjcl   old    615 ms  new/old 0.92  old/old 0.96  rounds 9 same output True
+eval n_bench/results/generated/bench_mini_t1.cjcl old     59 ms  new/old 0.69  old/old 1.01  rounds 40 same output False
+eval bench/bench_rnn_latency.cjcl                 old    120 ms  new/old 0.91  old/old 1.00  rounds 26 same output False
+eval examples/06_reinforcement_learning.cjcl      old     77 ms  new/old 0.98  old/old 1.01  rounds 38 same output True
+eval demos/state_space_chess/demo.cjcl            old     64 ms  new/old 1.01  old/old 1.00  rounds 40 same output True

@@ -776,3 +776,12 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **Speed:** `a * b + c - d` takes 2 allocations, was 26, and 0.23 to 0.64 of the time through `cjcl run --mir-opt`. Two of five real
   programs gain nothing measurable.
 - **Scope:** NaN bits are not compared (ADR-0062). Compound assignment in the AST executor and methods still allocate.
+
+### C-87 "Broadcasting, method calls and `push` give the same results with fewer allocations"
+- **Verdict:** SUPPORTED by tests since 2026-12-24 (journal 0066, ADR-0048 amended)
+- **As tested:** broadcasting against views read index by index, for every pair of shapes up to rank 3 with sizes 0 to 3 and up to rank 4
+  with sizes 1 and 2, views, ranks 7 to 10 and errors (`tests/small_allocations.rs`); `push` against `array_push` in every program of
+  `tests/test_move_on_last_use.rs`. 9,000 fuzzer programs. Fourteen planted mistakes caught.
+- **Speed:** 0.69 of the time for the MLP benchmark and 0.87 to 0.94 for three other programs, through `cjcl run`. Three of seven gain
+  nothing measurable.
+- **Scope:** `push` is in place only for `a = push(a, x)`. Matrix products, transposes and the gradient tape still allocate as before.

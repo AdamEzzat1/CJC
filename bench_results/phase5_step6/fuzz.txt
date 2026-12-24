@@ -1,0 +1,4 @@
+Fuzzer, 9,000 programs, on the frozen copy:
+3000 programs, profile mixed, seeds 200000..203000: 2445 ran to a value in eval, 0 schedules, 5481 rewrites, 0 distinct disagreements, 24.5 s
+3000 programs, profile mixed, seeds 210000..213000: 2439 ran to a value in eval, 0 schedules, 5466 rewrites, 0 distinct disagreements, 24.1 s
+3000 programs, profile mixed, seeds 220000..223000: 2442 ran to a value in eval, 0 schedules, 5551 rewrites, 0 distinct disagreements, 25.0 s

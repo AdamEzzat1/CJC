@@ -226,6 +226,9 @@ pub struct Interpreter {
     /// Maps variant name → enum name for variant resolution.
     variant_to_enum: BTreeMap<String, String>,
 
+    /// The buffer of [`Self::take_qualified`], kept between calls.
+    qualified: String,
+
     /// Scope stack. The last entry is the innermost scope.
     scopes: Vec<BTreeMap<String, Value>>,
 
@@ -291,6 +294,7 @@ impl Interpreter {
             functions: BTreeMap::new(),
             struct_defs: BTreeMap::new(),
             variant_to_enum,
+            qualified: String::new(),
             scopes: vec![BTreeMap::new()],
             gc_heap: GcHeap::new(1024),
             rng: Rng::seeded(seed),
@@ -2032,10 +2036,13 @@ impl Interpreter {
                 // Try static dispatch first (object is an identifier that
                 // names a type).
                 if let ExprKind::Ident(obj_id) = &object.kind {
-                    let qualified = format!("{}.{}", obj_id.name, name.name);
+                    let qualified = self.take_qualified(&obj_id.name, &name.name);
                     if self.is_known_builtin(&qualified) || self.functions.contains_key(&qualified) {
-                        return self.dispatch_call(&qualified, arg_vals);
+                        let result = self.dispatch_call(&qualified, arg_vals);
+                        self.qualified = qualified;
+                        return result;
                     }
+                    self.qualified = qualified;
                 }
 
                 // Instance method: evaluate the object and call the method.
@@ -2062,6 +2069,18 @@ impl Interpreter {
                 }
             }
         }
+    }
+
+    /// `owner.method`, to look up a function of that name. Give it back with
+    /// `self.qualified = name`, so that the next call allocates nothing. A nested call finds an
+    /// empty buffer.
+    fn take_qualified(&mut self, owner: &str, method: &str) -> String {
+        let mut name = std::mem::take(&mut self.qualified);
+        name.clear();
+        name.push_str(owner);
+        name.push('.');
+        name.push_str(method);
+        name
     }
 
     fn is_known_builtin(&self, name: &str) -> bool {
@@ -4427,12 +4446,16 @@ impl Interpreter {
 
             // Struct: try qualified method lookup
             (Value::Struct { name: sname, .. }, _) => {
-                let qualified = format!("{sname}.{method}");
-                if self.functions.contains_key(&qualified) {
+                let qualified = self.take_qualified(sname, method);
+                let known = self.functions.contains_key(&qualified);
+                if known {
                     let mut full_args = vec![receiver.clone()];
                     full_args.extend(args);
-                    self.call_function(&qualified, &full_args)
+                    let result = self.call_function(&qualified, &full_args);
+                    self.qualified = qualified;
+                    result
                 } else {
+                    self.qualified = qualified;
                     Err(EvalError::Runtime(format!(
                         "no method `{method}` on struct `{sname}`"
                     )))

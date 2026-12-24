@@ -335,6 +335,8 @@ pub struct MirExecutor {
     /// statement; the uninstrumented fast path is a single predictable
     /// branch.
     trace_enabled: bool,
+    /// The buffer of [`Self::take_qualified`], kept between calls.
+    qualified: String,
     /// Option B: function name → NSS node index, in MIR program order
     /// — the same deterministic assignment `NssPressurePredictor`
     /// builds at predict time, so recorded `block_id`s line up with
@@ -590,6 +592,7 @@ impl MirExecutor {
             frame: Vec::new(),
             frame_stack: Vec::new(),
             trace_enabled: false,
+            qualified: String::new(),
             trace_node_ids: BTreeMap::new(),
             trace_instr_count: 0,
             trace_fp_ops: 0,
@@ -2155,11 +2158,14 @@ impl MirExecutor {
                 if let MirExprKind::Var(obj_name) | MirExprKind::VarLocal { name: obj_name, .. } =
                     &object.kind
                 {
-                    let qualified = format!("{obj_name}.{name}");
+                    let qualified = self.take_qualified(obj_name, name);
                     if self.is_known_builtin(&qualified) || self.functions.contains_key(&qualified)
                     {
-                        return self.dispatch_call(&qualified, arg_vals);
+                        let result = self.dispatch_call(&qualified, arg_vals);
+                        self.qualified = qualified;
+                        return result;
                     }
+                    self.qualified = qualified;
                 }
                 // Instance method
                 let obj_val = self.eval_expr(object)?;
@@ -2182,6 +2188,18 @@ impl MirExecutor {
                 }
             }
         }
+    }
+
+    /// `owner.method`, to look up a function of that name. Give it back with
+    /// `self.qualified = name`, so that the next call allocates nothing. A nested call finds an
+    /// empty buffer.
+    fn take_qualified(&mut self, owner: &str, method: &str) -> String {
+        let mut name = std::mem::take(&mut self.qualified);
+        name.clear();
+        name.push_str(owner);
+        name.push('.');
+        name.push_str(method);
+        name
     }
 
     fn is_known_builtin(&self, name: &str) -> bool {
@@ -5883,12 +5901,16 @@ impl MirExecutor {
             }
 
             (Value::Struct { name: sname, .. }, _) => {
-                let qualified = format!("{sname}.{method}");
-                if self.functions.contains_key(&qualified) {
+                let qualified = self.take_qualified(sname, method);
+                let known = self.functions.contains_key(&qualified);
+                if known {
                     let mut full_args = vec![receiver.clone()];
                     full_args.extend(args);
-                    self.call_function(&qualified, &full_args)
+                    let result = self.call_function(&qualified, &full_args);
+                    self.qualified = qualified;
+                    result
                 } else {
+                    self.qualified = qualified;
                     Err(MirExecError::Runtime(format!(
                         "no method `{method}` on struct `{sname}`"
                     )))
