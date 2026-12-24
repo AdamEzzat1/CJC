@@ -698,6 +698,11 @@ fn strip_policy_flags(args: &[String]) -> Vec<String> {
 // ── Entry point ──────────────────────────────────────────────────────
 
 pub fn cli_main() {
+    // One thread for everything, so thread-local state (tapes, graphs, policy) behaves as before.
+    cjc_runtime::call_stack::with_deep_stack(run_cli);
+}
+
+fn run_cli() {
     let all_args: Vec<String> = env::args().collect();
     apply_runtime_policy_flags(&all_args);
     let config = Config::from_args();

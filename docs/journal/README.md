@@ -68,3 +68,4 @@ not copied, and an interview version that serves as the answer key for the learn
 | [0059](0059-measured-again.md) | performance measured again; the gap list refreshed | 2026-12-23 | C-77, C-78 |
 | [0060](0060-writes-in-place.md) | element writes in place; a map cannot contain itself | 2026-12-23 | C-79 to C-81 |
 | [0061](0061-memoize-keys.md) | `@memoize` returned another function's result | 2026-12-24 | C-82 |
+| [0062](0062-recursion-limit.md) | deep recursion stops with an error instead of a crash | 2026-12-24 | C-83 |

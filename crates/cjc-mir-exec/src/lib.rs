@@ -279,6 +279,9 @@ pub struct MirExecutor {
     pub arena_alloc_count: u64,
     /// Snap memoization cache: SHA-256 hash of (fn_name, args) → cached result.
     memo_cache: BTreeMap<[u8; 32], Value>,
+    /// Function calls active now, and the most allowed; the next one is `E8003`.
+    call_depth: usize,
+    max_call_depth: usize,
     /// Import-gated library set (e.g. "vizor").
     libraries_enabled: std::collections::BTreeSet<String>,
     /// Tier-0 inline cache: builtin name -> which satellite dispatcher
@@ -545,6 +548,8 @@ impl MirExecutor {
             current_fn: None,
             arena_alloc_count: 0,
             memo_cache: BTreeMap::new(),
+            call_depth: 0,
+            max_call_depth: cjc_runtime::call_stack::MAX_CALL_DEPTH,
             libraries_enabled: std::collections::BTreeSet::new(),
             call_cache: BTreeMap::new(),
             frame: Vec::new(),
@@ -2549,6 +2554,13 @@ impl MirExecutor {
             }
         }
 
+        self.dispatch_builtin_call(name, args)
+    }
+
+    /// Kept out of [`Self::dispatch_call`]: this function's locals take up to 58 KB of stack in a
+    /// debug build, and every nested user call would hold them.
+    #[inline(never)]
+    fn dispatch_builtin_call(&mut self, name: &str, args: Vec<Value>) -> MirExecResult {
         // Option B (Phase A1): FP-heavy tensor builtins (`matmul`,
         // `dot`, `sum`, ...) perform element-wise FP work the scalar
         // binop counter cannot see — account it pre-dispatch. Placed
@@ -5913,7 +5925,26 @@ impl MirExecutor {
         }
     }
 
+    /// Change the limit on nested calls, for an embedder that runs programs on a small stack.
+    /// The default is [`cjc_runtime::call_stack::MAX_CALL_DEPTH`].
+    pub fn set_max_call_depth(&mut self, limit: usize) {
+        self.max_call_depth = limit;
+    }
+
     fn call_function(&mut self, name: &str, args: &[Value]) -> MirExecResult {
+        if self.call_depth >= self.max_call_depth {
+            return Err(MirExecError::Coded(
+                cjc_diag::ErrorCode::E8003,
+                cjc_runtime::call_stack::depth_error(name, self.max_call_depth),
+            ));
+        }
+        self.call_depth += 1;
+        let result = self.run_function(name, args);
+        self.call_depth -= 1;
+        result
+    }
+
+    fn run_function(&mut self, name: &str, args: &[Value]) -> MirExecResult {
         // P1-2: Tail-call trampoline. The first call to call_function sets up
         // a scope and executes the body. If the body ends with a self-tail-call,
         // the current scope is reused (params rebound) and execution restarts

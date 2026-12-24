@@ -741,3 +741,12 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
   call, arguments that cannot be hashed, redefinition, errors; eval, MIR and optimized MIR (`tests/test_decorators.rs`).
 - **Scope:** a function with side effects runs them on the first call only. **Not true for a function that returns a map or
   set** which the caller then changes: later calls return the changed one.
+
+### C-83 "Deep recursion stops with an error, at the same call in every executor"
+- **Verdict:** WAS WRONG: the process aborted beyond about 105 calls. SUPPORTED by tests since 2026-12-24 (journal 0062,
+  ADR-0064)
+- **As tested:** 10,000 nested calls work and 10,001 give `E8003`, for five shapes of recursion in eval, MIR and optimized MIR
+  (`tests/recursion_limit.rs`, release). Tail calls of 30,000 work in all three.
+- **Scope:** release builds, on the stack that `cjcl` or `with_deep_stack` provides; measured on Windows. A recursive call
+  inside a very deeply nested expression can need more stack per call. Debug builds overflow at about 6,000 calls for the
+  worst shape.
