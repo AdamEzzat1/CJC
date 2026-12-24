@@ -30,6 +30,7 @@ version = "0.1.11"
 name = "cjc-baseline-bench"
 version = "0.1.0"
 dependencies = [
+ "cjc-ad",
  "cjc-eval",
  "cjc-mir-exec",
  "cjc-parser",
@@ -81,6 +82,10 @@ dependencies = [
  "cjc-diag",
  "cjc-types",
 ]
+
+[[package]]
+name = "cjc-egraph"
+version = "0.1.11"
 
 [[package]]
 name = "cjc-eval"
@@ -135,6 +140,7 @@ version = "0.1.11"
 dependencies = [
  "cjc-ast",
  "cjc-diag",
+ "cjc-egraph",
  "cjc-hir",
  "cjc-repro",
  "cjc-types",
@@ -230,6 +236,7 @@ dependencies = [
 name = "cjc-snap"
 version = "0.1.11"
 dependencies = [
+ "cjc-repro",
  "cjc-runtime",
 ]
 

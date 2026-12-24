@@ -75,6 +75,22 @@ elseif case == "loop_julia"
         s
     end
     measure(() -> [loop(n)])
+elseif case == "arrw_julia"
+    function arrw(n)
+        a = Float64[]
+        for _ in 1:n; push!(a, 0.5); end
+        for i in 1:n; a[i] += 1.0; end
+        a[n]
+    end
+    measure(() -> [arrw(n)])
+elseif case == "chain_julia"
+    a, b, c, d = (splitmix(0x5EED0000 + k, n, -1.0, 1.0) for k in 4:7)
+    # a function, so the inputs have known types; as globals they cost a dispatch per call
+    chain(a, b, c, d) = a .* b .+ c .- d        # broadcast fusion: one loop, one output array
+    measure(() -> chain(a, b, c, d))
+elseif case == "fib_julia"
+    fib(n) = n < 2 ? n : fib(n - 1) + fib(n - 2)
+    measure(() -> [Float64(fib(n))])
 else
     println(stderr, "unknown case $case"); exit(2)
 end

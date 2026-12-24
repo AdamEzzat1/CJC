@@ -213,6 +213,10 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
   0.70× (0.62-0.72), `dot` n = 1e3 unchanged (0.74-1.14); output bits identical in all
   cases; `dot` allocations 6 → 5. The ratios against Rust/Julia above were **not** re-measured;
   dividing them by these A/B ratios is an estimate, not a measurement.
+- **Update 2026-12-23 (Phase 5 step 1, journal 0059, `bench_results/baseline/2026-12-23_datawolf/`, floor 17.9%):** measured again against the
+  teachers. CJC / Rust: `sum` n = 1e6 **3.25x** (CI 3.08-3.92), n = 1e3 3.96x; `dot` 1e6 **7.32x** (7.01-7.37), 1e3
+  4.62x; `exp` **1.42x** (1.40-1.55). CJC / Julia: `sum` 13.4x, `dot` 11.6x, `exp` 1.48x. The `dot` builtin still copies
+  both inputs (16 MB for 1e6 elements). The suggested wording above is out of date: use "about 3x" and "about 13x".
 
 ### C-22 Tiled matmul vs naive Rust (no prior claim; recorded as a baseline)
 - **Verdict:** VERIFIED (n = 64, 128) · CHECKED
@@ -257,6 +261,9 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
   0.88; 128 1.13 / 1.07 / 0.91 (CI 0.78-1.08); 256 1.34 / 1.17 / 1.11; 512 1.49 / 1.09
   (CI 0.93-1.17) / 1.03 (CI 0.87-1.27). The earlier 4- and 8-thread Julia ratios were taken
   with a harness that threaded every size; the library threads only from m·n·k ≥ 2²⁴.
+- **Update 2026-12-23 (journal 0059, `bench_results/baseline/2026-12-23_datawolf/`):** 1 thread on both sides. CJC / naive Rust: 0.06x (n = 32), 0.12x
+  (64), 0.10x (128), 0.07x (256); bits equal to Rust at 32 and 64 only. CJC / Julia: 0.28x (32), 0.71x (64, noise),
+  1.05x (128, noise), 1.49x (256), 1.59x (512); 1.11x at 512 with 4 threads (noise).
 
 ### C-23 "MIR executor is faster than the tree-walk interpreter" (`docs/T0_INTERPRETER_PERF_HANDOFF.md`, memory notes)
 - **Verdict:** VERIFIED · CHECKED
@@ -264,6 +271,9 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
   70.9 ms, 300 090 allocations (3 per iteration). Same output hash in both and in Rust/Julia.
 - **Language-level gap:** MIR is 268× slower than compiled Rust (CI 241-295) and 266× slower
   than Julia; eval 511× slower than Rust. There is no native backend (ARCHITECTURE-NOTES §2).
+- **Update 2026-12-23 (journal 0059, `bench_results/baseline/2026-12-23_datawolf/`):** loop: MIR 317x Rust (CI 310-338) and 301x Julia; eval 638x Rust.
+  Recursive `fib(18)`: MIR 537x Rust and 208x Julia; eval 4,081x Rust. MIR stays faster than eval, 2x on the loop
+  and about 8x on calls. The loop ratios are above Phase 0's; the cause was not investigated.
 
 ### C-24 ADR-0049 measured cost: "binned_sum n=1e6 3.06× slower, Tensor::mean 3.33×, dot 1.65×, n=8 0.11×" (`CJC-Lang_Obsidian_Vault/13_ADRs/ADR-0049*.md`)
 - **Verdict:** UNTESTED as stated
@@ -689,3 +699,16 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **Scope:** no guards in CJC. Types come from the checker or are inferred from patterns; a pattern on an
   unknown struct is treated as a constructor of its own. The checker runs in `check`, `ci` and `doctor`, not
   in `run`.
+
+### C-77 "Writing one element of an unshared array or tensor copies all of it, in both executors"
+- **Verdict:** SUPPORTED by exact byte counts (a defect, to be fixed in Phase 5 step 2)
+- **As tested:** n writes to an n-element array allocate 72.4, 288.7 and 1,153 MB at n = 1,000, 2,000 and 4,000:
+  n x n x 72 bytes, where 72 is the size of `Value`. eval allocates the same at 4,000. `t = t.set(..)` allocates 8.6,
+  33.2 and 130.4 MB: n x n x 8 bytes. `bench_results/baseline/2026-12-23_datawolf/`, journal 0059.
+- **Scope:** variables holding the array or tensor directly. Struct fields use the same code by reading; not measured.
+
+### C-78 "Running `a * b + c - d` as three tensor operations gives the same bits as one fused loop"
+- **Verdict:** SUPPORTED by test, one input set per size
+- **As tested:** output hashes equal to Rust's fused loop at n = 1e3 and 1e6 (and Julia's at 1e3). Three operations
+  allocate 24 MB against 8 MB and take 2.88x as long (CI 2.80-3.04). Journal 0059.
+- **Scope:** finite inputs in [-1, 1), no FMA on either side. NaN payloads and infinities were not tested.
