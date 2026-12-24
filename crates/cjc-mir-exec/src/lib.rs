@@ -195,6 +195,14 @@ fn value_eq(a: &Value, b: &Value) -> bool {
 // MIR Executor
 // ---------------------------------------------------------------------------
 
+/// What `call_function` must do for a decorated function once its result is known.
+struct DecoratedCall {
+    /// `@trace`: the function's name.
+    traced_name: Option<String>,
+    /// `@memoize`: where to store the result. `None` if an argument cannot be part of a key.
+    memo_key: Option<[u8; 32]>,
+}
+
 /// MIR register-machine executor for CJC programs (v2 executor).
 ///
 /// Interpret a lowered [`MirProgram`] by walking MIR statements and
@@ -923,6 +931,11 @@ impl MirExecutor {
             for (idx, func) in program.functions.iter().enumerate() {
                 self.trace_node_ids.insert(func.name.clone(), idx as u32);
             }
+        }
+
+        // A new definition may change what a memoized function returns.
+        if program.functions.iter().any(|f| f.name != "__main") {
+            self.memo_cache.clear();
         }
 
         // Register all functions and struct defs
@@ -2895,13 +2908,14 @@ impl MirExecutor {
                     }
                 };
                 let fn_args = args[1..].to_vec();
-                let key_tuple = Value::Tuple(Rc::new(args.clone()));
-                let key_hash = cjc_snap::snap(&key_tuple).content_hash;
-                if let Some(cached) = self.memo_cache.get(&key_hash) {
+                let key = cjc_snap::memo_key(&fn_name, &fn_args);
+                if let Some(cached) = key.as_ref().and_then(|k| self.memo_cache.get(k)) {
                     return Ok(cached.clone());
                 }
                 let result = self.dispatch_call(&fn_name, fn_args)?;
-                self.memo_cache.insert(key_hash, result.clone());
+                if let Some(key) = key {
+                    self.memo_cache.insert(key, result.clone());
+                }
                 return Ok(result);
             }
             // TidyView Phase 1: read_csv / write_csv
@@ -5917,6 +5931,8 @@ impl MirExecutor {
         // order / FP / RNG change (DETERMINISM_CONTRACT.md).
         let mut current_name: Cow<'_, str> = Cow::Borrowed(name);
         let mut current_args: Cow<'_, [Value]> = Cow::Borrowed(args);
+        // Decorated functions that ended in a tail call and still wait for their result.
+        let mut waiting: Vec<DecoratedCall> = Vec::new();
 
         loop {
             let func = self.functions.get(current_name.as_ref()).cloned().ok_or_else(|| {
@@ -5956,10 +5972,14 @@ impl MirExecutor {
             let has_memoize = func.decorators.iter().any(|d| d == "memoize");
             let has_trace = func.decorators.iter().any(|d| d == "trace");
 
-            if has_memoize {
-                let key_tuple = Value::Tuple(Rc::new(current_args.to_vec()));
-                let key_hash = cjc_snap::snap(&key_tuple).content_hash;
-                if let Some(cached) = self.memo_cache.get(&key_hash) {
+            // The key is taken before the call, which may change a map in the arguments.
+            let memo_key = if has_memoize {
+                cjc_snap::memo_key(&current_name, &current_args)
+            } else {
+                None
+            };
+            if let Some(key) = &memo_key {
+                if let Some(cached) = self.memo_cache.get(key).cloned() {
                     if has_trace {
                         let args_str: Vec<String> =
                             current_args.iter().map(|a| format!("{a:?}")).collect();
@@ -5970,7 +5990,8 @@ impl MirExecutor {
                             cached
                         ));
                     }
-                    return Ok(cached.clone());
+                    self.finish_decorated(waiting, &cached);
+                    return Ok(cached);
                 }
             }
 
@@ -5982,6 +6003,12 @@ impl MirExecutor {
                     current_name,
                     args_str.join(", ")
                 ));
+            }
+            if has_trace || memo_key.is_some() {
+                waiting.push(DecoratedCall {
+                    traced_name: has_trace.then(|| current_name.to_string()),
+                    memo_key,
+                });
             }
 
             self.push_scope();
@@ -6097,20 +6124,21 @@ impl MirExecutor {
             }
             self.current_fn = prev_fn;
 
-            // --- Decorator: @trace — log exit ---
-            if has_trace {
-                self.output
-                    .push(format!("[trace] {}() => {:?}", current_name, result));
-            }
-
-            // --- Decorator: @memoize — store result in cache ---
-            if has_memoize {
-                let key_tuple = Value::Tuple(Rc::new(args.to_vec()));
-                let key_hash = cjc_snap::snap(&key_tuple).content_hash;
-                self.memo_cache.insert(key_hash, result.clone());
-            }
-
+            self.finish_decorated(waiting, &result);
             return Ok(result);
+        }
+    }
+
+    /// Log the exit and store the result of each decorated call, innermost first. A tail call's
+    /// result is its caller's result, so one value serves the whole chain.
+    fn finish_decorated(&mut self, calls: Vec<DecoratedCall>, result: &Value) {
+        for call in calls.into_iter().rev() {
+            if let Some(name) = call.traced_name {
+                self.output.push(format!("[trace] {name}() => {result:?}"));
+            }
+            if let Some(key) = call.memo_key {
+                self.memo_cache.insert(key, result.clone());
+            }
         }
     }
 

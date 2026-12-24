@@ -822,6 +822,10 @@ impl Interpreter {
     }
 
     fn register_decl(&mut self, decl: &Decl) {
+        // A new definition may change what a memoized function returns.
+        if matches!(decl.kind, DeclKind::Fn(_) | DeclKind::Impl(_)) {
+            self.memo_cache.clear();
+        }
         match &decl.kind {
             DeclKind::Fn(f) => {
                 self.functions.insert(f.name.name.clone(), f.clone());
@@ -2634,16 +2638,15 @@ impl Interpreter {
                     _ => return Err(EvalError::Runtime("memo_call: first argument must be function name (String)".into())),
                 };
                 let fn_args = args[1..].to_vec();
-                // Build key: hash of (fn_name, arg1, arg2, ...)
-                let key_tuple = Value::Tuple(Rc::new(args.clone()));
-                let key_hash = cjc_snap::snap(&key_tuple).content_hash;
-                // Check cache
-                if let Some(cached) = self.memo_cache.get(&key_hash) {
+                let key = cjc_snap::memo_key(&fn_name, &fn_args);
+                if let Some(cached) = key.as_ref().and_then(|k| self.memo_cache.get(k)) {
                     return Ok(cached.clone());
                 }
                 // Cache miss — call the function
                 let result = self.dispatch_call(&fn_name, fn_args)?;
-                self.memo_cache.insert(key_hash, result.clone());
+                if let Some(key) = key {
+                    self.memo_cache.insert(key, result.clone());
+                }
                 return Ok(result);
             }
             // TidyView Phase 1: read_csv / write_csv
@@ -4420,10 +4423,10 @@ impl Interpreter {
         let has_memoize = func.decorators.iter().any(|d| d.name.name == "memoize");
         let has_trace = func.decorators.iter().any(|d| d.name.name == "trace");
 
-        if has_memoize {
-            let key_tuple = Value::Tuple(Rc::new(args.to_vec()));
-            let key_hash = cjc_snap::snap(&key_tuple).content_hash;
-            if let Some(cached) = self.memo_cache.get(&key_hash) {
+        // The key is taken before the call, which may change a map in `args`.
+        let memo_key = if has_memoize { cjc_snap::memo_key(name, args) } else { None };
+        if let Some(key) = &memo_key {
+            if let Some(cached) = self.memo_cache.get(key) {
                 if has_trace {
                     let args_str: Vec<String> = args.iter().map(|a| format!("{a:?}")).collect();
                     self.output.push(format!("[trace] {}({}) => {:?} (cached)", name, args_str.join(", "), cached));
@@ -4477,10 +4480,8 @@ impl Interpreter {
         }
 
         // --- Decorator: @memoize — store result in cache ---
-        if has_memoize {
-            let key_tuple = Value::Tuple(Rc::new(args.to_vec()));
-            let key_hash = cjc_snap::snap(&key_tuple).content_hash;
-            self.memo_cache.insert(key_hash, result.clone());
+        if let Some(key) = memo_key {
+            self.memo_cache.insert(key, result.clone());
         }
 
         Ok(result)

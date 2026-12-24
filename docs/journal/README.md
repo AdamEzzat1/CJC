@@ -67,3 +67,4 @@ not copied, and an interview version that serves as the answer key for the learn
 | [0058](0058-adt-exhaustiveness.md) | unit variants in eval (F1), Maranget exhaustiveness, typed indices | 2026-12-22 | C-75, C-76 |
 | [0059](0059-measured-again.md) | performance measured again; the gap list refreshed | 2026-12-23 | C-77, C-78 |
 | [0060](0060-writes-in-place.md) | element writes in place; a map cannot contain itself | 2026-12-23 | C-79 to C-81 |
+| [0061](0061-memoize-keys.md) | `@memoize` returned another function's result | 2026-12-24 | C-82 |

@@ -733,3 +733,11 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
   `Value::Map` is the only variant that holds values and is written through a shared handle
 - **Scope:** `cjc-snap` builds maps while decoding, from data that cannot contain a cycle. Cost: inserting a
   1,000-element array takes 6.7x as long.
+
+### C-82 "`@memoize` and `memo_call` return what the function would return"
+- **Verdict:** WAS WRONG in both executors, fixed 2026-12-24 (journal 0061). SUPPORTED by tests since, for functions that
+  depend only on their arguments.
+- **As tested:** two functions with equal arguments, tail calls into and out of a memoized function, a map changed by the
+  call, arguments that cannot be hashed, redefinition, errors; eval, MIR and optimized MIR (`tests/test_decorators.rs`).
+- **Scope:** a function with side effects runs them on the first call only. **Not true for a function that returns a map or
+  set** which the caller then changes: later calls return the changed one.
