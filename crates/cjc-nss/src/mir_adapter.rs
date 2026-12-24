@@ -309,27 +309,8 @@ pub fn adapt_mir_trace_to_cluster_trajectory(
     events: &[MirTraceEvent],
     cfg: &MirAdapterConfig,
 ) -> Result<MirAdapterOutput, NssError> {
-    cfg.validate()?;
-    // Bounds-check block_ids.
-    for ev in events {
-        if ev.block_id >= cfg.n_blocks {
-            return Err(NssError::InvalidConfig {
-                detail: format!(
-                    "MIR event block_id {} >= n_blocks {}",
-                    ev.block_id, cfg.n_blocks
-                ),
-            });
-        }
-    }
-
+    let buckets = tick_buckets(events, cfg)?;
     let topology = build_topology(cfg)?;
-
-    // Group events by NSS tick bucket.
-    let mut buckets: BTreeMap<u64, Vec<&MirTraceEvent>> = BTreeMap::new();
-    for ev in events {
-        let bucket = ev.tick / (cfg.events_per_tick as u64);
-        buckets.entry(bucket).or_default().push(ev);
-    }
 
     // Build the trajectory tick by tick. We iterate over buckets in
     // ascending key order (BTreeMap iteration) so the resulting tick
@@ -345,10 +326,7 @@ pub fn adapt_mir_trace_to_cluster_trajectory(
     let mut cum_alloc: BTreeMap<u32, u64> = BTreeMap::new();
     for (bucket_idx, bucket_events) in buckets.iter() {
         let nss_tick = cfg.initial_tick + bucket_idx;
-        for ev in bucket_events {
-            let slot = cum_alloc.entry(ev.block_id).or_insert(0);
-            *slot = slot.saturating_add(ev.alloc_bytes_in_window);
-        }
+        add_allocations(&mut cum_alloc, bucket_events);
         let state = build_cluster_state(nss_tick, bucket_events, cfg, &topology, &cum_alloc)?;
         // Phase 5a: scheduler actions + per-node failure labels are
         // synthesised as Idle + Nominal. A future Phase 5c could
@@ -378,42 +356,104 @@ pub fn adapt_mir_trace_to_cluster_trajectory(
     })
 }
 
-/// Build one tick's `ClusterSystemState` from the MIR events
-/// belonging to that tick bucket. Aggregates per-block.
-fn build_cluster_state(
-    tick: u64,
-    bucket_events: &[&MirTraceEvent],
+/// The pressures in the last state of [`adapt_mir_trace_to_cluster_trajectory`], without the
+/// trajectory.
+///
+/// Blocks without an event in the last tick are left out: all their pressures are zero. The result
+/// is empty if there are no events. Errors are those of the trajectory.
+///
+/// The trajectory holds, for each tick, a state for each block and a congestion entry for each
+/// pair of blocks. A caller that reads only the last pressures should not pay for that: this takes
+/// time in proportion to the number of events.
+pub fn final_pressures(
+    events: &[MirTraceEvent],
     cfg: &MirAdapterConfig,
-    topology: &ClusterTopology,
-    cum_alloc: &BTreeMap<u32, u64>,
-) -> Result<ClusterSystemState, NssError> {
-    // Per-block aggregates.
-    struct BlockAgg {
-        reg_sum: KahanAccumulatorF64,
-        heap_sum: KahanAccumulatorF64, // bytes
-        call_sum: KahanAccumulatorF64,
-        thermal_sum: KahanAccumulatorF64,
-        branch_count: u64,
-        io_count: u64,
-        gc_count: u64,
-        instr_count: u64,
-        event_count: u64,
+) -> Result<BTreeMap<NodeId, PressureField>, NssError> {
+    let mut last = BTreeMap::new();
+    let mut previous: Option<u64> = None;
+    let mut cum_alloc: BTreeMap<u32, u64> = BTreeMap::new();
+    for (bucket, bucket_events) in tick_buckets(events, cfg)? {
+        add_allocations(&mut cum_alloc, &bucket_events);
+        // Also for the ticks before the last one: a value that is not finite is an error there too.
+        last.clear();
+        for (block, agg) in aggregate_blocks(&bucket_events) {
+            let alloc_total = cum_alloc.get(&block).copied().unwrap_or(0);
+            last.insert(NodeId(block), block_pressures(Some(agg), alloc_total, cfg)?);
+        }
+        // `ClusterTrajectory::push` accepts consecutive ticks only.
+        let tick = cfg.initial_tick + bucket;
+        if let Some(expected) = previous.map(|t| t + 1).filter(|e| *e != tick) {
+            return Err(NssError::InvalidTrajectory {
+                detail: format!("expected tick {expected}, got {tick}"),
+            });
+        }
+        previous = Some(tick);
     }
-    impl BlockAgg {
-        fn new() -> Self {
-            Self {
-                reg_sum: KahanAccumulatorF64::new(),
-                heap_sum: KahanAccumulatorF64::new(),
-                call_sum: KahanAccumulatorF64::new(),
-                thermal_sum: KahanAccumulatorF64::new(),
-                branch_count: 0,
-                io_count: 0,
-                gc_count: 0,
-                instr_count: 0,
-                event_count: 0,
-            }
+    Ok(last)
+}
+
+/// The events of each NSS tick, after checking the configuration and the block ids.
+fn tick_buckets<'a>(
+    events: &'a [MirTraceEvent],
+    cfg: &MirAdapterConfig,
+) -> Result<BTreeMap<u64, Vec<&'a MirTraceEvent>>, NssError> {
+    cfg.validate()?;
+    // Bounds-check block_ids.
+    for ev in events {
+        if ev.block_id >= cfg.n_blocks {
+            return Err(NssError::InvalidConfig {
+                detail: format!(
+                    "MIR event block_id {} >= n_blocks {}",
+                    ev.block_id, cfg.n_blocks
+                ),
+            });
         }
     }
+    let mut buckets: BTreeMap<u64, Vec<&MirTraceEvent>> = BTreeMap::new();
+    for ev in events {
+        let bucket = ev.tick / (cfg.events_per_tick as u64);
+        buckets.entry(bucket).or_default().push(ev);
+    }
+    Ok(buckets)
+}
+
+fn add_allocations(cum_alloc: &mut BTreeMap<u32, u64>, bucket_events: &[&MirTraceEvent]) {
+    for ev in bucket_events {
+        let slot = cum_alloc.entry(ev.block_id).or_insert(0);
+        *slot = slot.saturating_add(ev.alloc_bytes_in_window);
+    }
+}
+
+/// Sums over the events of one block in one tick.
+struct BlockAgg {
+    reg_sum: KahanAccumulatorF64,
+    heap_sum: KahanAccumulatorF64, // bytes
+    call_sum: KahanAccumulatorF64,
+    thermal_sum: KahanAccumulatorF64,
+    branch_count: u64,
+    io_count: u64,
+    gc_count: u64,
+    instr_count: u64,
+    event_count: u64,
+}
+
+impl BlockAgg {
+    fn new() -> Self {
+        Self {
+            reg_sum: KahanAccumulatorF64::new(),
+            heap_sum: KahanAccumulatorF64::new(),
+            call_sum: KahanAccumulatorF64::new(),
+            thermal_sum: KahanAccumulatorF64::new(),
+            branch_count: 0,
+            io_count: 0,
+            gc_count: 0,
+            instr_count: 0,
+            event_count: 0,
+        }
+    }
+}
+
+fn aggregate_blocks(bucket_events: &[&MirTraceEvent]) -> BTreeMap<u32, BlockAgg> {
     let mut per_block: BTreeMap<u32, BlockAgg> = BTreeMap::new();
     for ev in bucket_events {
         let agg = per_block.entry(ev.block_id).or_insert_with(BlockAgg::new);
@@ -433,46 +473,68 @@ fn build_cluster_state(
         agg.instr_count = agg.instr_count.saturating_add(ev.instruction_count as u64);
         agg.event_count += 1;
     }
+    per_block
+}
+
+/// The pressures of one block in one tick; `agg` is `None` if it had no event.
+fn block_pressures(
+    agg: Option<BlockAgg>,
+    alloc_total: u64,
+    cfg: &MirAdapterConfig,
+) -> Result<PressureField, NssError> {
+    let mut field = PressureField::with_default_thresholds();
+    // Initialise every pressure to zero with the standard
+    // dissipation profile.
+    for k in PressureKind::all() {
+        field.set(k, Pressure::new(0.0, 1.0, 0.1)?);
+    }
+    if let Some(agg) = agg {
+        let n = agg.event_count.max(1) as f64;
+        let cpu_p = (agg.reg_sum.finalize() / n).clamp(0.0, 1.5);
+        let heap_avg = agg.heap_sum.finalize() / n;
+        // Phase F: Memory pressure is the max of the (Rc-blind)
+        // heap-proxy saturation and the cumulative creation-site
+        // allocation saturation — the latter is the label fix.
+        let heap_term = (heap_avg / cfg.heap_capacity_bytes as f64).min(1.5);
+        let alloc_term =
+            (alloc_total as f64 / cfg.alloc_capacity_bytes as f64).min(1.5);
+        let mem_p = heap_term.max(alloc_term);
+        let call_avg = agg.call_sum.finalize() / n;
+        let call_sat = (call_avg / cfg.call_depth_threshold as f64).min(1.0);
+        let gc_density = agg.gc_count as f64 / n;
+        // Sync pressure combines call-depth and GC.
+        let sync_p = (call_sat + gc_density).min(1.5);
+        let branch_p = agg.branch_count as f64 / n;
+        let io_p = agg.io_count as f64 / n;
+        let thermal_p = (agg.thermal_sum.finalize() / n).clamp(0.0, 1.5);
+        field.set(PressureKind::Cpu, Pressure::new(cpu_p, 1.0, 0.1)?);
+        field.set(PressureKind::Memory, Pressure::new(mem_p, 1.0, 0.05)?);
+        field.set(PressureKind::Sync, Pressure::new(sync_p, 1.0, 0.1)?);
+        field.set(PressureKind::Io, Pressure::new(io_p, 1.0, 0.1)?);
+        field.set(PressureKind::Throughput, Pressure::new(branch_p, 1.0, 0.1)?);
+        field.set(PressureKind::Thermal, Pressure::new(thermal_p, 1.0, 0.1)?);
+    }
+    Ok(field)
+}
+
+/// Build one tick's `ClusterSystemState` from the MIR events
+/// belonging to that tick bucket. Aggregates per-block.
+fn build_cluster_state(
+    tick: u64,
+    bucket_events: &[&MirTraceEvent],
+    cfg: &MirAdapterConfig,
+    topology: &ClusterTopology,
+    cum_alloc: &BTreeMap<u32, u64>,
+) -> Result<ClusterSystemState, NssError> {
+    let mut per_block = aggregate_blocks(bucket_events);
 
     let mut nodes_state: BTreeMap<NodeId, SystemState> = BTreeMap::new();
     let mut node_health: BTreeMap<NodeId, NodeHealth> = BTreeMap::new();
     for id in topology.nodes() {
         node_health.insert(id, NodeHealth::Healthy);
         let block = id.0;
-        let mut field = PressureField::with_default_thresholds();
-        // Initialise every pressure to zero with the standard
-        // dissipation profile.
-        for k in PressureKind::all() {
-            field.set(k, Pressure::new(0.0, 1.0, 0.1)?);
-        }
-        let agg = per_block.remove(&block);
-        if let Some(agg) = agg {
-            let n = agg.event_count.max(1) as f64;
-            let cpu_p = (agg.reg_sum.finalize() / n).clamp(0.0, 1.5);
-            let heap_avg = agg.heap_sum.finalize() / n;
-            // Phase F: Memory pressure is the max of the (Rc-blind)
-            // heap-proxy saturation and the cumulative creation-site
-            // allocation saturation — the latter is the label fix.
-            let heap_term = (heap_avg / cfg.heap_capacity_bytes as f64).min(1.5);
-            let alloc_total = cum_alloc.get(&block).copied().unwrap_or(0);
-            let alloc_term =
-                (alloc_total as f64 / cfg.alloc_capacity_bytes as f64).min(1.5);
-            let mem_p = heap_term.max(alloc_term);
-            let call_avg = agg.call_sum.finalize() / n;
-            let call_sat = (call_avg / cfg.call_depth_threshold as f64).min(1.0);
-            let gc_density = agg.gc_count as f64 / n;
-            // Sync pressure combines call-depth and GC.
-            let sync_p = (call_sat + gc_density).min(1.5);
-            let branch_p = agg.branch_count as f64 / n;
-            let io_p = agg.io_count as f64 / n;
-            let thermal_p = (agg.thermal_sum.finalize() / n).clamp(0.0, 1.5);
-            field.set(PressureKind::Cpu, Pressure::new(cpu_p, 1.0, 0.1)?);
-            field.set(PressureKind::Memory, Pressure::new(mem_p, 1.0, 0.05)?);
-            field.set(PressureKind::Sync, Pressure::new(sync_p, 1.0, 0.1)?);
-            field.set(PressureKind::Io, Pressure::new(io_p, 1.0, 0.1)?);
-            field.set(PressureKind::Throughput, Pressure::new(branch_p, 1.0, 0.1)?);
-            field.set(PressureKind::Thermal, Pressure::new(thermal_p, 1.0, 0.1)?);
-        }
+        let alloc_total = cum_alloc.get(&block).copied().unwrap_or(0);
+        let field = block_pressures(per_block.remove(&block), alloc_total, cfg)?;
         // in_flight: events seen in this tick on this block; completed:
         // running total of instructions executed.
         let in_flight = per_block.get(&block).map(|a| a.event_count).unwrap_or(0);

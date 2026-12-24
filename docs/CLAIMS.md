@@ -760,3 +760,10 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
   interpreted loop makes tiny calls.
 - **Scope:** MIR only. `cjcl run` without `--mir-opt` uses eval and gains nothing. A function that touches an array, a
   tensor, a string or a builtin is not compiled.
+
+### C-85 "Planning the optimizer passes takes time in proportion to the program"
+- **Verdict:** WAS WRONG: 15 to 24 times the time for twice the functions. SUPPORTED by measurement since 2026-12-24
+  (journal 0064)
+- **As tested:** 10 to 2,400 small functions, 0.05 to 36 ms. The plans are byte-identical to the old ones in 1,720 comparisons.
+  A test counts one prediction per program (`tests/planner_scaling.rs`).
+- **Scope:** the planner of `--mir-opt`. The legality gate is still quadratic with a small constant.

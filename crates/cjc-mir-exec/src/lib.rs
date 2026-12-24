@@ -6737,7 +6737,11 @@ fn cana_pinn_v2_plan_for(
     let features = cjc_cana::analyze_program(mir).features;
     let cost_model = cjc_cana::pinn_cost_model::PinnPhysicalCostModel::new(
         cjc_cana::LinearCostModel::trained(),
-        cjc_cana_nss::NssPressurePredictor::default(),
+        cjc_cana::pressure::PredictOnce::new(
+            cjc_cana_nss::NssPressurePredictor::default(),
+            mir,
+            &features,
+        ),
     )
     .with_thermal_head(head.clone());
     let ranker = cjc_cana::pass_ranker::PassRanker::new(
@@ -6815,20 +6819,12 @@ pub fn run_program_optimized_pinn_v2_with_executor(
 /// `cjc-cana-nss::tests::thermal_aware_composes_with_empty_predictor_as_noop`.
 fn cana_thermal_aware_plan_for(mir: &cjc_mir::MirProgram) -> cjc_mir::optimize::PassPlan {
     let features = cjc_cana::analyze_program(mir).features;
-    let cost_model = cjc_cana::thermal_cost_model::ThermalAwareCostModel::new(
+    let report = cjc_cana::thermal_cost_model::rank_thermal_aware(
         cjc_cana::LinearCostModel::trained(),
         cjc_cana_nss::NssPressurePredictor::default(),
+        mir,
+        &features,
     );
-    // §19: use PerPassLegalityGate (CF/DCE/LICM unconditionally; CSE/SR
-    // only when strict_count == 0). Matches the gate that the convenience
-    // constructors (`default_ranker`, `trained_ranker`) now use, ensuring
-    // `cjcl run --mir-opt` and `cjcl run --thermal-aware` produce
-    // consistent legality verdicts.
-    let ranker = cjc_cana::pass_ranker::PassRanker::new(
-        cost_model,
-        cjc_cana::legality::PerPassLegalityGate::new(),
-    );
-    let report = ranker.rank(mir, &features);
     cjc_cana::pass_ranker::pass_plan_from(&report.sequence)
 }
 

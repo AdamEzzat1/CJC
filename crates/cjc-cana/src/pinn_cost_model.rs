@@ -170,12 +170,8 @@ impl<M: CostModel, P: PressurePredictor> PinnPhysicalCostModel<M, P> {
         // Conservative NSS blend: never report less heat than the
         // predictor sees. f64::max is exact (no rounding), so this
         // preserves bit-determinism of whichever source wins.
-        let nss_thermal = self
-            .pressure_predictor
-            .predict_thermal(program, features)
-            .get(function_name)
-            .copied()
-            .unwrap_or(0.0);
+        let nss_thermal =
+            self.pressure_predictor.thermal_for(program, features, function_name);
         if nss_thermal.is_finite() {
             est.thermal_pressure = est.thermal_pressure.max(nss_thermal.clamp(0.0, 1.0));
         }

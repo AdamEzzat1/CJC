@@ -366,8 +366,8 @@ pub use autonomous::{
 
 // Phase 5a re-exports.
 pub use mir_adapter::{
-    adapt_mir_trace_to_cluster_trajectory, build_topology as build_mir_topology, MirAdapterConfig,
-    MirAdapterOutput, MirTraceEvent,
+    adapt_mir_trace_to_cluster_trajectory, build_topology as build_mir_topology, final_pressures,
+    MirAdapterConfig, MirAdapterOutput, MirTraceEvent,
 };
 
 // Phase 5b re-exports.

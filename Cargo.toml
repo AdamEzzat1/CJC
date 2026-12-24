@@ -142,6 +142,7 @@ cjc-cana-compress = { workspace = true }
 # Phase A1 tensor FP accounting wiring tests
 # (tests/test_tensor_fp_accounting.rs) build the recorded predictor.
 cjc-cana-nss = { workspace = true }
+cjc-nss = { workspace = true }
 # Polytrace profiler (via the `horus` CJC-Lang binding) — executor parity tests
 # (tests/seshat/parity.rs) reset the per-thread trace sink between AST-eval and
 # MIR-exec runs.
