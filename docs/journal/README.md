@@ -69,3 +69,4 @@ not copied, and an interview version that serves as the answer key for the learn
 | [0060](0060-writes-in-place.md) | element writes in place; a map cannot contain itself | 2026-12-23 | C-79 to C-81 |
 | [0061](0061-memoize-keys.md) | `@memoize` returned another function's result | 2026-12-24 | C-82 |
 | [0062](0062-recursion-limit.md) | deep recursion stops with an error instead of a crash | 2026-12-24 | C-83 |
+| [0063](0063-register-code.md) | register code for numeric functions, with a linear-scan allocator | 2026-12-24 | C-84 |

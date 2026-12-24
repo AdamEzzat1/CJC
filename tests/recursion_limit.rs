@@ -4,7 +4,8 @@ use cjc_runtime::call_stack::{with_deep_stack, MAX_CALL_DEPTH};
 
 const LIMIT: i64 = MAX_CALL_DEPTH as i64;
 
-/// The output, or the error text, in eval, MIR and optimized MIR; panics if they differ.
+/// The output, or the error text, in eval, MIR and optimized MIR; panics if they differ. MIR also
+/// runs without register code, which would otherwise hide its tree interpreter here.
 fn run(src: &str) -> Result<Vec<String>, String> {
     let src = src.to_string();
     with_deep_stack(move || {
@@ -16,6 +17,10 @@ fn run(src: &str) -> Result<Vec<String>, String> {
         let mir = mir.map(|(_, x)| x.output).map_err(|e| e.to_string());
         let opt = cjc_mir_exec::run_program_optimized_with_executor(&program, 42);
         let opt = opt.map(|(_, x)| x.output).map_err(|e| e.to_string());
+        let mut tree = cjc_mir_exec::MirExecutor::new(42);
+        tree.set_register_code(false);
+        let tree = tree.exec(&cjc_mir_exec::lower_to_mir(&program)).map(|_| tree.output.clone()).map_err(|e| e.to_string());
+        assert_eq!(eval, tree, "eval and the MIR tree interpreter differ");
         assert_eq!(eval, mir, "eval and MIR differ");
         assert_eq!(eval, opt, "eval and optimized MIR differ");
         eval
@@ -54,13 +59,14 @@ fn the_deepest_call_works_and_the_next_one_is_an_error() {
 #[test]
 fn both_executors_stop_at_the_same_call() {
     with_deep_stack(|| {
-        for (shape, f) in SHAPES {
+        for ((shape, f), registers) in SHAPES.iter().flat_map(|s| [(s, false), (s, true)]) {
             for n in [48, 49, 50, 51] {
                 let (program, _) = cjc_parser::parse_source(&format!("{f}\nprint(down({n}));"));
                 let mut eval = cjc_eval::Interpreter::new(42);
                 let mut mir = cjc_mir_exec::MirExecutor::new(42);
                 eval.set_max_call_depth(50);
                 mir.set_max_call_depth(50);
+                mir.set_register_code(registers);
                 let a = eval.exec(&program).map(|_| ()).map_err(|e| e.to_string());
                 let b = mir.exec(&cjc_mir_exec::lower_to_mir(&program)).map(|_| ()).map_err(|e| e.to_string());
                 assert_eq!(a, b, "{shape} {n}");

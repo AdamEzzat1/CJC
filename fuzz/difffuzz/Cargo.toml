@@ -19,6 +19,7 @@ cjc-ad = { path = "../../crates/cjc-ad" }
 cjc-ast = { path = "../../crates/cjc-ast" }
 cjc-parser = { path = "../../crates/cjc-parser" }
 cjc-eval = { path = "../../crates/cjc-eval" }
+cjc-mir = { path = "../../crates/cjc-mir" }
 cjc-mir-exec = { path = "../../crates/cjc-mir-exec" }
 cjc-detcheck = { path = "../../tools/cjc-detcheck" }
 cjc-runtime = { path = "../../crates/cjc-runtime" }

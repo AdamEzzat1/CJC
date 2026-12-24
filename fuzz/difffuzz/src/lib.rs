@@ -6,13 +6,15 @@
 //! `meta` rewrites it in ways that must not change the result, and `shrink` reduces a failing program
 //! while it keeps failing the same way. `teach` and `tidy` write cases that
 //! `oracles/fuzz.py` gives to NumPy, Julia and R. `grad` does the same for
-//! gradients, with PyTorch and JAX. `archive` measures how varied programs are.
+//! gradients, with PyTorch and JAX. `numeric` compares register code with the
+//! interpreters. `archive` measures how varied programs are.
 
 pub mod archive;
 pub mod ast;
 pub mod gen;
 pub mod grad;
 pub mod meta;
+pub mod numeric;
 pub mod rng;
 pub mod rules;
 pub mod run;

@@ -750,3 +750,13 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **Scope:** release builds, on the stack that `cjcl` or `with_deep_stack` provides; measured on Windows. A recursive call
   inside a very deeply nested expression can need more stack per call. Debug builds overflow at about 6,000 calls for the
   worst shape.
+
+### C-84 "Register code gives what the interpreter gives: the same bits, errors and output"
+- **Verdict:** SUPPORTED by tests and fuzzing (journal 0063, ADR-0065)
+- **As tested:** every operator on edge values, control flow, calls, the recursion limit, and 22 kinds of function that must
+  not be compiled, against the tree interpreter on plain and optimized MIR (`tests/regcode.rs`). Fuzzer: 8,000 programs of numeric functions and 10,000 mixed programs, no disagreement. All 16,044
+  generated numeric functions were compiled.
+- **Speed:** inside the executor, 15x on integer and float loops, 13x on `fib(20)`, 8x on Collatz lengths, 1.1x when an
+  interpreted loop makes tiny calls.
+- **Scope:** MIR only. `cjcl run` without `--mir-opt` uses eval and gains nothing. A function that touches an array, a
+  tensor, a string or a builtin is not compiled.

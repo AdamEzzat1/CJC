@@ -22,6 +22,8 @@ pub mod monomorph;
 pub mod nogc_verify;
 pub mod optimize;
 pub mod reduction;
+pub mod regalloc;
+pub mod regcode;
 pub mod ssa;
 pub mod ssa_loop_overlay;
 pub mod ssa_optimize;

@@ -30,6 +30,7 @@
 //! | [`lower_to_mir`] | Lower AST to MIR for inspection |
 //! | [`run_program_instrumented`] | Option B PR 1: same as `run_program_with_executor` but additionally returns a `Vec<MirTraceEvent>` recorded by the [`trace`] module. Empty until PRs 2-4 wire instrumentation sites. |
 
+mod regexec;
 pub mod trace;
 pub use trace::{with_trace, TraceCollector};
 
@@ -282,6 +283,7 @@ pub struct MirExecutor {
     /// Function calls active now, and the most allowed; the next one is `E8003`.
     call_depth: usize,
     max_call_depth: usize,
+    register_code: RegisterCode,
     /// Import-gated library set (e.g. "vizor").
     libraries_enabled: std::collections::BTreeSet<String>,
     /// Tier-0 inline cache: builtin name -> which satellite dispatcher
@@ -525,6 +527,26 @@ fn method_alloc_bytes(receiver: &Value, method: &str, args: &[Value]) -> u64 {
     }
 }
 
+// Shared by the interpreter and the register code, so that their errors cannot differ.
+
+fn division_by_zero() -> MirExecError {
+    MirExecError::Coded(cjc_diag::ErrorCode::E8002, "division by zero".to_string())
+}
+
+fn modulo_by_zero() -> MirExecError {
+    MirExecError::Runtime("modulo by zero".to_string())
+}
+
+/// Register code for the functions that qualify (see [`cjc_mir::regcode`]).
+#[derive(Default)]
+struct RegisterCode {
+    /// Every function runs in the tree interpreter.
+    off: bool,
+    funcs: Vec<cjc_mir::regcode::Func>,
+    index: BTreeMap<String, usize>,
+    stack: regexec::Stack,
+}
+
 impl MirExecutor {
     /// Create a new MIR executor with the given deterministic RNG seed.
     ///
@@ -550,6 +572,7 @@ impl MirExecutor {
             memo_cache: BTreeMap::new(),
             call_depth: 0,
             max_call_depth: cjc_runtime::call_stack::MAX_CALL_DEPTH,
+            register_code: RegisterCode::default(),
             libraries_enabled: std::collections::BTreeSet::new(),
             call_cache: BTreeMap::new(),
             frame: Vec::new(),
@@ -952,6 +975,15 @@ impl MirExecutor {
         for sd in &program.struct_defs {
             self.struct_defs.insert(sd.name.clone(), sd.clone());
         }
+
+        // Not when tracing: the events describe the interpreter's statements.
+        let code = &mut self.register_code;
+        code.funcs = if code.off || self.trace_enabled {
+            Vec::new()
+        } else {
+            cjc_mir::regcode::compile(self.functions.values().map(|f| &**f))
+        };
+        code.index = code.funcs.iter().enumerate().map(|(i, f)| (f.name.clone(), i)).collect();
 
         // Execute __main
         let main_fn = self.functions.get("__main").cloned();
@@ -1980,10 +2012,7 @@ impl MirExecutor {
             BinOp::Mul => Ok(Value::Int(a.wrapping_mul(b))),
             BinOp::Div => {
                 if b == 0 {
-                    Err(MirExecError::Coded(
-                        cjc_diag::ErrorCode::E8002,
-                        "division by zero".to_string(),
-                    ))
+                    Err(division_by_zero())
                 } else {
                     // Wrapping, like `+ - *`: `i64::MIN / -1` would otherwise panic.
                     Ok(Value::Int(a.wrapping_div(b)))
@@ -1991,7 +2020,7 @@ impl MirExecutor {
             }
             BinOp::Mod => {
                 if b == 0 {
-                    Err(MirExecError::Runtime("modulo by zero".to_string()))
+                    Err(modulo_by_zero())
                 } else {
                     Ok(Value::Int(a.wrapping_rem(b)))
                 }
@@ -5931,6 +5960,29 @@ impl MirExecutor {
         self.max_call_depth = limit;
     }
 
+    /// Whether the next [`Self::exec`] compiles numeric functions to register code (the default).
+    /// Results, errors and output are the same without it.
+    pub fn set_register_code(&mut self, on: bool) {
+        self.register_code.off = !on;
+    }
+
+    /// The functions that the last [`Self::exec`] compiled to register code, sorted.
+    pub fn compiled_functions(&self) -> impl Iterator<Item = &str> {
+        self.register_code.index.keys().map(String::as_str)
+    }
+
+    /// Run `name` as register code, if it was compiled and the arguments have the declared types.
+    /// This call is already counted in `call_depth`.
+    fn run_register_code(&mut self, name: &str, args: &[Value]) -> Option<MirExecResult> {
+        let code = &mut self.register_code;
+        let entry = *code.index.get(name)?;
+        let func = &code.funcs[entry];
+        let args = regexec::encode(func, args)?;
+        let result =
+            regexec::run(&code.funcs, entry, &args, &mut code.stack, self.call_depth, self.max_call_depth);
+        Some(result.map(|bits| regexec::decode(func.ret, bits)))
+    }
+
     fn call_function(&mut self, name: &str, args: &[Value]) -> MirExecResult {
         if self.call_depth >= self.max_call_depth {
             return Err(MirExecError::Coded(
@@ -5966,6 +6018,12 @@ impl MirExecutor {
         let mut waiting: Vec<DecoratedCall> = Vec::new();
 
         loop {
+            if let Some(result) = self.run_register_code(&current_name, &current_args) {
+                let result = result?;
+                self.finish_decorated(waiting, &result);
+                return Ok(result);
+            }
+
             let func = self.functions.get(current_name.as_ref()).cloned().ok_or_else(|| {
                 MirExecError::Runtime(format!("undefined function `{}`", current_name))
             })?;

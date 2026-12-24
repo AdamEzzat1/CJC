@@ -534,6 +534,7 @@ dependencies = [
  "cjc-ast",
  "cjc-detcheck",
  "cjc-eval",
+ "cjc-mir",
  "cjc-mir-exec",
  "cjc-parser",
  "cjc-runtime",
