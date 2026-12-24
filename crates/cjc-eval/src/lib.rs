@@ -364,13 +364,13 @@ impl Interpreter {
     /// builtin (`cjc_runtime::builtins::OWNED_ARG_BUILTINS`) and `x` is a
     /// variable passed exactly once as a bare argument.
     ///
-    /// The other arguments are evaluated left to right first. Then `x` is
-    /// moved out of its binding (leaving `Void`) straight into the argument
-    /// vector, so the builtin holds the only reference and its
-    /// `Rc::make_mut` mutates in place. Reading a bare variable has no side
-    /// effects, so taking it last is indistinguishable from reading it in
-    /// its argument position, and sibling arguments that mention `x` (e.g.
-    /// `len(x)`) still see the intact value.
+    /// All arguments are evaluated left to right, as in an ordinary call, so
+    /// the argument vector holds a second handle on `x`'s array. If `x` still
+    /// holds that array afterwards, its own handle is dropped (leaving
+    /// `Void`), so the builtin holds the only reference and its
+    /// `Rc::make_mut` mutates in place. If a later argument assigned or wrote
+    /// `x`, the call uses the array `x` held in its argument position, and
+    /// `x` keeps its new value until the result is assigned.
     ///
     /// The placeholder is never observable:
     /// - no user code runs between the take and the write-back (owned-arg
@@ -409,25 +409,29 @@ impl Interpreter {
         }
 
         let mut vals: Vec<Value> = Vec::with_capacity(args.len());
-        for (i, arg) in args.iter().enumerate() {
-            if i == pos {
-                vals.push(Value::Void); // filled by the move below
-            } else {
-                match self.eval_expr(&arg.value) {
-                    Ok(v) => vals.push(v),
-                    Err(e) => return Some(Err(e)), // binding untouched
-                }
+        for arg in args {
+            match self.eval_expr(&arg.value) {
+                Ok(v) => vals.push(v),
+                Err(e) => return Some(Err(e)),
             }
         }
-        let binding = self.lookup_mut(name)?;
-        vals[pos] = std::mem::replace(binding, Value::Void);
+        // Drop the binding's handle, unless a later argument gave `x` another value.
+        let moved = match self.lookup_mut(name) {
+            Some(binding) if cjc_runtime::builtins::is_same_array(binding, &vals[pos]) => {
+                *binding = Value::Void;
+                true
+            }
+            _ => false,
+        };
 
         match cjc_runtime::builtins::dispatch_builtin_owned(fname, &mut vals) {
             Ok(Some(result)) => Some(self.assign(name, result).map(|()| Value::Void)),
             outcome => {
                 // Restore before propagating so the binding is intact.
-                if let Some(binding) = self.lookup_mut(name) {
-                    *binding = std::mem::replace(&mut vals[pos], Value::Void);
+                if moved {
+                    if let Some(binding) = self.lookup_mut(name) {
+                        *binding = std::mem::replace(&mut vals[pos], Value::Void);
+                    }
                 }
                 Some(Err(EvalError::Runtime(match outcome {
                     Err(msg) => msg,
@@ -435,6 +439,48 @@ impl Interpreter {
                 })))
             }
         }
+    }
+
+    /// Fast path for `t = t.set(indices, value)`, for the same variable `t` on both sides: writes
+    /// through the variable, so the buffer is copied only if something else shares it. Without
+    /// it the call holds a second handle, and every write copies the whole tensor.
+    ///
+    /// As in [`Self::eval_call`], the arguments are evaluated before `t` is read, so they may even
+    /// assign `t`. A failed write leaves `t` unchanged.
+    ///
+    /// Returns `None`, having evaluated nothing, when the pattern does not apply. The same as
+    /// `cjc-mir-exec`'s `try_tensor_set`.
+    fn try_tensor_set(&mut self, target: &Expr, value: &Expr) -> Option<EvalResult> {
+        let ExprKind::Ident(dst) = &target.kind else { return None };
+        let ExprKind::Call { callee, args } = &value.kind else { return None };
+        let ExprKind::Field { object, name } = &callee.kind else { return None };
+        let ExprKind::Ident(obj) = &object.kind else { return None };
+        // `eval_call` prefers a function called `<var>.set`; leave that, and any receiver that
+        // is not a tensor, to it.
+        if name.name != "set"
+            || obj.name != dst.name
+            || !matches!(self.lookup(&dst.name), Some(Value::Tensor(_)))
+            || self.functions.contains_key(&format!("{}.set", dst.name))
+        {
+            return None;
+        }
+        Some(self.tensor_set(target, object, &dst.name, args))
+    }
+
+    fn tensor_set(&mut self, target: &Expr, object: &Expr, var: &str, args: &[CallArg]) -> EvalResult {
+        let args = args.iter().map(|a| self.eval_expr(&a.value)).collect::<Result<Vec<_>, _>>()?;
+        if let Some(Value::Tensor(_)) = self.lookup(var) {
+            let (indices, val) = self.tensor_set_args(&args)?;
+            if let Some(Value::Tensor(t)) = self.lookup_mut(var) {
+                t.set(&indices, val)?;
+            }
+            return Ok(Value::Void);
+        }
+        // An argument assigned something else to the variable: the ordinary path from here.
+        let receiver = self.eval_expr(object)?;
+        let val = self.dispatch_method(receiver, "set", args)?;
+        self.exec_assign(target, val)?;
+        Ok(Value::Void)
     }
 
     // -- Lambda free-variable analysis (lexical capture) --------------------
@@ -1159,6 +1205,9 @@ impl Interpreter {
             ExprKind::Assign { target, value } => {
                 // ADR-0048: `x = f(..., x, ...)` moves `x` into the call.
                 if let Some(result) = self.try_assign_move(target, value) {
+                    return result;
+                }
+                if let Some(result) = self.try_tensor_set(target, value) {
                     return result;
                 }
                 let val = self.eval_expr(value)?;
@@ -3412,19 +3461,7 @@ impl Interpreter {
                 Ok(Value::Tensor(t.sum_axis(axis)?))
             }
             (Value::Tensor(t), "set") => {
-                if args.len() != 2 {
-                    return Err(EvalError::Runtime(
-                        "set requires 2 arguments: indices and value".to_string(),
-                    ));
-                }
-                let indices = self.value_to_usize_vec(&args[0])?;
-                let val = match &args[1] {
-                    Value::Float(f) => *f,
-                    Value::Int(i) => *i as f64,
-                    _ => return Err(EvalError::Runtime(
-                        "set value must be a number".to_string(),
-                    )),
-                };
+                let (indices, val) = self.tensor_set_args(&args)?;
                 let mut t_mut = t.clone();
                 t_mut.set(&indices, val)?;
                 Ok(Value::Tensor(t_mut))
@@ -4028,7 +4065,8 @@ impl Interpreter {
             // -- Phase C5: Map method dispatch --
             (Value::Map(m), "insert") => {
                 if args.len() != 2 { return Err(EvalError::Runtime("Map.insert requires 2 args: key, value".into())); }
-                m.borrow_mut().insert(args[0].clone(), args[1].clone());
+                cjc_runtime::det_map::insert_acyclic(m, args[0].clone(), args[1].clone())
+                    .map_err(EvalError::Runtime)?;
                 Ok(Value::Void)
             }
             (Value::Map(m), "get") => {
@@ -4059,7 +4097,8 @@ impl Interpreter {
             // Set methods (Set is a Map with all values = Void)
             (Value::Map(m), "add") => {
                 if args.len() != 1 { return Err(EvalError::Runtime("Set.add requires 1 arg: value".into())); }
-                m.borrow_mut().insert(args[0].clone(), Value::Void);
+                cjc_runtime::det_map::insert_acyclic(m, args[0].clone(), Value::Void)
+                    .map_err(EvalError::Runtime)?;
                 Ok(Value::Void)
             }
             (Value::Map(m), "to_array") => {
@@ -4565,84 +4604,72 @@ impl Interpreter {
 
     // -- Assignment ---------------------------------------------------------
 
+    /// The variable that `x[i] = ..` or `x.f = ..` writes to, in place. A clone here would be a
+    /// second handle, and copy-on-write would then copy the whole value on every write.
+    fn assigned_object(&mut self, name: &str) -> Result<&mut Value, EvalError> {
+        self.lookup_mut(name)
+            .ok_or_else(|| EvalError::Runtime(format!("undefined variable `{name}`")))
+    }
+
     fn exec_assign(&mut self, target: &Expr, val: Value) -> Result<(), EvalError> {
         match &target.kind {
             ExprKind::Ident(id) => self.assign(&id.name, val),
             ExprKind::Field { object, name } => {
                 // Field assignment on a struct (rejected for records).
-                if let ExprKind::Ident(obj_id) = &object.kind {
-                    let obj_name = obj_id.name.clone();
-                    let field_name = name.name.clone();
-                    let mut obj_val = self
-                        .lookup(&obj_name)
-                        .cloned()
-                        .ok_or_else(|| {
-                            EvalError::Runtime(format!("undefined variable `{obj_name}`"))
-                        })?;
-                    match &mut obj_val {
-                        Value::Struct { name: struct_name, fields } => {
-                            // Enforce record immutability at runtime.
-                            if self.record_names.contains(struct_name.as_str()) {
-                                return Err(EvalError::Runtime(format!(
-                                    "cannot assign to field `{}` of record `{}`: records are immutable",
-                                    field_name, struct_name
-                                )));
-                            }
-                            fields.insert(field_name, val);
-                        }
-                        _ => {
-                            return Err(EvalError::Runtime(format!(
-                                "cannot assign field on {}",
-                                obj_val.type_name()
-                            )));
-                        }
-                    }
-                    self.assign(&obj_name, obj_val)
-                } else {
-                    Err(EvalError::Runtime(
+                let ExprKind::Ident(obj) = &object.kind else {
+                    return Err(EvalError::Runtime(
                         "complex field assignment not supported".to_string(),
-                    ))
+                    ));
+                };
+                // Enforce record immutability at runtime.
+                if let Some(Value::Struct { name: struct_name, .. }) = self.lookup(&obj.name) {
+                    if self.record_names.contains(struct_name.as_str()) {
+                        return Err(EvalError::Runtime(format!(
+                            "cannot assign to field `{}` of record `{struct_name}`: records are immutable",
+                            name.name
+                        )));
+                    }
+                }
+                match self.assigned_object(&obj.name)? {
+                    Value::Struct { fields, .. } => {
+                        fields.insert(name.name.clone(), val);
+                        Ok(())
+                    }
+                    other => Err(EvalError::Runtime(format!(
+                        "cannot assign field on {}",
+                        other.type_name()
+                    ))),
                 }
             }
             ExprKind::Index { object, index } => {
-                if let ExprKind::Ident(obj_id) = &object.kind {
-                    let obj_name = obj_id.name.clone();
-                    let idx = self.eval_expr(index)?;
-                    let idx = match idx {
-                        Value::Int(i) => i as usize,
-                        _ => return Err(EvalError::Runtime("index must be Int".to_string())),
-                    };
-                    let mut obj_val = self
-                        .lookup(&obj_name)
-                        .cloned()
-                        .ok_or_else(|| {
-                            EvalError::Runtime(format!("undefined variable `{obj_name}`"))
-                        })?;
-                    match &mut obj_val {
-                        Value::Array(arr) => {
-                            if idx >= arr.len() {
-                                return Err(EvalError::Coded(
-                                    cjc_diag::ErrorCode::E8001,
-                                    format!(
-                                        "index {idx} out of bounds for array of length {}",
-                                        arr.len()
-                                    ),
-                                ));
-                            }
-                            Rc::make_mut(arr)[idx] = val;
-                        }
-                        _ => {
-                            return Err(EvalError::Runtime(format!(
-                                "cannot index-assign on {}",
-                                obj_val.type_name()
-                            )));
-                        }
-                    }
-                    self.assign(&obj_name, obj_val)
-                } else {
-                    Err(EvalError::Runtime(
+                let ExprKind::Ident(obj) = &object.kind else {
+                    return Err(EvalError::Runtime(
                         "complex index assignment not supported".to_string(),
-                    ))
+                    ));
+                };
+                let idx = match self.eval_expr(index)? {
+                    Value::Int(i) => i as usize,
+                    _ => return Err(EvalError::Runtime("index must be Int".to_string())),
+                };
+                match self.assigned_object(&obj.name)? {
+                    Value::Array(arr) => {
+                        if idx >= arr.len() {
+                            return Err(EvalError::Coded(
+                                cjc_diag::ErrorCode::E8001,
+                                format!(
+                                    "index {idx} out of bounds for array of length {}",
+                                    arr.len()
+                                ),
+                            ));
+                        }
+                        // Copies only if another handle to the array exists.
+                        Rc::make_mut(arr)[idx] = val;
+                        Ok(())
+                    }
+                    other => Err(EvalError::Runtime(format!(
+                        "cannot index-assign on {}",
+                        other.type_name()
+                    ))),
                 }
             }
             _ => Err(EvalError::Runtime(
@@ -4702,6 +4729,21 @@ impl Interpreter {
     }
 
     // -- Value conversion helpers -------------------------------------------
+
+    /// The checked arguments of `t.set(indices, value)`.
+    fn tensor_set_args(&self, args: &[Value]) -> Result<(Vec<usize>, f64), EvalError> {
+        if args.len() != 2 {
+            return Err(EvalError::Runtime(
+                "set requires 2 arguments: indices and value".to_string(),
+            ));
+        }
+        let indices = self.value_to_usize_vec(&args[0])?;
+        match &args[1] {
+            Value::Float(f) => Ok((indices, *f)),
+            Value::Int(i) => Ok((indices, *i as f64)),
+            _ => Err(EvalError::Runtime("set value must be a number".to_string())),
+        }
+    }
 
     fn value_to_shape(&self, val: &Value) -> Result<Vec<usize>, EvalError> {
         match val {

@@ -21,6 +21,10 @@
 //! operations). For cases where only sorted-key order is needed, prefer
 //! `BTreeMap`.
 
+use std::cell::RefCell;
+use std::collections::BTreeSet;
+use std::rc::Rc;
+
 use crate::value::Value;
 
 // ---------------------------------------------------------------------------
@@ -122,6 +126,48 @@ pub fn value_hash(val: &Value) -> u64 {
         }
         Value::Void => murmurhash3(&[0xff]),
         _ => murmurhash3(&[0xfe]),
+    }
+}
+
+/// `map.insert(key, value)` as the language's `insert` and `add` methods run it: an error if
+/// `key` or `value` already contains `map`, directly or through other values.
+///
+/// Values are reference counted with no collector, so a cycle would never be freed
+/// (`docs/MEMORY-MOSAIC.md`, "no strong cycles"). `Value::Map` is the only container that is
+/// written through a shared handle, so this is the only place a cycle can be made. The check
+/// visits each shared container once; a key or value that holds no others costs nothing.
+pub fn insert_acyclic(map: &Rc<RefCell<DetMap>>, key: Value, value: Value) -> Result<(), String> {
+    let mut seen = BTreeSet::new();
+    if reaches(&key, map, &mut seen) || reaches(&value, map, &mut seen) {
+        return Err("insert would create a cycle: the inserted value contains this map".into());
+    }
+    map.borrow_mut().insert(key, value);
+    Ok(())
+}
+
+/// Whether `v` holds a handle to `target`. `seen` has the addresses of the shared containers
+/// already searched; it only answers "visited?", so addresses never affect the result.
+fn reaches(v: &Value, target: &Rc<RefCell<DetMap>>, seen: &mut BTreeSet<usize>) -> bool {
+    match v {
+        Value::Map(m) => {
+            Rc::ptr_eq(m, target)
+                || (seen.insert(Rc::as_ptr(m) as usize)
+                    && m.borrow().iter().any(|(k, v)| reaches(k, target, seen) || reaches(v, target, seen)))
+        }
+        Value::Array(items) | Value::Tuple(items) => {
+            seen.insert(Rc::as_ptr(items) as usize) && items.iter().any(|v| reaches(v, target, seen))
+        }
+        Value::Struct { fields, .. } => fields.values().any(|v| reaches(v, target, seen)),
+        Value::Enum { fields, .. } => fields.iter().any(|v| reaches(v, target, seen)),
+        Value::Closure { env, .. } => env.iter().any(|v| reaches(v, target, seen)),
+        // No `Value` inside. Listed so that a new variant has to be considered here.
+        Value::Int(_) | Value::Float(_) | Value::Bool(_) | Value::String(_) | Value::Bytes(_)
+        | Value::ByteSlice(_) | Value::StrView(_) | Value::U8(_) | Value::Tensor(_)
+        | Value::SparseTensor(_) | Value::ClassRef(_) | Value::Fn(_) | Value::Regex { .. }
+        | Value::Bf16(_) | Value::F16(_) | Value::Complex(_) | Value::Scratchpad(_)
+        | Value::PagedKvCache(_) | Value::AlignedBytes(_) | Value::GradGraph(_)
+        | Value::OptimizerState(_) | Value::TidyView(_) | Value::GroupedTidyView(_)
+        | Value::VizorPlot(_) | Value::QuantumState(_) | Value::Na | Value::Void => false,
     }
 }
 

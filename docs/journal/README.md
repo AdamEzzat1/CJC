@@ -66,3 +66,4 @@ not copied, and an interview version that serves as the answer key for the learn
 | [0057](0057-egraph-properties.md) | the Kani properties, as property tests | 2026-12-22 | C-74 |
 | [0058](0058-adt-exhaustiveness.md) | unit variants in eval (F1), Maranget exhaustiveness, typed indices | 2026-12-22 | C-75, C-76 |
 | [0059](0059-measured-again.md) | performance measured again; the gap list refreshed | 2026-12-23 | C-77, C-78 |
+| [0060](0060-writes-in-place.md) | element writes in place; a map cannot contain itself | 2026-12-23 | C-79 to C-81 |

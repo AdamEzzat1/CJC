@@ -302,5 +302,9 @@ name = "adt"
 path = "tests/adt/mod.rs"
 
 [[test]]
+name = "mosaic"
+path = "tests/mosaic/mod.rs"
+
+[[test]]
 name = "final_phase_hardening_before_vm"
 path = "tests/final_phase_hardening_before_vm/mod.rs"

@@ -759,10 +759,11 @@ impl MirExecutor {
     /// builtin (`cjc_runtime::builtins::OWNED_ARG_BUILTINS`) and `x` is a
     /// variable passed exactly once as a bare argument.
     ///
-    /// Semantics are identical to `cjc-eval`'s `try_assign_move`. The
-    /// sibling arguments are evaluated left to right, then `x` is moved
-    /// out of its binding (leaving `Void`) into the argument vector so the
-    /// builtin's `Rc::make_mut` sees refcount 1 and mutates in place. On
+    /// Semantics are identical to `cjc-eval`'s `try_assign_move`. All
+    /// arguments are evaluated left to right. If `x` still holds the array
+    /// it had in its argument position, its handle is dropped (leaving
+    /// `Void`) so the builtin's `Rc::make_mut` sees refcount 1 and mutates
+    /// in place; if a later argument changed `x`, nothing is dropped. On
     /// success the result is written back to `x`; on failure the argument
     /// is restored before the error propagates. No user code runs in
     /// between, so the placeholder is unobservable.
@@ -805,18 +806,20 @@ impl MirExecutor {
         }
 
         let mut vals: Vec<Value> = Vec::with_capacity(args.len());
-        for (i, arg) in args.iter().enumerate() {
-            if i == pos {
-                vals.push(Value::Void); // filled by the move below
-            } else {
-                match self.eval_expr(arg) {
-                    Ok(v) => vals.push(v),
-                    Err(e) => return Some(Err(e)), // binding untouched
-                }
+        for arg in args {
+            match self.eval_expr(arg) {
+                Ok(v) => vals.push(v),
+                Err(e) => return Some(Err(e)),
             }
         }
-        let binding = self.binding_mut(&target.kind)?;
-        vals[pos] = std::mem::replace(binding, Value::Void);
+        // Drop the binding's handle, unless a later argument gave `x` another value.
+        let moved = match self.binding_mut(&target.kind) {
+            Some(binding) if cjc_runtime::builtins::is_same_array(binding, &vals[pos]) => {
+                *binding = Value::Void;
+                true
+            }
+            _ => false,
+        };
 
         self.trace_builtin_call(fname, &vals);
         match cjc_runtime::builtins::dispatch_builtin_owned(fname, &mut vals) {
@@ -827,8 +830,10 @@ impl MirExecutor {
             }
             outcome => {
                 // Restore before propagating so the binding is intact.
-                if let Some(binding) = self.binding_mut(&target.kind) {
-                    *binding = std::mem::replace(&mut vals[pos], Value::Void);
+                if moved {
+                    if let Some(binding) = self.binding_mut(&target.kind) {
+                        *binding = std::mem::replace(&mut vals[pos], Value::Void);
+                    }
                 }
                 Some(Err(MirExecError::Runtime(match outcome {
                     Err(msg) => msg,
@@ -836,6 +841,53 @@ impl MirExecutor {
                 })))
             }
         }
+    }
+
+    /// Fast path for `t = t.set(indices, value)`, for the same variable `t` on both sides: writes
+    /// through the variable, so the buffer is copied only if something else shares it. Without
+    /// it the call holds a second handle, and every write copies the whole tensor.
+    ///
+    /// As in [`Self::eval_call`], the arguments are evaluated before `t` is read, so they may even
+    /// assign `t`. A failed write leaves `t` unchanged. Traces do not move: `set` has no entry in
+    /// [`method_tensor_fp_work`] or [`method_alloc_bytes`].
+    ///
+    /// Returns `None`, having evaluated nothing, when the pattern does not apply. The same as
+    /// `cjc-eval`'s `try_tensor_set`.
+    fn try_tensor_set(&mut self, target: &MirExpr, value: &MirExpr) -> Option<MirExecResult> {
+        let MirExprKind::Call { callee, args } = &value.kind else { return None };
+        let MirExprKind::Field { object, name } = &callee.kind else { return None };
+        if name != "set" {
+            return None;
+        }
+        let var = match (&object.kind, &target.kind) {
+            (MirExprKind::Var(a), MirExprKind::Var(t)) if a == t => a,
+            (MirExprKind::VarLocal { slot: a, name }, MirExprKind::VarLocal { slot: t, .. }) if a == t => name,
+            _ => return None,
+        };
+        // `eval_call` prefers a function called `<var>.set`; leave that, and any receiver that
+        // is not a tensor, to it.
+        if !matches!(self.binding_mut(&target.kind), Some(Value::Tensor(_)))
+            || self.functions.contains_key(&format!("{var}.set"))
+        {
+            return None;
+        }
+        Some(self.tensor_set(target, object, args))
+    }
+
+    fn tensor_set(&mut self, target: &MirExpr, object: &MirExpr, args: &[MirExpr]) -> MirExecResult {
+        let args = args.iter().map(|a| self.eval_expr(a)).collect::<Result<Vec<_>, _>>()?;
+        if let Some(Value::Tensor(_)) = self.binding_mut(&target.kind) {
+            let (indices, val) = self.tensor_set_args(&args)?;
+            if let Some(Value::Tensor(t)) = self.binding_mut(&target.kind) {
+                t.set(&indices, val)?;
+            }
+            return Ok(Value::Void);
+        }
+        // An argument assigned something else to the variable: the ordinary path from here.
+        let receiver = self.eval_expr(object)?;
+        let val = self.dispatch_method(receiver, "set", args)?;
+        self.exec_assign(target, val)?;
+        Ok(Value::Void)
     }
 
     // -- Program execution --------------------------------------------------
@@ -1336,6 +1388,9 @@ impl MirExecutor {
             MirExprKind::Assign { target, value } => {
                 // ADR-0048: `x = f(..., x, ...)` moves `x` into the call.
                 if let Some(result) = self.try_assign_move(target, value) {
+                    return result;
+                }
+                if let Some(result) = self.try_tensor_set(target, value) {
                     return result;
                 }
                 let val = self.eval_expr(value)?;
@@ -4352,19 +4407,7 @@ impl MirExecutor {
                 Ok(Value::Tensor(t.sum_axis(axis)?))
             }
             (Value::Tensor(t), "set") => {
-                if args.len() != 2 {
-                    return Err(MirExecError::Runtime(
-                        "set requires 2 arguments: indices and value".to_string(),
-                    ));
-                }
-                let indices = self.value_to_usize_vec(&args[0])?;
-                let val = match &args[1] {
-                    Value::Float(f) => *f,
-                    Value::Int(i) => *i as f64,
-                    _ => return Err(MirExecError::Runtime(
-                        "set value must be a number".to_string(),
-                    )),
-                };
+                let (indices, val) = self.tensor_set_args(&args)?;
                 let mut t_mut = t.clone();
                 t_mut.set(&indices, val)?;
                 Ok(Value::Tensor(t_mut))
@@ -5329,7 +5372,8 @@ impl MirExecutor {
                         "Map.insert requires 2 args: key, value".into(),
                     ));
                 }
-                m.borrow_mut().insert(args[0].clone(), args[1].clone());
+                cjc_runtime::det_map::insert_acyclic(m, args[0].clone(), args[1].clone())
+                    .map_err(MirExecError::Runtime)?;
                 Ok(Value::Void)
             }
             (Value::Map(m), "get") => {
@@ -5368,7 +5412,8 @@ impl MirExecutor {
                         "Set.add requires 1 arg: value".into(),
                     ));
                 }
-                m.borrow_mut().insert(args[0].clone(), Value::Void);
+                cjc_runtime::det_map::insert_acyclic(m, args[0].clone(), Value::Void)
+                    .map_err(MirExecError::Runtime)?;
                 Ok(Value::Void)
             }
             (Value::Map(m), "to_array") => Ok(Value::Array(Rc::new(m.borrow().keys()))),
@@ -6180,6 +6225,21 @@ impl MirExecutor {
 
     // -- Assignment ---------------------------------------------------------
 
+    /// The variable that `x[i] = ..` or `x.f = ..` writes to, in place. A clone here would be a
+    /// second handle, and copy-on-write would then copy the whole value on every write.
+    /// A `VarLocal` lives in its frame slot; the scope chain is its fallback when no frame is active.
+    fn assigned_object(&mut self, object: &MirExpr) -> Result<&mut Value, MirExecError> {
+        let (MirExprKind::Var(name) | MirExprKind::VarLocal { name, .. }) = &object.kind else {
+            return Err(MirExecError::Runtime("invalid assignment target".to_string()));
+        };
+        if self.binding_mut(&object.kind).is_some() {
+            return Ok(self.binding_mut(&object.kind).expect("checked above"));
+        }
+        self.lookup_mut(name)
+            .ok_or_else(|| MirExecError::Runtime(format!("undefined variable `{name}`")))
+    }
+
+
     fn exec_assign(&mut self, target: &MirExpr, val: Value) -> Result<(), MirExecError> {
         match &target.kind {
             // Tier-0 perf (T0-b Stage 5a): single source of truth.
@@ -6202,106 +6262,43 @@ impl MirExecutor {
                 }
             }
             MirExprKind::Field { object, name } => {
-                // After Tier-0 perf slot-resolution (T0-b Stage 3), local
-                // variables are emitted as `VarLocal { slot, name }` and
-                // their VALUES live in the call frame, NOT the named scope
-                // chain. The pre-fix path used `lookup(name)` which only
-                // walks scopes, so any field-assign on a slot-resolved
-                // local (`let mut b = a; b.x = 99`) panicked with
-                // "undefined variable `b`". Fix: read via slot-first /
-                // name-fallback (see `read_var_value` helper) and write
-                // back to whichever storage held the value.
-                let field_name = name.clone();
-                let (obj_name, mut obj_val, slot_hint) = match &object.kind {
-                    MirExprKind::Var(n) => {
-                        let v = self.lookup(n).cloned().ok_or_else(|| {
-                            MirExecError::Runtime(format!("undefined variable `{n}`"))
-                        })?;
-                        (n.clone(), v, None)
-                    }
-                    MirExprKind::VarLocal { slot, name: n } => {
-                        let v = self
-                            .frame_get(*slot)
-                            .cloned()
-                            .or_else(|| self.lookup(n).cloned())
-                            .ok_or_else(|| {
-                                MirExecError::Runtime(format!("undefined variable `{n}`"))
-                            })?;
-                        (n.clone(), v, Some(*slot))
-                    }
-                    _ => {
-                        return Err(MirExecError::Runtime(
-                            "complex field assignment not supported".to_string(),
-                        ));
-                    }
-                };
-                match &mut obj_val {
-                    Value::Struct {
-                        name: struct_name,
-                        fields,
-                    } => {
-                        // Enforce record immutability at runtime.
-                        if let Some(sd) = self.struct_defs.get(struct_name.as_str()) {
-                            if sd.is_record {
-                                return Err(MirExecError::Runtime(format!(
-                                    "cannot assign to field `{}` of record `{}`: records are immutable",
-                                    field_name, struct_name
-                                )));
-                            }
-                        }
-                        fields.insert(field_name, val);
-                    }
-                    _ => {
+                if !matches!(object.kind, MirExprKind::Var(_) | MirExprKind::VarLocal { .. }) {
+                    return Err(MirExecError::Runtime(
+                        "complex field assignment not supported".to_string(),
+                    ));
+                }
+                // Enforce record immutability at runtime.
+                if let Value::Struct { name: struct_name, .. } = self.assigned_object(object)? {
+                    let struct_name = struct_name.clone();
+                    if self.struct_defs.get(&struct_name).is_some_and(|sd| sd.is_record) {
                         return Err(MirExecError::Runtime(format!(
-                            "cannot assign field on {}",
-                            obj_val.type_name()
+                            "cannot assign to field `{name}` of record `{struct_name}`: records are immutable",
                         )));
                     }
                 }
-                // Write back: prefer the frame slot when this object came
-                // from one; fall back to named scope (covers top-level
-                // bindings, lambda-lifted closures, and any future
-                // construct whose `VarLocal.name` lives in scope only).
-                if let Some(slot) = slot_hint {
-                    if self.frame_set(slot, obj_val.clone()) {
-                        return Ok(());
+                match self.assigned_object(object)? {
+                    Value::Struct { fields, .. } => {
+                        fields.insert(name.clone(), val);
+                        Ok(())
                     }
+                    other => Err(MirExecError::Runtime(format!(
+                        "cannot assign field on {}",
+                        other.type_name()
+                    ))),
                 }
-                self.assign(&obj_name, obj_val)
             }
             MirExprKind::Index { object, index } => {
-                // Same slot-vs-scope fix as the `Field` branch above —
-                // `arr[i] = v` on a slot-resolved local needs frame reads
-                // and frame writes, not just `lookup`/`assign` by name.
                 let idx = self.eval_expr(index)?;
                 let idx = match idx {
                     Value::Int(i) => i as usize,
                     _ => return Err(MirExecError::Runtime("index must be Int".to_string())),
                 };
-                let (obj_name, mut obj_val, slot_hint) = match &object.kind {
-                    MirExprKind::Var(n) => {
-                        let v = self.lookup(n).cloned().ok_or_else(|| {
-                            MirExecError::Runtime(format!("undefined variable `{n}`"))
-                        })?;
-                        (n.clone(), v, None)
-                    }
-                    MirExprKind::VarLocal { slot, name: n } => {
-                        let v = self
-                            .frame_get(*slot)
-                            .cloned()
-                            .or_else(|| self.lookup(n).cloned())
-                            .ok_or_else(|| {
-                                MirExecError::Runtime(format!("undefined variable `{n}`"))
-                            })?;
-                        (n.clone(), v, Some(*slot))
-                    }
-                    _ => {
-                        return Err(MirExecError::Runtime(
-                            "complex index assignment not supported".to_string(),
-                        ));
-                    }
-                };
-                match &mut obj_val {
+                if !matches!(object.kind, MirExprKind::Var(_) | MirExprKind::VarLocal { .. }) {
+                    return Err(MirExecError::Runtime(
+                        "complex index assignment not supported".to_string(),
+                    ));
+                }
+                match self.assigned_object(object)? {
                     Value::Array(arr) => {
                         if idx >= arr.len() {
                             return Err(MirExecError::Coded(
@@ -6312,21 +6309,15 @@ impl MirExecutor {
                                 ),
                             ));
                         }
+                        // Copies only if another handle to the array exists.
                         Rc::make_mut(arr)[idx] = val;
+                        Ok(())
                     }
-                    _ => {
-                        return Err(MirExecError::Runtime(format!(
-                            "cannot index-assign on {}",
-                            obj_val.type_name()
-                        )));
-                    }
+                    other => Err(MirExecError::Runtime(format!(
+                        "cannot index-assign on {}",
+                        other.type_name()
+                    ))),
                 }
-                if let Some(slot) = slot_hint {
-                    if self.frame_set(slot, obj_val.clone()) {
-                        return Ok(());
-                    }
-                }
-                self.assign(&obj_name, obj_val)
             }
             _ => Err(MirExecError::Runtime(
                 "invalid assignment target".to_string(),
@@ -6335,6 +6326,21 @@ impl MirExecutor {
     }
 
     // -- Value conversion helpers -------------------------------------------
+
+    /// The checked arguments of `t.set(indices, value)`.
+    fn tensor_set_args(&self, args: &[Value]) -> Result<(Vec<usize>, f64), MirExecError> {
+        if args.len() != 2 {
+            return Err(MirExecError::Runtime(
+                "set requires 2 arguments: indices and value".to_string(),
+            ));
+        }
+        let indices = self.value_to_usize_vec(&args[0])?;
+        match &args[1] {
+            Value::Float(f) => Ok((indices, *f)),
+            Value::Int(i) => Ok((indices, *i as f64)),
+            _ => Err(MirExecError::Runtime("set value must be a number".to_string())),
+        }
+    }
 
     fn value_to_shape(&self, val: &Value) -> Result<Vec<usize>, MirExecError> {
         match val {

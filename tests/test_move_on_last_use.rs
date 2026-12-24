@@ -259,6 +259,49 @@ print(a);
     assert_eq!(out, vec!["[5, 6, 2, 30]"]);
 }
 
+#[test]
+fn parity_sibling_arg_that_changes_x() {
+    // `x` is read in its argument position, before the later argument runs,
+    // exactly as in `let c = array_push(a, ..)`. Assignment, element write,
+    // nested push, and assignment inside a called function.
+    for change in ["a = [9];", "a[0] = 9;", "a = array_push(a, 9);", "a = 7;"] {
+        for (target, decl) in [("a", ""), ("c", "let mut c = 0;")] {
+            let body = format!(
+                "let mut a: Any = [1, 2]; {decl} {target} = array_push(a, {{ {change} 3 }}); print({target});"
+            );
+            let in_function = format!("fn f() {{ {body} }}\nf();");
+            assert_eq!(parity(&body), vec!["[1, 2, 3]"], "{body}");
+            assert_eq!(parity(&in_function), vec!["[1, 2, 3]"], "{in_function}");
+        }
+    }
+    let out = parity(
+        r#"
+let mut a = [1, 2];
+fn reset() -> i64 { a = [9]; 3 }
+a = array_push(a, reset());
+print(a);
+"#,
+    );
+    assert_eq!(out, vec!["[1, 2, 3]"]);
+}
+
+#[test]
+fn error_after_sibling_arg_changes_x_keeps_the_new_value() {
+    // The builtin fails on `x`'s old value; `x` must keep what the argument assigned.
+    let src = "let mut a: Any = 5;\na = array_push(a, { a = [9]; 3 });\n";
+    let mut interp = cjc_eval::Interpreter::new(42);
+    assert!(interp.exec(&parse(src)).is_err());
+    interp.exec(&parse("print(a);")).unwrap();
+
+    let mut exec = cjc_mir_exec::MirExecutor::new(42);
+    assert!(exec.exec(&cjc_mir_exec::lower_to_mir(&parse(src))).is_err());
+    exec.exec(&cjc_mir_exec::lower_to_mir(&parse("print(a);")))
+        .unwrap();
+
+    assert_eq!(interp.output, vec!["[9]"]);
+    assert_eq!(exec.output, vec!["[9]"]);
+}
+
 // ── Parity: closures and captures ───────────────────────────────
 
 #[test]

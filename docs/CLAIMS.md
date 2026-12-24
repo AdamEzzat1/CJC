@@ -706,9 +706,30 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
   n x n x 72 bytes, where 72 is the size of `Value`. eval allocates the same at 4,000. `t = t.set(..)` allocates 8.6,
   33.2 and 130.4 MB: n x n x 8 bytes. `bench_results/baseline/2026-12-23_datawolf/`, journal 0059.
 - **Scope:** variables holding the array or tensor directly. Struct fields use the same code by reading; not measured.
+- **Update 2026-12-23:** FIXED in Phase 5 step 2 (C-79).
 
 ### C-78 "Running `a * b + c - d` as three tensor operations gives the same bits as one fused loop"
 - **Verdict:** SUPPORTED by test, one input set per size
 - **As tested:** output hashes equal to Rust's fused loop at n = 1e3 and 1e6 (and Julia's at 1e3). Three operations
   allocate 24 MB against 8 MB and take 2.88x as long (CI 2.80-3.04). Journal 0059.
 - **Scope:** finite inputs in [-1, 1), no FMA on either side. NaN payloads and infinities were not tested.
+
+### C-79 "An element write copies only when the value is shared"
+- **Verdict:** SUPPORTED by tests and exact byte counts
+- **As tested:** `tests/mosaic`: 4x the writes allocate less than 6x the bytes; a shared value is copied once. 4,000 array
+  writes: 1,153 MB to 1.2 MB, 0.013x the time in MIR and 0.022x in eval; 4,000 tensor writes about 0.5x.
+  `bench_results/phase5_step2/ab.md`, journal 0060.
+- **Scope:** `a[i] = v` and `t = t.set(..)` on a variable. `let u = t.set(..)` copies, as it must.
+
+### C-80 "Sharing is never observable: a write through one variable does not change another"
+- **Verdict:** SUPPORTED by a property test (256 random programs in eval, MIR and optimized MIR, against a model)
+- **As tested:** arrays, tensors and structs; assignment, element copies, calls that write their parameter, closures,
+  `array_push`. With copy-on-write switched off the test fails.
+- **Scope:** maps and sets are shared by design and are not covered. An exception in ADR-0048's `a = array_push(a, x)`, when
+  `x` assigns `a`, was fixed the same day (`tests/test_move_on_last_use.rs`).
+
+### C-81 "A CJC program cannot create a reference cycle through a map"
+- **Verdict:** SUPPORTED by tests (ten ways to close a cycle, each an error in all three executors) and by reading:
+  `Value::Map` is the only variant that holds values and is written through a shared handle
+- **Scope:** `cjc-snap` builds maps while decoding, from data that cannot contain a cycle. Cost: inserting a
+  1,000-element array takes 6.7x as long.

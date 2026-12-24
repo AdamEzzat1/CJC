@@ -58,7 +58,8 @@ These are what I take "preserve the mosaic" to mean. Each is stated so it can be
 6. **Allocation layout is a function of the allocation sequence** (slab, binned allocator,
    arena), and allocator state never influences numerical values. Addresses may differ
    between runs on the global allocator; values may not.
-7. **No strong cycles.** Back-references must be weak.
+7. **No strong cycles.** Enforced since 2026-12-23: an insert that would make a map contain itself is an error
+   (ADR-0063). Rules 1 to 3, 7 and 8 are tested in `tests/mosaic`.
 8. **Both executors behave identically**, including the `arena_alloc_count` counter, which
    feeds the CANA energy model and must not change (`cjc-mir-exec/src/lib.rs:258-271`).
 

@@ -62,6 +62,7 @@ element-wise chains, with allocation counts. Refresh the assembly gap list: each
 - Fix M-2 by extending ADR-0048's move to `t = t.set(..)`.
 - M-3 as Q2 decides.
 - *Added by step 1:* the `dot` builtin reads its inputs in place instead of copying them.
+- **Done 2026-12-23:** journal 0060, ADR-0063.
 - Gates: aliasing tests (`b = a; b[0] = 1` leaves `a` alone), failed writes leave the variable intact, fuzzer.
 
 ### Step 3: typed register code for numeric functions (needs Q3)

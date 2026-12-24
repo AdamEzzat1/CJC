@@ -31,11 +31,11 @@ Rebuilt at `dc7ef1c` with the same compiler and flags; counts in `counts.json`, 
 | --- | --- | --- |
 | G-1 counters in memory | **Closed** (Phase 1, journal 0001) | both counters are in registers in `cjc_binned_sum` and `cjc_dot_now` |
 | G-2 sign branch | **Closed** (Phase 1) | sign mask with `xorq` and `addq`; no sign branch for finite values |
-| G-3 `dot` allocations | **Half closed** | the kernel allocates nothing; the builtin still copies both inputs (`builtins.rs`, `"dot"`), 16 MB for 1e6 elements. Phase 5 step 2 |
+| G-3 `dot` allocations | **Closed** (Phase 5 step 2) | the kernel allocated nothing since Phase 1; the builtin copied both inputs until step 2, 16 MB for 1e6 elements. Now 24 bytes and 0.58x the time |
 | G-4 Kahan zero test | **Declined** | the statement below that the skip changes no result is **wrong**: without it 138 of 200,000 random 8-term sums differ in the last bit |
 | G-5 tiled matmul calls | **Superseded** | `Tensor::matmul` uses `fixed_tree`; only tests call `TiledMatmul`. `matmul` is 0.07-0.12x naive Rust and 0.28-1.59x Julia |
 | G-6 no backend | **Open** | loop 317x, calls 537x compiled Rust in MIR. Phase 5 steps 3 and 4 |
-| G-7 element writes copy everything | **New, open** | n writes allocate n x n x 72 bytes (arrays) or x 8 (tensors). Phase 5 step 2 |
+| G-7 element writes copy everything | **Closed** (Phase 5 step 2, ADR-0063) | n writes allocated n x n x 72 bytes (arrays) or x 8 (tensors); now nothing when unshared |
 | G-8 element-wise chains | **New, open** | `a*b + c - d` is 3 passes and 3 buffers against 1 and 1; 2.88x Rust at 1e6. Phase 5 step 5 |
 | G-9 exact `sum` | **New, not planned** | 3.25x a naive loop. The sum is exact and rounded once, so another exact algorithm would give the same bits; Neal's large superaccumulator (2015) is the one to study. Hypothesis: no gain was measured |
 | G-10 `exp` | **New, not planned** | 1.42x Rust's platform `exp`, now outside the noise. Its bits are pinned by dmath, so only the same operations in SIMD would do |

@@ -1,0 +1,16 @@
+fn build(n: i64) -> Any {
+    let mut a = [];
+    let mut i = 0;
+    while i < n {
+        a = array_push(a, i);
+        i = i + 1;
+    }
+    a
+}
+let mut k = 0;
+let mut total = 0;
+while k < 10 {
+    total = total + array_len(build(100000));
+    k = k + 1;
+}
+print(total);

@@ -210,6 +210,14 @@ pub fn is_owned_arg_builtin(name: &str) -> bool {
     OWNED_ARG_BUILTINS.contains(&name)
 }
 
+/// Whether `a` and `b` are handles on the same array allocation.
+///
+/// While both exist, copy-on-write forbids writing that allocation, so `true`
+/// also means neither has changed since one was cloned from the other.
+pub fn is_same_array(a: &Value, b: &Value) -> bool {
+    matches!((a, b), (Value::Array(a), Value::Array(b)) if Rc::ptr_eq(a, b))
+}
+
 /// Dispatch a stateless builtin that may take ownership of its arguments.
 ///
 /// Same results and error messages as [`dispatch_builtin`], but the COW
@@ -1200,9 +1208,7 @@ pub fn dispatch_builtin(name: &str, args: &[Value]) -> Result<Option<Value>, Str
             if a.len() != b.len() {
                 return Err(format!("dot: length mismatch ({} vs {})", a.len(), b.len()));
             }
-            let av = a.to_vec();
-            let bv = b.to_vec();
-            let sum = crate::accumulator::binned_dot_f64(&av, &bv);
+            let sum = a.with_slice(|a| b.with_slice(|b| crate::accumulator::binned_dot_f64(a, b)));
             Ok(Some(Value::Float(sum)))
         }
         // ---- CANA Phase 3.5a: fused matmul+dot ----
