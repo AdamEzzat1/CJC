@@ -86,6 +86,7 @@ members = [
     "demos/lendingclub",
     "tools/cjc-detcheck",
     "tools/cjc-evolve",
+    "tools/cjc-formula",
     "fuzz/difffuzz",
 ]
 exclude = ["fuzz", "python"]

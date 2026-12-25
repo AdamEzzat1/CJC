@@ -1,0 +1,86 @@
+diff --git a/crates/cjc-ad/src/rules.rs b/crates/cjc-ad/src/rules.rs
+index 1531a29..90b6a92 100644
+--- a/crates/cjc-ad/src/rules.rs
++++ b/crates/cjc-ad/src/rules.rs
+@@ -272,9 +272,9 @@ impl Elementwise {
+             }
+             Elementwise::Tanh => x.det_tanh(),
+             Elementwise::Gelu => {
+-                let c = S::cst(GELU_CUBIC);
+-                let inner = S::cst(gelu_scale()) * (x + c * x * x * x);
+-                S::cst(0.5) * x * (one + inner.det_tanh())
++                // `lift`: the `exp` in it overflows below x = -24, and a `Dual` would be NaN.
++                let v = x.value();
++                x.lift(cjc_runtime::kernel::gelu(v), || self.pullback(v, 0.0, 1.0))
+             }
+             Elementwise::Silu => x / (one + (-x).det_exp()),
+             Elementwise::Elu => {
+@@ -355,8 +355,14 @@ impl Elementwise {
+             // x < -709.
+             Elementwise::Silu => {
+                 let v = x.value();
+-                let s = 1.0 / (1.0 + DetMath::det_exp(-v));
+-                let slope = s * (1.0 + v * (1.0 - s));
++                let e = DetMath::det_exp(-abs(v));
++                let d = 1.0 + e;
++                let slope = if v < 0.0 {
++                    let s = e / d;
++                    s * (1.0 + (v - v * s))
++                } else {
++                    (d + v * e) / (d + e * d)
++                };
+                 g * x.lift(slope, || {
+                     let e = DetMath::det_exp(-abs(v));
+                     let d = 1.0 + e;
+diff --git a/crates/cjc-runtime/src/kernel_bridge.rs b/crates/cjc-runtime/src/kernel_bridge.rs
+index fa0304d..2d56fe9 100644
+--- a/crates/cjc-runtime/src/kernel_bridge.rs
++++ b/crates/cjc-runtime/src/kernel_bridge.rs
+@@ -174,14 +174,21 @@ pub mod kernel {
+         }
+     }
+ 
+-    /// Approximate GELU: x * 0.5 * (1 + tanh(sqrt(2/pi) * (x + 0.044715 * x^3)))
++    /// GELU's tanh approximation, `x/2 (1 + tanh k)` with `k = sqrt(2/pi) (x + 0.044715 x^3)`,
++    /// computed as `x / (1 + e^-2k)`: `1 + tanh k` cancels for negative x and is 0 below -7.
++    #[inline]
++    pub fn gelu(x: f64) -> f64 {
++        let c: f64 = (2.0 / std::f64::consts::PI).sqrt();
++        let (a, b) = (-(c + c), 0.044715 * -c + 0.044715 * -c);
++        x / (1.0 + (x * (a + x * (x * b))).det_exp())
++    }
++
++    /// [`gelu`] on every element.
+     #[inline]
+     pub fn gelu_raw(data: &[f64], out: &mut [f64]) {
+         debug_assert_eq!(data.len(), out.len());
+-        let sqrt_2_over_pi: f64 = (2.0 / std::f64::consts::PI).sqrt();
+         for (o, &x) in out.iter_mut().zip(data.iter()) {
+-            let inner = sqrt_2_over_pi * (x + 0.044715 * x * x * x);
+-            *o = 0.5 * x * (1.0 + inner.det_tanh());
++            *o = gelu(x);
+         }
+     }
+ 
+diff --git a/crates/cjc-runtime/src/tensor.rs b/crates/cjc-runtime/src/tensor.rs
+index 28ee388..fe62fce 100644
+--- a/crates/cjc-runtime/src/tensor.rs
++++ b/crates/cjc-runtime/src/tensor.rs
+@@ -1276,8 +1276,15 @@ impl Tensor {
+     pub fn mish(&self) -> Tensor {
+         let data = self.to_vec();
+         let result: Vec<f64> = data.iter().map(|&x| {
+-            let sp = x.det_exp().det_ln_1p();
+-            x * sp.det_tanh()
++            if x < 0.0 {
++                let e = x.det_exp();
++                let p = e * (2.0 + e);
++                x * (p / (2.0 + p))
++            } else {
++                let e = (-x).det_exp();
++                let p = 1.0 + (e + e);
++                x * (p / (p + e * (e + e)))
++            }
+         }).collect();
+         Tensor::from_vec(result, &self.shape).unwrap()
+     }

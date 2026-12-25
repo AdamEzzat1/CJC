@@ -580,6 +580,14 @@ name = "cjc-evolve"
 version = "0.1.0"
 
 [[package]]
+name = "cjc-formula"
+version = "0.1.0"
+dependencies = [
+ "cjc-evolve",
+ "cjc-repro",
+]
+
+[[package]]
 name = "cjc-hir"
 version = "0.1.11"
 dependencies = [

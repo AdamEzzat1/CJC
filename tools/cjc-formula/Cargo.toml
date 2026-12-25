@@ -1,0 +1,10 @@
+[package]
+name = "cjc-formula"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Searches for formulas with less rounding error or fewer operations (DAPP Phase 6 step 2). Dev-only; never a dependency of a shipped crate."
+
+[dependencies]
+cjc-evolve = { path = "../cjc-evolve" }
+cjc-repro = { path = "../../crates/cjc-repro" }

@@ -1,0 +1,28 @@
+Mistakes planted in a scratch copy of tools/cjc-formula, and the tests that failed
+
+branch at x<=0: a_branch_is_for_negative_x_only
+branch taken the wrong way in scoring: the_score_knows_the_known_answers
+repeated operations cost again: cost_counts_a_repeated_operation_once, the_score_knows_the_known_answers
+cost of the dearer branch only: cost_counts_a_repeated_operation_once
+the low part of the reference is ignored: errors_are_in_ulps_of_the_reference, the_score_knows_the_known_answers
+NaN counts as no error: errors_are_in_ulps_of_the_reference
+condition number ignored: a_search_repairs_gelu, errors_are_in_ulps_of_the_reference, the_score_knows_the_known_answers
+mean over all points, not the worst quarter: the_score_knows_the_known_answers
+sum of regions, not the worst: the_score_knows_the_known_answers
+a rule with a wrong sign: every_rule_is_an_identity, rewrites_keep_the_value
+a wrong constant in a rule: every_rule_is_an_identity
+a hole matches two different things: rewrites_keep_the_value
+tape reuses the wrong step: a_tape_gives_the_same_bits, the_score_knows_the_known_answers
+fractions added without a common denominator: like_terms_are_collected, rewrites_keep_the_value
+minus lost in a sum: like_terms_are_collected, rewrites_keep_the_value
+cancels a factor from the top only: like_terms_are_collected
+random search gets half the budget: a_search_repeats
+front keeps dominated members: a_search_repairs_gelu
+subtraction folded as addition: only_exact_arithmetic_is_folded
+inexact constants folded: only_exact_arithmetic_is_folded
+no limit on terms: like_terms_are_collected
+no size limit when reading: text_and_formula_round_trip
+no size limit when scoring: the_score_knows_the_known_answers
+no depth limit: text_and_formula_round_trip
+second stage starts from nothing: a_search_repeats
+seed ignored: a_search_repeats

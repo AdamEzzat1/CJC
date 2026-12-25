@@ -1,0 +1,12 @@
+Cheapest formula with at most 1.2 lost bits in its worst region, 120,000 proposals each, seeds not used while tuning.
+cjc-formula search TARGET tools/cjc-formula/refs/search.txt --first-seed S --seeds 1
+
+seed	10	11	12	13	14	15	16	17
+gelu evolved	29.5	29	30	29.5	29	29.5	29.5	29.5
+gelu random	31	30.5	30.5	30.5	30.5	30.5	31	31
+silu_slope evolved	31.5	30	30.5	30	29.5	30	32	31.5
+silu_slope random	32	32.5	32.5	32	32	32.5	32.5	32.5
+mish evolved	61	47.5	61	48	61	30.5	36.5	30
+mish random	61	61	61	61	61	61	61	61
+
+today: gelu 28 at 44.9 bits, silu_slope 30 at 11.95 bits, mish 61 at 1.0 bits

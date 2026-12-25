@@ -816,3 +816,14 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **As tested:** logs and survivors are equal at 1, 2, 3, 8 and 64 threads for NSGA-II, MAP-Elites and lexicase, with islands (`tools/cjc-evolve/tests/engine.rs`).
   17 planted mistakes caught, among them results taken in the order they finish.
 - **Scope:** the evaluator must be deterministic, so no score may include time. Tested on Windows only so far.
+
+### C-92 "`cjc-formula` finds accurate formulas for GELU and SiLU's slope, and a cheaper `mish`, and beats random search"
+- **Verdict:** SUPPORTED, with limits, by an experiment on 2026-12-25 (journal 0071)
+- **As measured:** 8 seeds not used for tuning, 120,000 proposals each. Cheapest formula with at most 1.2 lost bits: GELU and SiLU's slope cheaper than random search on 8 of 8 seeds, by
+  0.5 to 2.5 of about 30 cost units; `mish` below today's cost on 5 of 8 seeds, random search on none (`bench_results/phase6_step2/experiment.txt`).
+- **Scope:** the tool was tuned on these three targets. No claim about others.
+
+### C-93 "The formulas found are faster: GELU 0.74, `mish` 0.34 of today's time"
+- **Verdict:** SUPPORTED by an interleaved A/B on 2026-12-25; the formulas are **not adopted** (journal 0071)
+- **As measured:** tensors of 4,096 values in [-8, 8), 41 rounds, medians, A/A 1.01 and 1.00 (`bench_results/phase6_step2/speed.txt`). SiLU's slope: no difference.
+- **Scope:** one Windows machine, release build, through the tensor API. Accuracy on held-out points: `bench_results/phase6_step2/heldout.txt`.
