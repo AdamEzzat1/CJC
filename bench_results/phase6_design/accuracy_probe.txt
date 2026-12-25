@@ -1,0 +1,7 @@
+SiLU slope [-30,40] today                median     1.05  p99        15.27  worst        37.35 at x=-1.2725
+SiLU slope [-30,40] 1-s as sigmoid(-x)   median     0.40  p99        2.264  worst        211.5 at x=-1.2712
+GELU value [-6,6] today                median     0.61  p99    1.931e+09  worst    1.168e+10 at x=-5.9828
+GELU value [-6,6] x*sigmoid(2k)        median     0.62  p99        19.26  worst        44.58 at x=-5.1053
+mish value [-40,40] today                median     0.63  p99    7.721e+15  worst    8.918e+15 at x=-37.6012
+mish value [-40,40] log1p(e^x)           median     0.21  p99        1.612  worst        2.838 at x=-14.4719
+SiLU slope at x=-1.2712: condition number |x f'(x) / f(x)| = 176; the slope's root is at -1.2785

@@ -810,3 +810,9 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **As tested:** 35 points against a 60-digit reference, 5,000 points of the tail against `x e^x` (`tests/mish_accuracy.rs`); 42,000 random points, worst 3.23 ulp
   (`bench_results/mish_tail/compare.txt`). Four planted mistakes caught.
 - **Scope:** measured, not proved. Below x = -708 e^x is subnormal and digits are lost; below about -745 the result is -0.0. `mish(-inf)` is NaN.
+
+### C-91 "`cjc-evolve` gives the same run for the same seed at any thread count"
+- **Verdict:** SUPPORTED by tests since 2026-12-25 (journal 0070)
+- **As tested:** logs and survivors are equal at 1, 2, 3, 8 and 64 threads for NSGA-II, MAP-Elites and lexicase, with islands (`tools/cjc-evolve/tests/engine.rs`).
+  17 planted mistakes caught, among them results taken in the order they finish.
+- **Scope:** the evaluator must be deterministic, so no score may include time. Tested on Windows only so far.

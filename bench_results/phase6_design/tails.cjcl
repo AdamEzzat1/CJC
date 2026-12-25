@@ -1,0 +1,5 @@
+fn main() {
+    let t = Tensor.from_vec([-5.0, -10.0, -20.0, -30.0, -37.0, -40.0], [6]);
+    print("mish", mish(t));
+    print("gelu", t.gelu());
+}

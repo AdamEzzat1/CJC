@@ -1,0 +1,5 @@
+Int: 1652 terms up to 5 nodes, 57 distinct behaviours, 1595 candidate rules
+  equal to x (3-node): ['(-(-x))', '(x+0)', '(x-0)', '(x*1)', '(0+x)', '(1*x)']
+Float: 1652 terms up to 5 nodes, 140 distinct behaviours, 1512 candidate rules
+  equal to x (3-node): ['(-(-x))', '(x-0.0)', '(x*1.0)', '(1.0*x)']
+0.1 s

@@ -1,0 +1,8 @@
+Full workspace suite, debug build, 2026-12-25, on the code of this commit.
+
+lane H    exit 0
+lane R    exit 0
+lane doc  exit 0
+
+13003 passed, 0 failed, 125 ignored
+(12987 before; the 16 extra are tools/cjc-evolve/tests)

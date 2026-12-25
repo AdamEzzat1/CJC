@@ -76,3 +76,4 @@ not copied, and an interview version that serves as the answer key for the learn
 | [0067](0067-accuracy-bounds.md) | how wrong can `matmul`, `dot`, `sum` and `exp` be? | 2026-12-24 | C-88 |
 | [0068](0068-executor-differences.md) | two programs that the executors did not agree on | 2026-12-24 | C-89 |
 | [0069](0069-mish-tail.md) | `mish` was zero where it should be small | 2026-12-24 | C-90 |
+| [0070](0070-search-engine.md) | a search engine that gives the same run twice | 2026-12-25 | C-91 |

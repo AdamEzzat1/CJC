@@ -1,0 +1,8 @@
+[package]
+name = "cjc-evolve"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Generic, reproducible evolutionary search (DAPP Phase 6). Dev-only; knows nothing about CJC and is never a dependency of a shipped crate."
+
+[dependencies]

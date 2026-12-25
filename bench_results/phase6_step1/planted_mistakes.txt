@@ -1,0 +1,19 @@
+a duplicate is scored again: every_candidate_is_logged_with_its_reason, nsga2_finds_the_whole_known_front_and_random_search_does_not
+results in the order they finish: the_same_seed_gives_the_same_run_at_any_thread_count
+a NaN score passes: every_candidate_is_logged_with_its_reason
+a panic ends the search: every_candidate_is_logged_with_its_reason
+islands take what they have seen: islands_pass_members_on_once
+NSGA-II keeps the most crowded: nsga2_keeps_the_ends_and_the_least_crowded_of_a_front
+NSGA-II depends on arrival: nsga2_does_not_depend_on_the_order_of_a_batch
+NSGA-II forgets its members: islands_pass_members_on_once, a_second_genome_ten_cities_on_a_circle, nsga2_finds_the_whole_known_front_and_random_search_does_not
+MAP-Elites keeps the last: map_elites_keeps_the_best_of_each_cell
+MAP-Elites prefers common cells: map_elites_keeps_the_best_of_each_cell, map_elites_fills_more_cells_than_random_search
+lexicase goes through cases in a fixed order: lexicase_picks_specialists_and_never_the_average
+lexicase survivors ignore the cases: lexicase_picks_specialists_and_never_the_average
+crowding ignores the scale: crowding_by_hand
+below is biased: nsga2_does_not_depend_on_the_order_of_a_batch, lexicase_picks_specialists_and_never_the_average, map_elites_keeps_the_best_of_each_cell, the_generator_is_splitmix64_and_below_is_fair, nsga2_finds_the_whole_known_front_and_random_search_does_not
+
+In the Pareto functions (tests/pareto.rs only):
+equal points dominate each other: dominates_on_small_examples, first_front_on_small_examples, all_small_point_sets, fronts_are_peeled_one_after_another
+one better objective is enough: dominates_on_small_examples, first_front_on_small_examples, all_small_point_sets, fronts_are_peeled_one_after_another
+strictly better everywhere: dominates_on_small_examples, fronts_are_peeled_one_after_another, all_small_point_sets
