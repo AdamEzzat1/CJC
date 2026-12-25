@@ -278,6 +278,8 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **Update 2026-12-23 (journal 0059, `bench_results/baseline/2026-12-23_datawolf/`):** loop: MIR 317x Rust (CI 310-338) and 301x Julia; eval 638x Rust.
   Recursive `fib(18)`: MIR 537x Rust and 208x Julia; eval 4,081x Rust. MIR stays faster than eval, 2x on the loop
   and about 8x on calls. The loop ratios are above Phase 0's; the cause was not investigated.
+- **Update 2026-12-24 (end of Phase 5, `bench_results/baseline/2026-12-24_datawolf/`, floor 44.6%):** with register code (C-84) MIR takes 19x Rust on the loop (CI 19-21) and 42x on
+  `fib(18)` (CI 37-58). eval is unchanged within noise: 562x and 3,878x.
 
 ### C-24 ADR-0049 measured cost: "binned_sum n=1e6 3.06× slower, Tensor::mean 3.33×, dot 1.65×, n=8 0.11×" (`CJC-Lang_Obsidian_Vault/13_ADRs/ADR-0049*.md`)
 - **Verdict:** UNTESTED as stated

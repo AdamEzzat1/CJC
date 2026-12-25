@@ -1,0 +1,20 @@
+Scholium ce37d9f (fresh clone, only the two CJC paths in Cargo.toml changed) on CJC-Lang 9b27049
+seed 20261117
+sweep: 141 records — 141 pass, 0 fail, 0 error
+tensor-sweep: 409 checks in 8 families, 1 not passing
+ledger: 149 entries, intact, head 9f7f9d1eee94
+seed 1
+sweep: 141 records — 141 pass, 0 fail, 0 error
+tensor-sweep: 409 checks in 8 families, 1 not passing
+ledger: 149 entries, intact, head 1132b4be73a3
+seed 42
+sweep: 141 records — 141 pass, 0 fail, 0 error
+tensor-sweep: 409 checks in 8 families, 1 not passing
+ledger: 149 entries, intact, head 19ca9fe6bfe6
+seed 987654321
+sweep: 141 records — 141 pass, 0 fail, 0 error
+tensor-sweep: 409 checks in 8 families, 1 not passing
+ledger: 149 entries, intact, head cf0c922286c0
+Not passing at every seed: argmax of an empty tensor (job 0006)
+Repository ledgers intact: after-fix 141, scholium 1316, tensor-after 8, tensor 8 entries
+Z3: 31 rewrite records pass, 3 known-bad rules refuted
