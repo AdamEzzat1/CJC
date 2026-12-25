@@ -458,6 +458,14 @@ fn annotation(t: &Ty) -> &'static str {
     }
 }
 
+/// `n = n op rhs` is printed as `n op= rhs` in about half of the cases, chosen by the length of
+/// `rhs`, so that both forms are tested and a seed always prints the same program.
+fn compound(n: &str, e: &Expr) -> Option<(&'static str, String)> {
+    let Op::Bin(op @ ("+" | "-" | "*" | "/" | "%" | "**")) = e.op else { return None };
+    let rhs = e.args[1].to_string();
+    (matches!(&e.args[0].op, Op::Var(v) if v == n) && rhs.len() % 2 == 0).then_some((op, rhs))
+}
+
 fn print_block(b: &[Stmt], level: usize, assigned: &BTreeSet<&str>, out: &mut String) {
     let pad = "    ".repeat(level);
     for s in b {
@@ -466,7 +474,10 @@ fn print_block(b: &[Stmt], level: usize, assigned: &BTreeSet<&str>, out: &mut St
                 let keyword = if assigned.contains(n.as_str()) { "let mut" } else { "let" };
                 writeln!(out, "{pad}{keyword} {n} = {e};").unwrap()
             }
-            Stmt::Assign(n, e) => writeln!(out, "{pad}{n} = {e};").unwrap(),
+            Stmt::Assign(n, e) => match compound(n, e) {
+                Some((op, rhs)) => writeln!(out, "{pad}{n} {op}= {rhs};").unwrap(),
+                None => writeln!(out, "{pad}{n} = {e};").unwrap(),
+            },
             Stmt::AssignIndex(n, i, e) => writeln!(out, "{pad}{n}[{i}] = {e};").unwrap(),
             Stmt::BreakIf(c) => {
                 writeln!(out, "{pad}if {c} {{\n{pad}    break;\n{pad}}}").unwrap()

@@ -1,0 +1,7 @@
+MIR: the call is not run | caught ['a_return_at_the_top_level_is_an_error_after_its_value_is_computed', 'an_error_in_the_returned_call_is_the_error_reported']
+MIR: the return ends the program without an error | caught ['a_return_at_the_top_level_is_an_error_after_its_value_is_computed']
+MIR: an error in the call is dropped | caught ['an_error_in_the_returned_call_is_the_error_reported']
+MIR: the old code | caught ['a_return_at_the_top_level_is_an_error_after_its_value_is_computed', 'an_error_in_the_returned_call_is_the_error_reported']
+eval: operands of a op= b swapped | caught ['compound_assignment_is_the_operator_and_an_assignment', 'compound_assignment_on_tensors']
+eval: the right side runs first | caught ['compound_assignment_on_tensors']
+eval: a op= b has its own case again | caught ['compound_assignment_is_the_operator_and_an_assignment', 'compound_assignment_on_tensors']

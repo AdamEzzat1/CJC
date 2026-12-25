@@ -1,0 +1,10 @@
+Old tensor bug planted again, fuzzer that prints a op= b:
+5000 programs, profile mixed, seeds 400000..405000: 4108 ran to a value in eval, 0 schedules, 9074 rewrites, 2 distinct disagreements, 87.1 s
+#0 x1 first seed 402279 | eval=Unsupported(runtime error: cannot apply `*` to Tensor and Int) | mir=DivisionByZero(runtime error [E#]: division by zero) | mir-opt=DivisionByZero(runtime error [E#]: division by zero) | mir-mono=DivisionByZero(runtime error [E#]: division by zero) | mir-egraph=DivisionByZero(runtime error [E#]: di
+#1 x1 first seed 402350 | eval=Unsupported(runtime error: cannot apply `/` to Tensor and Int) | mir=DivisionByZero(runtime error [E#]: division by zero) | mir-opt=DivisionByZero(runtime error [E#]: division by zero) | mir-mono=DivisionByZero(runtime error [E#]: division by zero) | mir-egraph=DivisionByZero(runtime error [E#]: di
+
+Fixed code:
+5000 programs, profile mixed, seeds 410000..415000: 4032 ran to a value in eval, 0 schedules, 9015 rewrites, 0 distinct disagreements, 123.2 s
+5000 programs, profile mixed, seeds 420000..425000: 4103 ran to a value in eval, 0 schedules, 9187 rewrites, 0 distinct disagreements, 101.1 s
+5000 programs, profile mixed, seeds 430000..435000: 4125 ran to a value in eval, 0 schedules, 9292 rewrites, 0 distinct disagreements, 127.7 s
+5000 programs, profile mixed, seeds 440000..445000: 4103 ran to a value in eval, 0 schedules, 9141 rewrites, 0 distinct disagreements, 113.8 s

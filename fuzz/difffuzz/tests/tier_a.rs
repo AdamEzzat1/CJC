@@ -205,3 +205,20 @@ fn shrunk_programs_never_read_an_unbound_name() {
         });
     }
 }
+
+/// `a op= b` has code of its own in the AST executor, so programs must contain both forms.
+#[test]
+fn programs_contain_compound_assignments() {
+    let (mut short, mut long) = (0, 0);
+    for seed in 0..3_000 {
+        let text = gen::generate(seed, &gen::PROFILES[0], true).source();
+        for line in text.lines().map(str::trim_start) {
+            let mut words = line.split(' ');
+            let (Some(name), Some(sign)) = (words.next(), words.next()) else { continue };
+            short += usize::from(["+=", "-=", "*=", "/=", "%=", "**="].contains(&sign));
+            // The counter of a `while` loop, `k = k + 1`, is always written out.
+            long += usize::from(sign == "=" && !name.starts_with('k') && line.starts_with(&format!("{name} = ({name} ")));
+        }
+    }
+    assert!(short > 20 && long > 20, "{short} compound, {long} written out");
+}

@@ -798,3 +798,9 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **As tested:** 80 inputs with exact references, among them cancellation, subnormal products and values that a plain loop loses
   (`tests/accuracy_bounds.rs`). `exp`: 10^6 points against the bound of their slice, and a directed search. Eight planted mistakes: all caught.
 - **Scope:** no overflow, no NaN. Not checked by a proof assistant. `exp` below 1 ulp is not proved.
+
+### C-89 "`a op= b` is `a = a op b`, and a top-level `return` is the same error in every executor"
+- **Verdict:** WAS WRONG in the AST executor (`op=`) and in MIR (`return` of a call). SUPPORTED by tests since 2026-12-24 (journal 0068)
+- **As tested:** eleven operators on 17 x 17 values, tensors in variables, arrays and structs, and fourteen top-level returns, in eval, MIR, MIR without register
+  code and optimized MIR (`tests/executor_differences.rs`). Seven planted mistakes caught. 20,000 fuzzer programs, which now contain `op=`.
+- **Scope:** `a[f()] op= b` runs `f` twice in every executor.

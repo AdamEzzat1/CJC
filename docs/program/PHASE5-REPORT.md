@@ -134,7 +134,7 @@ the next iteration.
 
 **Follow-ups:**
 - `t += 2` on a tensor is an error in the AST executor and works in MIR.
-- A top-level `return g(1);` behaves differently in the two executors.
+- A top-level `return g(1);` behaves differently in the two executors. **Both fixed 2026-12-24, journal 0068.**
 - Ten gallery pictures have broken dashes in their titles and need to be generated again.
 - Reading `s.x` copies the whole struct; `PagedKvCache.as_tensor` copies all tokens at each read.
 - The heat predictor never reports heat, so the thermal-aware plan has nothing to act on.

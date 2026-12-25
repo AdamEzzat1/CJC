@@ -1003,7 +1003,14 @@ impl MirExecutor {
         // Execute __main
         let main_fn = self.functions.get("__main").cloned();
         if let Some(main_fn) = main_fn {
-            let result = self.exec_body(&main_fn.body)?;
+            let result = match self.exec_body(&main_fn.body) {
+                // `return g(x);` outside a function. No caller will run the call, so it runs here;
+                // then it is the same error as any other `return` there.
+                Err(MirExecError::TailCall { name, args }) => {
+                    return Err(MirExecError::Return(self.call_function(&name, &args)?));
+                }
+                result => result?,
+            };
 
             // If there is a user-defined `main` function, call it
             if self.functions.contains_key("main") {

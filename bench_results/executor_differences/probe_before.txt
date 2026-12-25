@@ -1,0 +1,136 @@
+same s_brk.cjcl 2 |s_brk.cjcl:4:1: [1;31merror[0m[[1mE1000[0m]: expected expression, found `break`~  [1;34m-->[0m s_brk.cj
+same s_brk_fn.cjcl 2 |s_brk_fn.cjcl:4:10: [1;31merror[0m[[1mE0400[0m]: `break` outside of loop~  [1;34m-->[0m s_brk_fn.cjcl:4
+same s_brk_fn_loop.cjcl 2 |s_brk_fn_loop.cjcl:4:10: [1;31merror[0m[[1mE0400[0m]: `break` outside of loop~  [1;34m-->[0m s_brk_fn_l
+same s_brk_if.cjcl 2 |s_brk_if.cjcl:4:11: [1;31merror[0m[[1mE0400[0m]: `break` outside of loop~  [1;34m-->[0m s_brk_if.cjcl:4
+same s_cont_if.cjcl 2 |s_cont_if.cjcl:4:11: [1;31merror[0m[[1mE0401[0m]: `continue` outside of loop~  [1;34m-->[0m s_cont_if.c
+same s_err_keeps.cjcl 1 |runtime error: cannot apply `+` to String and Int
+same s_fld_int.cjcl 0 g 5~7~|
+same s_fn_arg_ret.cjcl 0 g 1~2~|
+same s_fn_let_ret.cjcl 0 g 1~2~|
+same s_idx_assign_order.cjcl 0 g 5~f 1~[1, 6, 3]~|
+same s_idx_order.cjcl 0 f 1~g 5~f 1~[1, 8, 3]~|
+same s_lam_ret.cjcl 0 g 1~2~|
+same s_ret_builtin.cjcl 1 |uncaught return
+same s_ret_closure.cjcl 1 |uncaught return
+same s_ret_plain_if.cjcl 1 |uncaught return
+same s_ret_void_if.cjcl 1 |uncaught return
+same s_rhs_writes.cjcl 0 4~|
+same s_try_top.cjcl 1 |uncaught return
+2513 programs 117 differ
+big ten0 (4): c_big_ten0_add.cjcl
+   eval 1 '|runtime error: cannot apply `+` to Int and Tensor'
+   mir  0 'Tensor(shape=[3], data=[9.223372036854776e18, 9.223372036854776e18, 9.223372036854776e18])\n|'
+big ten (4): c_big_ten_add.cjcl
+   eval 1 '|runtime error: cannot apply `+` to Int and Tensor'
+   mir  0 'Tensor(shape=[2], data=[9.223372036854776e18, 9.223372036854776e18])\n|'
+bool bool (11): c_bool_bool_add.cjcl
+   eval 1 '|runtime error: cannot apply `+` to Bool and Bool'
+   mir  1 '|runtime error: cannot apply `+` to Bool values'
+cx cx (11): c_cx_cx_add.cjcl
+   eval 1 '|runtime error: cannot apply `+` to Complex and Complex'
+   mir  0 '2+4i\n|'
+f16 f16 (11): c_f16_f16_add.cjcl
+   eval 1 '|runtime error: cannot apply `+` to F16 and F16'
+   mir  0 '3\n|'
+int ten0 (4): c_int_ten0_add.cjcl
+   eval 1 '|runtime error: cannot apply `+` to Int and Tensor'
+   mir  0 'Tensor(shape=[3], data=[8.0, 9.0, 10.0])\n|'
+int ten (4): c_int_ten_add.cjcl
+   eval 1 '|runtime error: cannot apply `+` to Int and Tensor'
+   mir  0 'Tensor(shape=[2], data=[8.0, 9.0])\n|'
+neg ten0 (4): c_neg_ten0_add.cjcl
+   eval 1 '|runtime error: cannot apply `+` to Int and Tensor'
+   mir  0 'Tensor(shape=[3], data=[-6.0, -5.0, -4.0])\n|'
+neg ten (4): c_neg_ten_add.cjcl
+   eval 1 '|runtime error: cannot apply `+` to Int and Tensor'
+   mir  0 'Tensor(shape=[2], data=[-6.0, -5.0])\n|'
+ten0 big (4): c_ten0_big_add.cjcl
+   eval 1 '|runtime error: cannot apply `+` to Tensor and Int'
+   mir  0 'Tensor(shape=[3], data=[9.223372036854776e18, 9.223372036854776e18, 9.223372036854776e18])\n|'
+ten0 int (4): c_ten0_int_add.cjcl
+   eval 1 '|runtime error: cannot apply `+` to Tensor and Int'
+   mir  0 'Tensor(shape=[3], data=[8.0, 9.0, 10.0])\n|'
+ten0 neg (4): c_ten0_neg_add.cjcl
+   eval 1 '|runtime error: cannot apply `+` to Tensor and Int'
+   mir  0 'Tensor(shape=[3], data=[-6.0, -5.0, -4.0])\n|'
+ten0 zero (4): c_ten0_zero_add.cjcl
+   eval 1 '|runtime error: cannot apply `+` to Tensor and Int'
+   mir  0 'Tensor(shape=[3], data=[1.0, 2.0, 3.0])\n|'
+ten big (4): c_ten_big_add.cjcl
+   eval 1 '|runtime error: cannot apply `+` to Tensor and Int'
+   mir  0 'Tensor(shape=[2], data=[9.223372036854776e18, 9.223372036854776e18])\n|'
+ten int (4): c_ten_int_add.cjcl
+   eval 1 '|runtime error: cannot apply `+` to Tensor and Int'
+   mir  0 'Tensor(shape=[2], data=[8.0, 9.0])\n|'
+ten neg (4): c_ten_neg_add.cjcl
+   eval 1 '|runtime error: cannot apply `+` to Tensor and Int'
+   mir  0 'Tensor(shape=[2], data=[-6.0, -5.0])\n|'
+ten zero (4): c_ten_zero_add.cjcl
+   eval 1 '|runtime error: cannot apply `+` to Tensor and Int'
+   mir  0 'Tensor(shape=[2], data=[1.0, 2.0])\n|'
+zero ten0 (4): c_zero_ten0_add.cjcl
+   eval 1 '|runtime error: cannot apply `+` to Int and Tensor'
+   mir  0 'Tensor(shape=[3], data=[1.0, 2.0, 3.0])\n|'
+zero ten (4): c_zero_ten_add.cjcl
+   eval 1 '|runtime error: cannot apply `+` to Int and Tensor'
+   mir  0 'Tensor(shape=[2], data=[1.0, 2.0])\n|'
+s_alias.cjcl (1): s_alias.cjcl
+   eval 1 '|runtime error: cannot apply `+` to Tensor and Int'
+   mir  0 'Tensor(shape=[1], data=[3.0]) Tensor(shape=[1], data=[1.0])\n|'
+s_const_ret.cjcl (1): s_const_ret.cjcl
+   eval 1 'g 1\n|uncaught return'
+   mir  1 '|internal: uncaught tail call to `g`'
+s_fld_ten.cjcl (1): s_fld_ten.cjcl
+   eval 1 '|runtime error: cannot apply `+` to Tensor and Int'
+   mir  0 'Tensor(shape=[1], data=[3.0])\n|'
+s_idx_ten.cjcl (1): s_idx_ten.cjcl
+   eval 1 '|runtime error: cannot apply `+` to Tensor and Int'
+   mir  0 '[Tensor(shape=[1], data=[3.0])]\n|'
+s_immut.cjcl (1): s_immut.cjcl
+   eval 1 '|runtime error: cannot apply `+` to Tensor and Int'
+   mir  0 'Tensor(shape=[1], data=[3.0])\n|'
+s_in_fn.cjcl (1): s_in_fn.cjcl
+   eval 1 '|runtime error: cannot apply `+` to Tensor and Int'
+   mir  0 'Tensor(shape=[1], data=[9.0]) Tensor(shape=[1], data=[1.0])\n|'
+s_ret_arg.cjcl (1): s_ret_arg.cjcl
+   eval 1 'g 1\n|uncaught return'
+   mir  1 '|internal: uncaught tail call to `g`'
+s_ret_deep.cjcl (1): s_ret_deep.cjcl
+   eval 1 '|runtime error [E8003]: stack overflow: more than 10000 nested calls, in `d`\nhint: for the full explanation: cjcl explain E8003'
+   mir  1 '|internal: uncaught tail call to `d`'
+s_ret_err.cjcl (1): s_ret_err.cjcl
+   eval 1 '|runtime error [E8002]: division by zero\nhint: for the full explanation: cjcl explain E8002'
+   mir  1 '|internal: uncaught tail call to `e`'
+s_ret_for.cjcl (1): s_ret_for.cjcl
+   eval 1 'g 0\n|uncaught return'
+   mir  1 '|internal: uncaught tail call to `g`'
+s_ret_if.cjcl (1): s_ret_if.cjcl
+   eval 1 'g 1\n|uncaught return'
+   mir  1 '|internal: uncaught tail call to `g`'
+s_ret_let.cjcl (1): s_ret_let.cjcl
+   eval 1 'g 1\n|uncaught return'
+   mir  1 '|internal: uncaught tail call to `g`'
+s_ret_let_match.cjcl (1): s_ret_let_match.cjcl
+   eval 1 'g 1\n|uncaught return'
+   mir  1 '|internal: uncaught tail call to `g`'
+s_ret_main.cjcl (1): s_ret_main.cjcl
+   eval 1 'g 1\n|uncaught return'
+   mir  1 '|internal: uncaught tail call to `g`'
+s_ret_match.cjcl (1): s_ret_match.cjcl
+   eval 1 'g 1\n|uncaught return'
+   mir  1 '|internal: uncaught tail call to `g`'
+s_ret_memo.cjcl (1): s_ret_memo.cjcl
+   eval 1 'm\n|uncaught return'
+   mir  1 '|internal: uncaught tail call to `m`'
+s_ret_nested.cjcl (1): s_ret_nested.cjcl
+   eval 1 'g 1\ng 2\n|uncaught return'
+   mir  1 'g 1\n|internal: uncaught tail call to `g`'
+s_ret_tailloop.cjcl (1): s_ret_tailloop.cjcl
+   eval 1 'end\n|uncaught return'
+   mir  1 '|internal: uncaught tail call to `d`'
+s_ret_while.cjcl (1): s_ret_while.cjcl
+   eval 1 'g 0\n|uncaught return'
+   mir  1 '|internal: uncaught tail call to `g`'
+s_rhs_writes_ten.cjcl (1): s_rhs_writes_ten.cjcl
+   eval 1 '|runtime error: cannot apply `+` to Tensor and Int'
+   mir  0 'Tensor(shape=[1], data=[4.0])\n|'
