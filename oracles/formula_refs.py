@@ -27,6 +27,13 @@ def gelu(x):
     return x / (1 + mp.exp(-2 * k))
 
 
+def gelu_slope(x):
+    c = mp.sqrt(2 / mp.pi)
+    k = c * (x + mp.mpf(Q) * x**3)
+    # x s with s = 1 / (1 + exp(-2k)) has the slope s (1 + 2 x k' (1 - s)); 1 - s = 1 / (1 + exp(2k)).
+    return (1 + 2 * x * c * (1 + 3 * mp.mpf(Q) * x**2) / (1 + mp.exp(2 * k))) / (1 + mp.exp(-2 * k))
+
+
 def silu_slope(x):
     s = 1 / (1 + mp.exp(-x))
     return s * (1 + x / (1 + mp.exp(x)))
@@ -45,6 +52,8 @@ TARGETS = {
     "gelu": (gelu, [(-20, -8), (-8, -4), (-4, -1), (-1, -1e-2), (-1e-2, -1e-250, "log"), (1e-250, 1e-2, "log"), (1e-2, 1), (1, 6), (6, 700, "log"), EXTREME]),
     "silu_slope": (silu_slope, [(-690, -40), (-40, -4), (-4, -1), (-1, -1e-2), (-1e-2, -1e-250, "log"), (1e-250, 1e-2, "log"), (1e-2, 1), (1, 6), (6, 40), (40, 690), EXTREME]),
     "mish": (mish, [(-690, -40), (-40, -4), (-4, -1), (-1, -1e-2), (-1e-2, -1e-250, "log"), (1e-250, 1e-2, "log"), (1e-2, 1), (1, 6), (6, 40), (40, 700, "log"), EXTREME]),
+    # New targets go last: the points of the others then stay the same.
+    "gelu_slope": (gelu_slope, [(-20, -8), (-8, -4), (-4, -1), (-1, -1e-2), (-1e-2, -1e-250, "log"), (1e-250, 1e-2, "log"), (1e-2, 1), (1, 6), (6, 700, "log"), EXTREME]),
 }
 
 

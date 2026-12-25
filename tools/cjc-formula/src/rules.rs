@@ -4,13 +4,13 @@
 
 use std::sync::OnceLock;
 
-use crate::expr::{num, pattern, Bin, Expr};
+use crate::expr::{num, pattern, Bin, Expr, Part};
 use crate::fraction::as_fraction;
 use cjc_evolve::Rng;
 
 /// Each is used in both directions, except from a single hole or constant, and where a hole
 /// would have to be invented.
-pub const IDENTITIES: [(&str, &str); 40] = [
+pub const IDENTITIES: [(&str, &str); 41] = [
     ("(+ a b)", "(+ b a)"),
     ("(* a b)", "(* b a)"),
     ("(+ (+ a b) c)", "(+ a (+ b c))"),
@@ -49,6 +49,7 @@ pub const IDENTITIES: [(&str, &str); 40] = [
     ("(log1p a)", "(ln (+ 1 a))"),
     ("(tanh a)", "(/ (- (exp a) (exp (neg a))) (+ (exp a) (exp (neg a))))"),
     ("(tanh a)", "(/ (- (exp (* 2 a)) 1) (+ (exp (* 2 a)) 1))"),
+    ("(tanh a)", "(/ (- 1 (exp (* -2 a))) (+ 1 (exp (* -2 a))))"),
     ("(tanh (neg a))", "(neg (tanh a))"),
     // Multiply above and below by e^-b.
     ("(/ a (+ c (exp b)))", "(/ (* a (exp (neg b))) (+ (* c (exp (neg b))) 1))"),
@@ -111,24 +112,27 @@ pub fn apply((from, to): &(Expr, Expr), e: &Expr) -> Option<Expr> {
 }
 
 /// One change at a random place: in one of four cases, that place as one fraction; otherwise a
-/// rule that fits somewhere, at one of its places, and half of the time at every equal place too.
+/// rule that fits somewhere, at one of its places. A part that occurs several times is one place,
+/// and changes everywhere or, half of the time, at one occurrence: otherwise most changes would
+/// go to whatever is repeated most.
 pub fn rewrite(e: &Expr, rng: &mut Rng) -> Expr {
-    let mut nodes = Vec::new();
-    e.nodes(&mut nodes);
+    let parts = e.parts().list;
+    let put = |old: &Part, new: &Expr, rng: &mut Rng| {
+        let at = &old.places;
+        fold(&if at.len() > 1 && rng.below(2) == 0 { e.with(at[rng.below(at.len())], new) } else { e.replace(old.expr, new) })
+    };
     if rng.below(4) == 0 {
-        let i = rng.below(nodes.len());
-        return as_fraction(nodes[i]).map_or(e.clone(), |new| fold(&e.with(i, &new)));
+        let part = &parts[rng.below(parts.len())];
+        return as_fraction(part.expr).map_or(e.clone(), |new| put(part, &new, rng));
     }
     let rules = directed();
     // Some rule fits almost every expression; a lone `x` or a number has none.
     for _ in 0..1000 {
         let rule = &rules[rng.below(rules.len())];
-        let fits = |i: &usize| matches(&rule.0, nodes[*i], &mut [None; 4]);
-        let places: Vec<usize> = (0..nodes.len()).filter(fits).collect();
-        if !places.is_empty() {
-            let i = places[rng.below(places.len())];
-            let new = apply(rule, nodes[i]).expect("it fits");
-            return fold(&if rng.below(2) == 0 { e.with(i, &new) } else { e.replace(nodes[i], &new) });
+        let fits: Vec<_> = parts.iter().filter(|p| matches(&rule.0, p.expr, &mut [None; 4])).collect();
+        if !fits.is_empty() {
+            let part = fits[rng.below(fits.len())];
+            return put(part, &apply(rule, part.expr).expect("it fits"), rng);
         }
     }
     e.clone()

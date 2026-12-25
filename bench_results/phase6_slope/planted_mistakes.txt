@@ -1,0 +1,46 @@
+45 planted mistakes, each with the tests that caught it. 7 were caught only after new checks (*).
+branch at x<=0: a_branch_is_for_negative_x_only
+branch taken the wrong way in scoring: a_search_repairs_gelu, branches_are_searched_apart, the_score_knows_the_known_answers
+cost of the dearer branch only: cost_counts_a_repeated_operation_once
+the low part of the reference is ignored: errors_are_in_ulps_of_the_reference, the_score_knows_the_known_answers
+NaN counts as no error: errors_are_in_ulps_of_the_reference, the_score_knows_the_known_answers
+condition number ignored: a_search_repairs_gelu, errors_are_in_ulps_of_the_reference, the_score_knows_the_known_answers
+mean over all points, not the worst quarter: the_score_knows_the_known_answers
+sum of regions, not the worst: the_score_knows_the_known_answers
+a rule with a wrong sign: every_rule_is_an_identity, rewrites_keep_the_value
+a wrong constant in a rule: every_rule_is_an_identity, rewrites_keep_the_value
+a hole matches two different things: rewrites_keep_the_value
+subtraction folded as addition: only_exact_arithmetic_is_folded
+inexact constants folded: only_exact_arithmetic_is_folded
+fractions added without a common denominator: like_terms_are_collected, rewrites_keep_the_value
+no depth limit: text_and_formula_round_trip
+* seed ignored: a_search_repeats
+front keeps dominated members: a_search_repairs_gelu
+repeated operations cost again: cost_counts_a_repeated_operation_once, the_score_knows_the_known_answers
+tape reuses the wrong step: a_tape_gives_the_same_bits, branches_are_searched_apart, the_score_knows_the_known_answers
+equal parts: the operation is ignored: a_tape_gives_the_same_bits, parts_are_the_different_nodes, rewrites_keep_the_value, the_score_knows_the_known_answers
+equal parts: numbers are not told apart: a_search_repairs_gelu, a_tape_gives_the_same_bits, branches_are_searched_apart, parts_are_the_different_nodes, rewrites_keep_the_value, text_and_formula_round_trip, the_score_knows_the_known_answers
+only the first place of a part is known: parts_are_the_different_nodes
+constants cost something: cost_counts_a_repeated_operation_once
+the size limit is for both branches together: text_and_formula_round_trip
+no limit on different nodes: text_and_formula_round_trip, the_score_knows_the_known_answers
+no limit on the text: text_and_formula_round_trip
+no size limit when reading: text_and_formula_round_trip
+no size limit when scoring: the_score_knows_the_known_answers
+a region without points is NaN: a_search_repairs_gelu, a_search_repeats, branches_are_searched_apart
+minus lost in a sum: like_terms_are_collected, rewrites_keep_the_value
+cancels a factor from the top only: like_terms_are_collected, rewrites_keep_the_value
+no limit on terms in a product: like_terms_are_collected
+powers not added: like_terms_are_collected, rewrites_keep_the_value
+cancels more than both have: a_search_repairs_gelu, a_search_repeats, a_tape_gives_the_same_bits, branches_are_searched_apart, like_terms_are_collected, parts_are_the_different_nodes, rewrites_keep_the_value
+second stage: the trading half starts from nothing: a_search_repeats
+* second stage: the other half starts from nothing: a_search_repeats
+random search gets half the budget: a_search_repeats
+the signs are swapped: a_search_repairs_gelu, branches_are_searched_apart
+* both sides see all points: branches_are_searched_apart
+no pairs: a_search_repairs_gelu, branches_are_searched_apart
+* no single formulas: branches_are_searched_apart
+* no leaps: a_leap_starts_from_today
+leaps never stop: NOT CAUGHT. A tuning choice: the results are still right
+* a repeated part always changes everywhere: a_repeated_part_changes_once_or_everywhere
+* a repeated part never changes everywhere: a_repeated_part_changes_once_or_everywhere

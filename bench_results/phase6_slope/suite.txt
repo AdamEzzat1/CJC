@@ -1,0 +1,2 @@
+Full workspace suite, 2026-12-25, scratch clone at 27cfde7 plus the files of this branch and this change (no CJC crate changed)
+13019 passed, 0 failed, 125 ignored (871bdc3: 13015; 4 new tests in tools/cjc-formula)

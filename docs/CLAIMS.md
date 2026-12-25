@@ -821,9 +821,15 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **Verdict:** SUPPORTED, with limits, by an experiment on 2026-12-25 (journal 0071)
 - **As measured:** 8 seeds not used for tuning, 120,000 proposals each. Cheapest formula with at most 1.2 lost bits: GELU and SiLU's slope cheaper than random search on 8 of 8 seeds, by
   0.5 to 2.5 of about 30 cost units; `mish` below today's cost on 5 of 8 seeds, random search on none (`bench_results/phase6_step2/experiment.txt`).
-- **Scope:** the tool was tuned on these three targets. No claim about others.
+- **Scope:** the tool was tuned on these three targets. On a fourth, GELU's slope, that version failed on 8 of 8 seeds (journal 0072); C-94 is about the improved one.
 
 ### C-93 "The formulas found are faster: GELU 0.74, `mish` 0.34 of today's time"
 - **Verdict:** SUPPORTED by an interleaved A/B on 2026-12-25; the formulas are **not adopted** (journal 0071)
 - **As measured:** tensors of 4,096 values in [-8, 8), 41 rounds, medians, A/A 1.01 and 1.00 (`bench_results/phase6_step2/speed.txt`). SiLU's slope: no difference.
 - **Scope:** one Windows machine, release build, through the tensor API. Accuracy on held-out points: `bench_results/phase6_step2/heldout.txt`.
+
+### C-94 "`cjc-formula` repairs GELU's slope, which random search does not"
+- **Verdict:** SUPPORTED, with limits, by an experiment on 2026-12-25; the formula is **not adopted** (journal 0072)
+- **As measured:** 8 seeds not used for tuning, 120,000 proposals each. A formula with at most 1.2 lost bits on 8 of 8 seeds, by random search with the same rules on none
+  (`bench_results/phase6_slope/experiment.txt`). On held-out points the pick loses 1.15 bits, today's formula all 64. On GELU, SiLU's slope and `mish` it is cheaper than random search on 23 of 24 seeds, equal on one.
+- **Scope:** the tool is now tuned on four targets. No claim about others.

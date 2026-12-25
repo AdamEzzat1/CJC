@@ -1,0 +1,38 @@
+Cheapest formula with at most 1.2 lost bits in its worst region, 120,000 proposals per search. In brackets: no such formula; the lowest lost bits.
+cjc-formula search TARGET tools/cjc-formula/refs/search.txt --first-seed S --seeds 1
+
+== final engine, seeds 20 to 27, not used while tuning
+gelu_slope evolved 46.5 48 51 49 48 46.5 46 46
+gelu_slope random (45.85 bits) (45.85 bits) (39.20 bits) (45.70 bits) (45.70 bits) (39.20 bits) (39.20 bits) (39.20 bits)
+gelu evolved 29.5 29 29.5 29.5 29.5 29 29.5 29.5
+gelu random 30 30 30 30 30 30 30 30
+silu_slope evolved 30 30.5 30.5 30 30 29.5 30.5 31
+silu_slope random 31 31 31 31 31 30.5 31 31
+mish evolved 32.5 30.5 30 34 32.5 30.5 34.5 35
+mish random 50.5 47 47 47 50 46.5 47 47.5
+
+== engine of step 2 (871bdc3) with only the size limit raised to 145 nodes, seeds 10 to 17
+gelu_slope evolved (45.85 bits) (45.85 bits) (45.85 bits) (45.85 bits) (45.85 bits) (45.85 bits) (45.85 bits) (45.85 bits)
+gelu_slope random (45.85 bits) (45.85 bits) (45.85 bits) (45.85 bits) (45.85 bits) (45.85 bits) (45.85 bits) (45.85 bits)
+
+== branches searched apart, but no leaps, seeds 10 to 17: random search wins on mish
+gelu_slope evolved 49 47 (39.20 bits) 53 48.5 62.5 47.5 48
+gelu_slope random (45.85 bits) (39.20 bits) (39.20 bits) (39.20 bits) (45.85 bits) (45.85 bits) (2.10 bits) (39.20 bits)
+gelu evolved 29.5 29.5 29.5 29.5 29.5 29 29.5 30
+gelu random 30 30 30 30 30 30 30 29.5
+silu_slope evolved 30 31 29.5 31 30 30 30 31
+silu_slope random 31 31 31 31 31 31 31 31
+mish evolved 32 49 49 49 49 46.5 46.5 47
+mish random 33.5 46.5 47 47 32.5 31.5 36 31.5
+
+== while tuning, gelu_slope evolved, seeds 0 upward
+A (limit counts different nodes): (42.65 bits) (45.85 bits)
+B (A, and a repeated part is one place): (2.10 bits) (2.10 bits)
+C (B, and lexicase in stage two): (2.10 bits) (2.10 bits) (45.85 bits)
+D (B, and the mirrored tanh identity): (1.95 bits) (1.95 bits) (2.00 bits)
+E (D, and the limit per branch): (1.90 bits) (2.10 bits) (42.60 bits)
+F (B, and the limit per branch): (2.10 bits) (2.10 bits) (42.60 bits)
+G (E, and lexicase in stage two): (1.90 bits) (1.90 bits) (42.60 bits) (2.00 bits)
+H (G, and up to 5 rewrites): (1.95 bits) (1.30 bits) (1.90 bits) (1.25 bits)
+J (H, and branches searched apart): (1.45 bits) 47.5 79 51
+M (J, faster, and leaps): 54 49 47.5 47

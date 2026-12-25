@@ -2,11 +2,11 @@
 
 use std::collections::BTreeSet;
 
-use cjc_evolve::Rng;
+use cjc_evolve::{Mutator, Rng};
 use cjc_formula::expr::Tape;
 use cjc_formula::fraction::as_fraction;
 use cjc_formula::rules::{directed, fold, rewrite, IDENTITIES};
-use cjc_formula::search::{evolve, random, Budget};
+use cjc_formula::search::{evolve, random, Budget, Rewriter};
 use cjc_formula::target::{lost_bits, points, regions, score, ulps, Point, TARGETS};
 use cjc_formula::Formula;
 
@@ -30,8 +30,15 @@ fn text_and_formula_round_trip() {
     let nested = |n: usize| format!("{}x{}", "(neg ".repeat(n), ")".repeat(n)).parse::<Formula>();
     assert!(nested(30).is_ok());
     assert!(nested(45).unwrap_err().contains("deep"), "within the size limit, but too deep");
-    let wide = (0..5).fold("(+ x x)".to_string(), |t, _| format!("(+ {t} {t})"));
-    assert!(wide.parse::<Formula>().unwrap_err().contains("at most"));
+    // The limits: 60 different nodes in a branch, and 1000 in all.
+    let doubled = |n: usize| (0..n).fold("(+ x x)".to_string(), |t, _| format!("(+ {t} {t})")).parse::<Formula>();
+    assert_eq!(doubled(7).unwrap().size(), (511, 9));
+    assert!(doubled(8).unwrap_err().contains("1023 nodes"));
+    let sum = |n: usize| (2..n).fold("(+ x 1)".to_string(), |t, i| format!("(+ {i} {t})"));
+    let sum = |n: usize| if n < 30 { sum(n) } else { format!("(* {} {})", sum(n / 2), sum(n / 2 + 1)) };
+    let two = |n: usize| format!("(if-negative {} {})", sum(n), sum(n)).parse::<Formula>();
+    assert!(two(28).unwrap().size().1 <= 60, "each branch has its own limit");
+    assert!(two(60).unwrap_err().contains("different nodes in a branch"));
 }
 
 #[test]
@@ -148,6 +155,11 @@ fn the_score_knows_the_known_answers() {
                 let (a, b) = (regions(&f(t.today), &points)[8], regions(&f(t.known), &points)[8]);
                 assert!(a > 3.0 && b < 1.0, "6 to 40: {a} and {b}");
             }
+            // NaN beyond 1e154, and no digits below -8.
+            "gelu_slope" => {
+                let lost = regions(&f(t.today), &points);
+                assert!(lost[0] > 40.0 && lost[9] > 40.0 && known.objectives[0] < 2.0, "{lost:?} {:?}", known.objectives);
+            }
             _ => assert!(known.objectives[1] < today.objectives[1] / 1.5 && known.objectives[0] < 2.0),
         }
     }
@@ -155,7 +167,7 @@ fn the_score_knows_the_known_answers() {
     assert!(points("gelu 0 3ff0000000000000", "gelu").is_err());
     let mut large = f(TARGETS[2].known);
     large.pos = Some(large.neg.clone());
-    while large.size() <= 60 {
+    while large.size().1 <= 60 {
         large.neg = cjc_formula::Expr::Un(cjc_formula::expr::Un::Neg, Box::new(large.neg));
     }
     assert_eq!(score(&large, &points(REFS, "mish").unwrap()).unwrap_err().tier, 1);
@@ -188,16 +200,87 @@ fn a_search_repeats() {
         let b = Budget { islands: 4, generations: 12, size: 30, threads };
         let start = f(TARGETS[0].today);
         let (e, r) = (evolve(&start, &points, seed, b), random(&start, &points, seed, b));
-        assert_eq!((e.log.len(), r.log.len()), (4 * 12 * 30, 4 * 12 * 30 + 1), "both spend the same");
-        // The second stage starts from what the first one found, not from today's formula.
-        let second = &e.log[4 * 6 * 30..][..30];
-        assert!(second.iter().filter(|e| e.genome == start.to_string()).count() < 15);
-        [format!("{:?} {:?}", e.front, e.log), format!("{:?} {:?}", r.front, r.log)]
+        assert_eq!((e.log.len(), r.log.len()), (4 * 12 * 30, 4 * 12 * 30 + 2), "both spend the same");
+        // Both halves of the second stage start from what the first one found, not from today's
+        // formula. One side: 4 * 3 * 30 in the first stage, then 2 * 3 * 30 for each half.
+        for at in [360, 540] {
+            assert!(e.log[at..][..30].iter().filter(|e| e.genome == start.to_string()).count() < 15);
+        }
+        let first = format!("{:?}", &e.log[..4 * 3 * 30]);
+        [format!("{:?} {:?}", e.front, e.log), format!("{:?} {:?}", r.front, r.log), first]
     };
     let one = run(1, 1);
     assert!(one == run(1, 3) && one == run(1, 8));
     let two = run(2, 1);
-    assert!(one[0] != two[0] && one[1] != two[1]);
+    assert!((0..3).all(|i| one[i] != two[i]), "each stage follows the seed");
+}
+
+/// Numbering equal parts finds the same parts as comparing them, with all their places.
+#[test]
+fn parts_are_the_different_nodes() {
+    let mut rng = Rng::new(3);
+    for t in TARGETS {
+        let mut e = f(t.today).neg;
+        for _ in 0..50 {
+            e = rewrite(&e, &mut rng);
+            let parts = e.parts();
+            let different: BTreeSet<_> = parts.list.iter().map(|p| p.expr).collect();
+            assert_eq!(different.len(), parts.list.len(), "none twice");
+            let mut places: Vec<usize> = parts.list.iter().flat_map(|p| p.places.clone()).collect();
+            places.sort();
+            assert_eq!(places, (0..e.size()).collect::<Vec<_>>());
+            for p in &parts.list {
+                assert!(p.places.iter().all(|&i| e.with(i, p.expr) == e), "{} is not at {:?} in {e}", p.expr, p.places);
+            }
+            if e.size() > 200 {
+                e = f(t.today).neg;
+            }
+        }
+    }
+}
+
+/// The accurate branch for each sign of x is found by its own search, and paired afterwards.
+#[test]
+fn branches_are_searched_apart() {
+    let points = points(REFS, "gelu").unwrap();
+    let start = f(TARGETS[0].today);
+    let b = Budget { islands: 2, generations: 20, size: 30, threads: 4 };
+    for o in [evolve(&start, &points, 1, b), random(&start, &points, 1, b)] {
+        assert!(o.log.iter().all(|e| !e.genome.contains("if-negative")), "no branches inside a search");
+        assert!(o.front.iter().any(|s| s.genome.pos.is_some()), "the front has pairs");
+        assert!(o.front.iter().any(|s| s.genome.pos.is_none()), "and a single formula, which needs no branch");
+        // Region 0 is negative and region 7 positive: each side scores one of them only.
+        let cases = |e: &cjc_evolve::Entry| e.outcome.as_ref().ok().map(|f| (f.cases[0], f.cases[7]));
+        let (neg, pos) = o.log.split_at(o.log.len() / 2);
+        assert!(neg.iter().filter_map(cases).all(|c| c.1 == 0.0) && neg.iter().filter_map(cases).any(|c| c.0 > 0.0));
+        assert!(pos.iter().filter_map(cases).all(|c| c.0 == 0.0) && pos.iter().filter_map(cases).any(|c| c.1 > 0.0));
+        for s in &o.front {
+            assert_eq!(s.fitness, score(&s.genome, &points).unwrap(), "scored on all points");
+        }
+    }
+}
+
+/// A leap starts from today's formula, a step from the parent.
+#[test]
+fn a_leap_starts_from_today() {
+    let (start, parent) = (f("(tanh x)"), f("(exp x)"));
+    let mut rng = Rng::new(4);
+    for (leaps, want) in [(0, 0.5f64.exp()), (100, 0.5f64.tanh())] {
+        let mut m = Rewriter { start: start.clone(), most: 5, leaps };
+        for _ in 0..50 {
+            let got = m.propose(&[&parent], &mut rng).unwrap().unwrap().eval(0.5);
+            assert!((got - want).abs() < 1e-12, "{got}, not {want}");
+        }
+    }
+}
+
+/// A part that occurs twice changes at both places or at one.
+#[test]
+fn a_repeated_part_changes_once_or_everywhere() {
+    let e = f("(+ (tanh x) (exp (tanh x)))").neg;
+    let mut rng = Rng::new(6);
+    let left: BTreeSet<usize> = (0..500).map(|_| rewrite(&e, &mut rng).to_string().matches("tanh").count()).collect();
+    assert!(left.is_superset(&BTreeSet::from([0, 1, 2])), "{left:?}");
 }
 
 /// GELU's cancellation for negative x is found, with the budget of a test.

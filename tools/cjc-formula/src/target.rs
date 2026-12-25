@@ -1,6 +1,6 @@
 use cjc_evolve::{Fitness, Reject};
 
-use crate::expr::{Tape, MAX_SIZE};
+use crate::expr::Tape;
 use crate::Formula;
 
 /// A function to improve.
@@ -14,7 +14,7 @@ pub struct Target {
 }
 
 /// `c = sqrt(2/pi)`, as `cjc-ad` computes it, and GELU's cubic constant.
-pub const TARGETS: [Target; 3] = [
+pub const TARGETS: [Target; 4] = [
     Target {
         name: "gelu",
         today: "(* (* 0.5 x) (+ 1 (tanh (* 0.7978845608028654 (+ x (* (* (* 0.044715 x) x) x))))))",
@@ -30,6 +30,12 @@ pub const TARGETS: [Target; 3] = [
         today: "(* x (tanh (log1p (exp x))))",
         known: "(if-negative (* x (/ (* (exp x) (+ 2 (exp x))) (+ 2 (* (exp x) (+ 2 (exp x)))))) \
                 (* x (/ (+ 1 (* 2 (exp (neg x)))) (+ (+ 1 (* 2 (exp (neg x)))) (* (* 2 (exp (neg x))) (exp (neg x)))))))",
+    },
+    // Today's formula also overflows to `0 * inf`, a NaN, for |x| above about 1e154.
+    Target {
+        name: "gelu_slope",
+        today: "(+ (* 0.5 (+ 1 (tanh (* 0.7978845608028654 (+ x (* (* (* 0.044715 x) x) x)))))) (* (* (* 0.5 x) (- 1 (* (tanh (* 0.7978845608028654 (+ x (* (* (* 0.044715 x) x) x)))) (tanh (* 0.7978845608028654 (+ x (* (* (* 0.044715 x) x) x))))))) (* 0.7978845608028654 (+ 1 (* (* 0.134145 x) x)))))",
+        known: "(if-negative (/ (+ (exp (* 2 (* 0.7978845608028654 (+ x (* (* (* 0.044715 x) x) x))))) (/ (* 1.5957691216057308 (+ (* (exp (* 2 (* 0.7978845608028654 (+ x (* (* (* 0.044715 x) x) x))))) x) (* 0.134145 (* (* (* (exp (* 2 (* 0.7978845608028654 (+ x (* (* (* 0.044715 x) x) x))))) x) x) x)))) (+ 1 (exp (* 2 (* 0.7978845608028654 (+ x (* (* (* 0.044715 x) x) x)))))))) (+ 1 (exp (* 2 (* 0.7978845608028654 (+ x (* (* (* 0.044715 x) x) x))))))) (/ (+ 1 (/ (* 1.5957691216057308 (+ (* (exp (* -2 (* 0.7978845608028654 (+ x (* (* (* 0.044715 x) x) x))))) x) (* 0.134145 (* (* (* (exp (* -2 (* 0.7978845608028654 (+ x (* (* (* 0.044715 x) x) x))))) x) x) x)))) (+ 1 (exp (* -2 (* 0.7978845608028654 (+ x (* (* (* 0.044715 x) x) x)))))))) (+ 1 (exp (* -2 (* 0.7978845608028654 (+ x (* (* (* 0.044715 x) x) x))))))))",
     },
 ];
 
@@ -92,7 +98,7 @@ pub fn lost_bits(got: f64, p: &Point) -> f64 {
 }
 
 /// For each region, the mean lost bits of its worst quarter. A mean over all points would hide
-/// a few bad ones; the single worst one is mostly luck.
+/// a few bad ones; the single worst one is mostly luck. 0 for a region without points.
 pub fn regions(f: &Formula, points: &[Point]) -> Vec<f64> {
     let count = points.iter().map(|p| p.region).max().map_or(0, |r| r + 1);
     let mut lost = vec![Vec::new(); count];
@@ -108,16 +114,14 @@ pub fn regions(f: &Formula, points: &[Point]) -> Vec<f64> {
         .map(|mut l| {
             l.sort_by(|a, b| b.total_cmp(a));
             l.truncate(l.len().div_ceil(4));
-            l.iter().sum::<f64>() / l.len() as f64
+            l.iter().sum::<f64>() / l.len().max(1) as f64
         })
         .collect()
 }
 
 /// Two objectives: lost bits in the worst region, in steps of 0.05, and cost.
 pub fn score(f: &Formula, points: &[Point]) -> Result<Fitness, Reject> {
-    if f.size() > MAX_SIZE {
-        return Err(Reject::new(1, format!("{} nodes, at most {MAX_SIZE}", f.size())));
-    }
+    f.check_size().map_err(|e| Reject::new(1, e))?;
     let cases = regions(f, points);
     let worst = cases.iter().fold(0.0f64, |a, &b| a.max(b));
     Ok(Fitness { objectives: vec![(worst * 20.0).ceil() / 20.0, f.cost()], cases, cell: f.kind() })

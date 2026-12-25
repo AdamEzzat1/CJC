@@ -4,21 +4,26 @@ use crate::rules::rewrite;
 use crate::target::{score, Point};
 use crate::Formula;
 
-/// Apply up to `most` rules to one branch; or make, mix or drop a branch.
+/// Changes a parent, by one to `most` rewrites. In `leaps` of 100 cases it does what random
+/// search does instead: some answers are one long walk away from today's formula, through steps
+/// that no selection would keep.
 pub struct Rewriter {
     pub start: Formula,
     pub most: usize,
+    pub leaps: usize,
 }
 
-fn rewrites(f: &Formula, times: usize, rng: &mut Rng) -> Formula {
-    let mut f = f.clone();
-    for _ in 0..times {
-        match &mut f.pos {
-            Some(p) if rng.below(2) == 0 => *p = rewrite(p, rng),
-            _ => f.neg = rewrite(&f.neg, rng),
-        }
-    }
-    f
+/// Longest walk from today's formula, in rewrites.
+const WALK: usize = 12;
+
+/// The baseline: the same rules, but from today's formula every time, with no selection.
+pub struct RandomWalk {
+    pub start: Formula,
+}
+
+fn rewrites(f: &Formula, most: usize, rng: &mut Rng) -> Formula {
+    let times = 1 + rng.below(most);
+    Formula { neg: (0..times).fold(f.neg.clone(), |e, _| rewrite(&e, rng)), pos: None }
 }
 
 impl Mutator<Formula> for Rewriter {
@@ -26,24 +31,10 @@ impl Mutator<Formula> for Rewriter {
         "rewrite"
     }
     fn propose(&mut self, parents: &[&Formula], rng: &mut Rng) -> Option<Result<Formula, Reject>> {
-        let [a, b] = parents else { return Some(Ok(self.start.clone())) };
-        let f = match rng.below(10) {
-            // One parent for negative x, the other for the rest.
-            0 | 1 => Formula { neg: a.neg.clone(), pos: Some(b.pos.as_ref().unwrap_or(&b.neg).clone()) },
-            2 => Formula { neg: a.neg.clone(), pos: None },
-            3 => Formula { neg: a.pos.as_ref().unwrap_or(&a.neg).clone(), pos: None },
-            _ => (*a).clone(),
-        };
-        let times = 1 + rng.below(self.most);
-        Some(Ok(rewrites(&f, times, rng)))
+        let Some(parent) = parents.first() else { return Some(Ok(self.start.clone())) };
+        let leap = rng.below(100) < self.leaps;
+        Some(Ok(if leap { rewrites(&self.start, WALK, rng) } else { rewrites(parent, self.most, rng) }))
     }
-}
-
-/// The baseline: the same rules and the same branches, from today's formula every time, with
-/// no selection.
-pub struct RandomWalk {
-    pub start: Formula,
-    pub most: usize,
 }
 
 impl Mutator<Formula> for RandomWalk {
@@ -51,16 +42,11 @@ impl Mutator<Formula> for RandomWalk {
         "random"
     }
     fn propose(&mut self, _: &[&Formula], rng: &mut Rng) -> Option<Result<Formula, Reject>> {
-        let mut f = self.start.clone();
-        if rng.below(2) == 0 {
-            f.pos = Some(f.neg.clone());
-        }
-        let times = 1 + rng.below(self.most);
-        Some(Ok(rewrites(&f, times, rng)))
+        Some(Ok(rewrites(&self.start, WALK, rng)))
     }
 }
 
-/// Proposals per search, so that both spend the same.
+/// Proposals per search, half of them for each sign of x, so that both searches spend the same.
 #[derive(Debug, Clone, Copy)]
 pub struct Budget {
     pub islands: usize,
@@ -92,12 +78,40 @@ fn front<'a>(members: impl Iterator<Item = &'a Scored<Formula>>) -> Vec<Scored<F
     out
 }
 
-/// Two stages. In the first, half of the islands look for specialists of single regions
-/// (lexicase) and half for the best formula of every kind (MAP-Elites): each finds things the
-/// other one misses. The second starts from all of them and trades error against cost (NSGA-II).
+/// What one search found for one sign of x.
+struct Side {
+    members: Vec<Scored<Formula>>,
+    log: Vec<Entry>,
+    evaluated: usize,
+}
+
+/// The branches for x < 0 and for the rest never see each other's inputs, so each is searched on
+/// its own points. Then every pair from the two fronts, and every formula alone, is scored on all
+/// points.
+fn by_sign(points: &[Point], search: impl Fn(&[Point]) -> Side) -> Outcome {
+    let (neg, pos): (Vec<Point>, Vec<Point>) = points.iter().partition(|p| p.x < 0.0);
+    let sides = [search(&neg), search(&pos)];
+    let [negs, poss] = [0, 1].map(|i| front(sides[i].members.iter()));
+    let pairs = negs.iter().flat_map(|n| poss.iter().map(|p| Formula { neg: n.genome.neg.clone(), pos: Some(p.genome.neg.clone()) }));
+    let alone = sides.iter().flat_map(|s| s.members.iter().map(|m| m.genome.clone()));
+    let all: Vec<Scored<Formula>> =
+        pairs.chain(alone).filter_map(|genome| Some(Scored { fitness: score(&genome, points).ok()?, genome })).collect();
+    let evaluated = sides.iter().map(|s| s.evaluated).sum();
+    Outcome { front: front(all.iter()), log: sides.into_iter().flat_map(|s| s.log).collect(), evaluated }
+}
+
+/// Two stages for each sign of x. In the first, half of the islands look for specialists of
+/// single regions (lexicase) and half for the best formula of every kind (MAP-Elites): each finds
+/// things the other one misses. The second starts from all of them; half of its islands trade
+/// error against cost (NSGA-II). The others stay with lexicase, which keeps a formula that got
+/// worse in most regions on the way to something better.
 pub fn evolve(start: &Formula, points: &[Point], seed: u64, b: Budget) -> Outcome {
+    by_sign(points, |points| evolve_side(start, points, seed, Budget { generations: b.generations / 2, ..b }))
+}
+
+fn evolve_side(start: &Formula, points: &[Point], seed: u64, b: Budget) -> Side {
     let judge = |f: &Formula| score(f, points);
-    let mut mutator = Rewriter { start: start.clone(), most: 3 };
+    let mut mutator = Rewriter { start: start.clone(), most: 5, leaps: 25 };
     let half = b.islands / 2;
     let seeds = |from: usize, to: usize| (from..to).map(move |i| seed.wrapping_mul(1000) + i as u64);
     let mut lexicase: Vec<_> = seeds(0, half).map(|s| Search::new(s, Lexicase::new(b.size))).collect();
@@ -105,20 +119,23 @@ pub fn evolve(start: &Formula, points: &[Point], seed: u64, b: Budget) -> Outcom
     let first = b.generations / 2;
     run(&mut lexicase, &mut mutator, &judge, first, b);
     run(&mut elites, &mut mutator, &judge, first, b);
+    mutator.leaps = 0;
 
-    let found: Vec<Scored<Formula>> = members(&lexicase).chain(members(&elites)).cloned().collect();
-    let mut second: Vec<_> = seeds(100, 100 + b.islands).map(|s| Search::new(s, Nsga2::new(b.size))).collect();
-    for s in &mut second {
-        s.selector.update(found.clone(), &mut Rng::new(seed));
-    }
-    run(&mut second, &mut mutator, &judge, b.generations - first, b);
+    let mut found: Vec<Scored<Formula>> = members(&lexicase).chain(members(&elites)).cloned().collect();
+    let mut trade: Vec<_> = seeds(100, 100 + half).map(|s| Search::new(s, Nsga2::new(b.size))).collect();
+    let mut special: Vec<_> = seeds(100 + half, 100 + b.islands).map(|s| Search::new(s, Lexicase::new(b.size))).collect();
+    trade.iter_mut().for_each(|s| s.selector.update(found.clone(), &mut Rng::new(seed)));
+    special.iter_mut().for_each(|s| s.selector.update(found.clone(), &mut Rng::new(seed)));
+    run(&mut trade, &mut mutator, &judge, b.generations - first, b);
+    run(&mut special, &mut mutator, &judge, b.generations - first, b);
 
-    let mut log = Vec::new();
-    let mut evaluated = 0;
+    found.extend(members(&trade).chain(members(&special)).cloned());
+    let (mut log, mut evaluated) = (Vec::new(), 0);
     collect(&lexicase, &mut log, &mut evaluated);
     collect(&elites, &mut log, &mut evaluated);
-    collect(&second, &mut log, &mut evaluated);
-    Outcome { front: front(found.iter().chain(members(&second))), log, evaluated }
+    collect(&trade, &mut log, &mut evaluated);
+    collect(&special, &mut log, &mut evaluated);
+    Side { members: found, log, evaluated }
 }
 
 fn members<S: Selector<Formula>>(group: &[Search<Formula, S>]) -> impl Iterator<Item = &Scored<Formula>> {
@@ -149,13 +166,15 @@ fn run<S: Selector<Formula>>(
     }
 }
 
-/// Random search with as many proposals.
+/// Random search with as many proposals, and the same split by sign.
 pub fn random(start: &Formula, points: &[Point], seed: u64, b: Budget) -> Outcome {
-    let judge = |f: &Formula| score(f, points);
-    let mut s = Search::new(seed, Nsga2::new(b.size));
-    s.generation(&mut Rewriter { start: start.clone(), most: 1 }, &judge, 1, 1);
-    for _ in 0..b.generations * b.islands {
-        s.generation(&mut RandomWalk { start: start.clone(), most: 12 }, &judge, b.size, b.threads);
-    }
-    Outcome { front: front(s.selector.members().into_iter()), log: s.log().to_vec(), evaluated: s.evaluated() }
+    by_sign(points, |points| {
+        let judge = |f: &Formula| score(f, points);
+        let mut s = Search::new(seed, Nsga2::new(b.size));
+        s.generation(&mut Rewriter { start: start.clone(), most: 1, leaps: 0 }, &judge, 1, 1);
+        for _ in 0..b.generations / 2 * b.islands {
+            s.generation(&mut RandomWalk { start: start.clone() }, &judge, b.size, b.threads);
+        }
+        Side { members: s.selector.members().into_iter().cloned().collect(), log: s.log().to_vec(), evaluated: s.evaluated() }
+    })
 }

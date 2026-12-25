@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fmt;
 
 use cjc_repro::dmath;
@@ -94,17 +94,14 @@ impl Expr {
         1 + self.children().iter().map(|c| c.size()).sum::<usize>()
     }
 
-    fn has_x(&self) -> bool {
-        *self == Expr::X || self.children().iter().any(|c| c.has_x())
+    /// The different nodes, children first, each with its places as [`Expr::with`] counts them.
+    pub fn parts(&self) -> Parts<'_> {
+        let mut parts = Parts { list: Vec::new(), all: 0, known: BTreeMap::new() };
+        parts.add(self);
+        parts
     }
 
-    /// All nodes in depth-first order, this one first.
-    pub fn nodes<'a>(&'a self, out: &mut Vec<&'a Expr>) {
-        out.push(self);
-        self.children().into_iter().for_each(|c| c.nodes(out));
-    }
-
-    /// This expression with the `n`-th of its [`Expr::nodes`] replaced.
+    /// This expression with the `n`-th of its nodes replaced, counted depth first, itself first.
     pub fn with(&self, n: usize, new: &Expr) -> Expr {
         if n == 0 {
             return new.clone();
@@ -130,17 +127,60 @@ impl Expr {
 
     /// Weighted operations. An operation that occurs twice counts once, and one on constants
     /// only counts nothing: a compiler would do the same.
-    fn cost(&self, seen: &mut BTreeSet<Expr>) -> u32 {
-        if !self.has_x() || *self == Expr::X || !seen.insert(self.clone()) {
-            return 0;
-        }
-        let own = match self {
+    fn cost(&self) -> u32 {
+        let own = |p: &Part| match p.expr {
+            _ if !p.has_x => 0,
             Expr::Un(Un::Neg, _) => 1,
             Expr::Un(..) => 20,
             Expr::Bin(Bin::Div, ..) => 4,
-            _ => 1,
+            Expr::Bin(..) => 1,
+            _ => 0,
         };
-        own + self.children().iter().map(|c| c.cost(seen)).sum::<u32>()
+        self.parts().list.iter().map(own).sum()
+    }
+}
+
+/// One of the different nodes of an expression.
+pub struct Part<'a> {
+    pub expr: &'a Expr,
+    pub places: Vec<usize>,
+    has_x: bool,
+    /// Its children, as places in [`Parts::list`].
+    children: [usize; 2],
+}
+
+pub struct Parts<'a> {
+    pub list: Vec<Part<'a>>,
+    /// How many nodes there are, equal ones included.
+    pub all: usize,
+    /// Two nodes are equal if their operations and their children's numbers are. Comparing
+    /// numbers instead of whole subtrees made the search several times faster.
+    known: BTreeMap<(u8, u64, usize, usize), usize>,
+}
+
+impl<'a> Parts<'a> {
+    fn add(&mut self, expr: &'a Expr) -> usize {
+        let place = self.all;
+        self.all += 1;
+        let (kind, value, children) = match expr {
+            Expr::X => (0, 0, [0; 2]),
+            Expr::Num(bits) => (1, *bits, [0; 2]),
+            Expr::Hole(c) => (2, *c as u64, [0; 2]),
+            Expr::Un(op, a) => (3, *op as u64, [self.add(a), 0]),
+            Expr::Bin(op, a, b) => (4, *op as u64, [self.add(a), self.add(b)]),
+        };
+        let next = self.list.len();
+        let i = *self.known.entry((kind, value, children[0], children[1])).or_insert(next);
+        if i == next {
+            let has_x = match expr {
+                Expr::Un(..) => self.list[children[0]].has_x,
+                Expr::Bin(..) => children.iter().any(|c| self.list[*c].has_x),
+                _ => *expr == Expr::X,
+            };
+            self.list.push(Part { expr, places: vec![], has_x, children });
+        }
+        self.list[i].places.push(place);
+        i
     }
 }
 
@@ -161,25 +201,15 @@ pub struct Tape {
 
 impl Tape {
     pub fn new(e: &Expr) -> Tape {
-        let mut steps = Vec::new();
-        Tape::add(e, &mut steps, &mut BTreeMap::new());
-        Tape { values: vec![0.0; steps.len()], steps }
-    }
-
-    fn add<'a>(e: &'a Expr, steps: &mut Vec<Step>, known: &mut BTreeMap<&'a Expr, usize>) -> usize {
-        if let Some(&i) = known.get(e) {
-            return i;
-        }
-        let step = match e {
+        let step = |p: &Part| match p.expr {
             Expr::X => Step::X,
             Expr::Num(b) => Step::Num(f64::from_bits(*b)),
             Expr::Hole(_) => unreachable!("a pattern is not evaluated"),
-            Expr::Un(op, a) => Step::Un(*op, Tape::add(a, steps, known)),
-            Expr::Bin(op, a, b) => Step::Bin(*op, Tape::add(a, steps, known), Tape::add(b, steps, known)),
+            Expr::Un(op, _) => Step::Un(*op, p.children[0]),
+            Expr::Bin(op, ..) => Step::Bin(*op, p.children[0], p.children[1]),
         };
-        steps.push(step);
-        known.insert(e, steps.len() - 1);
-        steps.len() - 1
+        let steps: Vec<Step> = e.parts().list.iter().map(step).collect();
+        Tape { values: vec![0.0; steps.len()], steps }
     }
 
     pub fn eval(&mut self, x: f64) -> f64 {
@@ -211,44 +241,51 @@ impl Formula {
         }
     }
 
-    pub fn size(&self) -> usize {
-        self.neg.size() + self.pos.as_ref().map_or(0, |p| p.size())
+    /// All nodes, and different nodes in the larger branch: a part that occurs five times is read
+    /// five times but computed once.
+    pub fn size(&self) -> (usize, usize) {
+        let mut size = (0, 0);
+        for branch in [Some(&self.neg), self.pos.as_ref()].into_iter().flatten() {
+            let parts = branch.parts();
+            size.0 += parts.all;
+            size.1 = size.1.max(parts.list.len());
+        }
+        size
+    }
+
+    /// Refuses a formula that is too large. [`MAX_SIZE`] alone would not bound the text.
+    pub fn check_size(&self) -> Result<(), String> {
+        match self.size() {
+            (_, n) if n > MAX_SIZE => Err(format!("{n} different nodes in a branch, at most {MAX_SIZE}")),
+            (n, _) if n > MAX_TEXT => Err(format!("{n} nodes, at most {MAX_TEXT}")),
+            _ => Ok(()),
+        }
     }
 
     /// The mean of the two branches, plus one for the test: half of the inputs take each, and
     /// making one of them cheaper has to count.
     pub fn cost(&self) -> f64 {
-        let cost = |e: &Expr| e.cost(&mut BTreeSet::new()) as f64;
+        let cost = |e: &Expr| e.cost() as f64;
         self.pos.as_ref().map_or(cost(&self.neg), |p| 1.0 + (cost(p) + cost(&self.neg)) / 2.0)
     }
 }
 
 impl Formula {
     /// What the formula is made of: how many different `exp`, `expm1`, logarithms, `tanh` and
-    /// divisions it has, each up to 2, and whether it has two branches.
+    /// divisions it has, each up to 2.
     pub fn kind(&self) -> Vec<u32> {
-        fn walk(e: &Expr, seen: &mut BTreeSet<Expr>, count: &mut [u32]) {
-            if !seen.insert(e.clone()) {
-                return;
+        let mut count = vec![0; 5];
+        for branch in [Some(&self.neg), self.pos.as_ref()].into_iter().flatten() {
+            for p in branch.parts().list {
+                match p.expr {
+                    Expr::Un(Un::Exp, _) => count[0] += 1,
+                    Expr::Un(Un::Expm1, _) => count[1] += 1,
+                    Expr::Un(Un::Ln | Un::Log1p, _) => count[2] += 1,
+                    Expr::Un(Un::Tanh, _) => count[3] += 1,
+                    Expr::Bin(Bin::Div, ..) => count[4] += 1,
+                    _ => {}
+                }
             }
-            let slot = match e {
-                Expr::Un(Un::Exp, _) => Some(0),
-                Expr::Un(Un::Expm1, _) => Some(1),
-                Expr::Un(Un::Ln | Un::Log1p, _) => Some(2),
-                Expr::Un(Un::Tanh, _) => Some(3),
-                Expr::Bin(Bin::Div, ..) => Some(4),
-                _ => None,
-            };
-            if let Some(i) = slot {
-                count[i] += 1;
-            }
-            e.children().into_iter().for_each(|c| walk(c, seen, count));
-        }
-        let (mut seen, mut count) = (BTreeSet::new(), vec![0; 6]);
-        walk(&self.neg, &mut seen, &mut count);
-        if let Some(p) = &self.pos {
-            walk(p, &mut seen, &mut count);
-            count[5] = 1;
         }
         count.into_iter().map(|c| c.min(2)).collect()
     }
@@ -281,8 +318,9 @@ impl fmt::Display for Formula {
     }
 }
 
-/// Largest formula accepted, in nodes, and deepest nesting.
+/// Largest formula accepted, in different nodes per branch and in all nodes, and deepest nesting.
 pub const MAX_SIZE: usize = 60;
+const MAX_TEXT: usize = 1000;
 const MAX_DEPTH: usize = 40;
 
 /// Read a formula. `holes`: allow the letters a to d, for patterns.
@@ -349,8 +387,7 @@ impl std::str::FromStr for Formula {
         };
         match it.next() {
             Some(t) => Err(format!("text after the end: {t}")),
-            None if f.size() > MAX_SIZE => Err(format!("{} nodes, at most {MAX_SIZE}", f.size())),
-            None => Ok(f),
+            None => f.check_size().map(|()| f),
         }
     }
 }
