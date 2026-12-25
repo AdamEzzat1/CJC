@@ -48,7 +48,7 @@ jobs:
         # it the job stops at the first failing binary and later crates (for
         # example the cjc-quantum cross-platform golden hash) never run.
         run: cargo test --workspace --no-fail-fast
-        timeout-minutes: 60
+        timeout-minutes: 90
 
   # Cross-platform parity gate: ensure both OS produce identical test counts
   determinism-gate:

@@ -82,6 +82,7 @@ pub mod builtins;
 pub mod buffer;
 /// N-dimensional tensor with element-wise, reduction, linalg, and NN operations.
 pub mod tensor;
+pub mod tensor_arith;
 /// Deterministic binary serialization for tensors and tensor lists.
 pub mod tensor_snap;
 /// Pre-allocated KV-cache scratchpad for zero-allocation transformer inference.
@@ -119,6 +120,8 @@ pub mod spread;
 pub mod tensor_pool;
 /// Deterministic hash map using MurmurHash3 -- iteration order is fixed.
 pub mod det_map;
+/// The recursion limit and the thread that has room for it.
+pub mod call_stack;
 /// Dense linear algebra: determinant, solve, eigenvalues, SVD, QR, LU.
 pub mod linalg;
 /// The universal [`Value`] tagged union and supporting types ([`Bf16`], [`FnValue`]).

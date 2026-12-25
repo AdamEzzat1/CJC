@@ -1,0 +1,3 @@
+no reduction largest error 0.8018 ulp, bound 1.0020; error/bound per slice 0.50 to 1.00
+with reduction largest error 0.8766 ulp, bound 1.0218; error/bound per slice 0.50 to 1.00
+1,000,000 points, slices with an error above their bound: 0

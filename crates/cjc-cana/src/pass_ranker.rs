@@ -31,7 +31,7 @@
 //!   ties broken alphabetically so two passes with identical benefits
 //!   always emit in the same order
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use cjc_mir::MirProgram;
 
@@ -216,16 +216,8 @@ impl<M: CostModel, G: LegalityGate> PassRanker<M, G> {
         // whole program. Each function-level rank inspects this to decide
         // whether to inject the `fusion_rewrite` pass.
         let fusion_plan = crate::fusion::identify_fusion_candidates(program);
-        let fn_has_fusion: BTreeMap<&str, bool> = program
-            .functions
-            .iter()
-            .map(|f| {
-                let any = fusion_plan
-                    .fusion_worthy()
-                    .any(|c| c.function_name == f.name);
-                (f.name.as_str(), any)
-            })
-            .collect();
+        let fused: BTreeSet<&str> =
+            fusion_plan.fusion_worthy().map(|c| c.function_name.as_str()).collect();
 
         // Iteration is in BTreeMap key order → deterministic per function.
         for fn_name in features.per_fn.keys() {
@@ -237,7 +229,7 @@ impl<M: CostModel, G: LegalityGate> PassRanker<M, G> {
             // preserving and runs AFTER the canonical optimization passes
             // — those passes simplify expressions that may expose new
             // fusion candidates, so fusion runs last by convention.
-            if fn_has_fusion.get(fn_name.as_str()).copied().unwrap_or(false) {
+            if fused.contains(fn_name.as_str()) {
                 let rec = PassRecommendation {
                     pass_name: FUSION_REWRITE_PASS_NAME.to_string(),
                     predicted_benefit: FUSION_REWRITE_BENEFIT,

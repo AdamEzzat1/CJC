@@ -1,0 +1,203 @@
+diff --git a/crates/cjc-mir-exec/src/lib.rs b/crates/cjc-mir-exec/src/lib.rs
+index 8327d55..074aa56 100644
+--- a/crates/cjc-mir-exec/src/lib.rs
++++ b/crates/cjc-mir-exec/src/lib.rs
+@@ -50,6 +50,10 @@ use cjc_repro::Rng;
+ use cjc_runtime::{GcHeap, Tensor, Value};
+ use cjc_vizor::dispatch as vizor_dispatch;
+ 
++struct Count([u64; 4]);
++impl Drop for Count { fn drop(&mut self) { if self.0[0] > 0 { eprintln!("TENSOR OPS {} / temporary reused {} / a named operand is the only other owner {} / named, held elsewhere too {}", self.0[0], self.0[1], self.0[2], self.0[3]); } } }
++thread_local! { static COUNT: std::cell::RefCell<Count> = const { std::cell::RefCell::new(Count([0; 4])) }; }
++
+ /// The operator as a tensor kernel, if tensors have it.
+ fn tensor_op(op: BinOp) -> Option<cjc_runtime::tensor_simd::BinOp> {
+     use cjc_runtime::tensor_simd::BinOp as Kernel;
+@@ -335,6 +339,7 @@ pub struct MirExecutor {
+     /// statement; the uninstrumented fast path is a single predictable
+     /// branch.
+     trace_enabled: bool,
++    qualified: String,
+     /// Option B: function name → NSS node index, in MIR program order
+     /// — the same deterministic assignment `NssPressurePredictor`
+     /// builds at predict time, so recorded `block_id`s line up with
+@@ -590,6 +595,7 @@ impl MirExecutor {
+             frame: Vec::new(),
+             frame_stack: Vec::new(),
+             trace_enabled: false,
++            qualified: String::new(),
+             trace_node_ids: BTreeMap::new(),
+             trace_instr_count: 0,
+             trace_fp_ops: 0,
+@@ -1870,6 +1876,15 @@ impl MirExecutor {
+             }
+         }
+ 
++        {
++            let t = |v: &Value| if let Value::Tensor(t) = v { Some(t.buffer.refcount()) } else { None };
++            if t(&lv).is_some() || t(&rv).is_some() {
++                let named = |e: &MirExpr, v: &Value| if matches!(e.kind, MirExprKind::VarLocal { .. } | MirExprKind::Var(_)) { t(v).unwrap_or(0) } else { 0 };
++                let (nl, nr) = (named(left, &lv), named(right, &rv));
++                let temp = t(&lv) == Some(1) || t(&rv) == Some(1);
++                COUNT.with(|c| { let mut c = c.borrow_mut(); c.0[0] += 1; if temp { c.0[1] += 1 } else if nl == 2 || nr == 2 { c.0[2] += 1 } else if nl > 2 || nr > 2 { c.0[3] += 1 } });
++            }
++        }
+         // The operands are given away, so that a temporary can receive the result.
+         let (lv, rv) = match tensor_op(op) {
+             Some(op) => match cjc_runtime::tensor_arith::values(lv, rv, op) {
+@@ -2155,11 +2170,14 @@ impl MirExecutor {
+                 if let MirExprKind::Var(obj_name) | MirExprKind::VarLocal { name: obj_name, .. } =
+                     &object.kind
+                 {
+-                    let qualified = format!("{obj_name}.{name}");
+-                    if self.is_known_builtin(&qualified) || self.functions.contains_key(&qualified)
+-                    {
+-                        return self.dispatch_call(&qualified, arg_vals);
+-                    }
++                    let mut q = std::mem::take(&mut self.qualified);
++                    q.clear(); q.push_str(obj_name); q.push('.'); q.push_str(name);
++                    if self.is_known_builtin(&q) || self.functions.contains_key(&q) {
++                        let r = self.dispatch_call(&q, arg_vals);
++                        self.qualified = q;
++                        return r;
++                    }
++                    self.qualified = q;
+                 }
+                 // Instance method
+                 let obj_val = self.eval_expr(object)?;
+diff --git a/crates/cjc-runtime/src/builtins.rs b/crates/cjc-runtime/src/builtins.rs
+index 389fec7..b562d3e 100644
+--- a/crates/cjc-runtime/src/builtins.rs
++++ b/crates/cjc-runtime/src/builtins.rs
+@@ -203,7 +203,7 @@ pub fn categorical_sample_with_u(probs: &Tensor, u: f64) -> Result<i64, String>
+ ///    user code can run while the binding holds a placeholder.
+ /// 2. Its `dispatch_builtin_owned` arm leaves `args` untouched whenever it
+ ///    returns `Err`, so the executor can restore the binding on failure.
+-pub const OWNED_ARG_BUILTINS: &[&str] = &["array_push", "array_pop", "array_reverse"];
++pub const OWNED_ARG_BUILTINS: &[&str] = &["array_push", "array_pop", "array_reverse", "push"];
+ 
+ /// Whether `name` has an ownership-taking fast path. See [`OWNED_ARG_BUILTINS`].
+ pub fn is_owned_arg_builtin(name: &str) -> bool {
+@@ -240,6 +240,13 @@ pub fn dispatch_builtin_owned(name: &str, args: &mut [Value]) -> Result<Option<V
+             let val = std::mem::replace(&mut args[1], Value::Void);
+             Ok(Some(array_push_rc(arr, val)))
+         }
++        "push" => {
++            if args.len() != 2 { return Err("push requires 2 arguments: array and value".into()); }
++            if !matches!(args[0], Value::Array(_)) { return Err("push requires an Array as first argument".into()); }
++            let arr = take_array(&mut args[0]);
++            let val = std::mem::replace(&mut args[1], Value::Void);
++            Ok(Some(array_push_rc(arr, val)))
++        }
+         "array_pop" => {
+             check_array_pop(args)?;
+             Ok(Some(array_pop_rc(take_array(&mut args[0]))))
+diff --git a/crates/cjc-runtime/src/tensor.rs b/crates/cjc-runtime/src/tensor.rs
+index 771d568..90066b4 100644
+--- a/crates/cjc-runtime/src/tensor.rs
++++ b/crates/cjc-runtime/src/tensor.rs
+@@ -110,6 +110,14 @@ impl Tensor {
+         Tensor { buffer: Buffer::from_vec(data), shape: self.shape.clone(), strides, offset: 0 }
+     }
+ 
++    /// PROTOTYPE: `compute_strides` with one allocation.
++    fn shared_strides(shape: &[usize]) -> Rc<[usize]> {
++        if shape.len() > 8 { return Self::compute_strides(shape).into(); }
++        let mut st = [1usize; 8];
++        for i in (0..shape.len().saturating_sub(1)).rev() { st[i] = st[i + 1] * shape[i + 1]; }
++        st[..shape.len()].into()
++    }
++
+     /// Total number of elements implied by `shape`.
+     fn shape_numel(shape: &[usize]) -> usize {
+         shape.iter().product()
+@@ -142,7 +150,7 @@ impl Tensor {
+         Tensor {
+             buffer: Buffer::alloc(numel, 0.0),
+             shape: shape.into(),
+-            strides: Self::compute_strides(shape).into(),
++            strides: Self::shared_strides(shape),
+             offset: 0,
+         }
+     }
+@@ -153,7 +161,7 @@ impl Tensor {
+         Tensor {
+             buffer: Buffer::alloc(numel, 1.0),
+             shape: shape.into(),
+-            strides: Self::compute_strides(shape).into(),
++            strides: Self::shared_strides(shape),
+             offset: 0,
+         }
+     }
+@@ -166,7 +174,7 @@ impl Tensor {
+         Tensor {
+             buffer: Buffer::from_vec(data),
+             shape: shape.into(),
+-            strides: Self::compute_strides(shape).into(),
++            strides: Self::shared_strides(shape),
+             offset: 0,
+         }
+     }
+@@ -188,7 +196,7 @@ impl Tensor {
+         Ok(Tensor {
+             buffer: Buffer::from_vec(data),
+             shape: shape.into(),
+-            strides: Self::compute_strides(shape).into(),
++            strides: Self::shared_strides(shape),
+             offset: 0,
+         })
+     }
+@@ -409,7 +417,7 @@ impl Tensor {
+         Ok(Tensor {
+             buffer: tensor.buffer,
+             shape: new_shape.into(),
+-            strides: Self::compute_strides(new_shape).into(),
++            strides: Self::shared_strides(new_shape),
+             offset: 0,
+         })
+     }
+@@ -434,6 +442,26 @@ impl Tensor {
+ 
+         // Broadcasting path: compute result shape
+         let result_shape = Self::broadcast_result_shape(&self.shape, &other.shape)?;
++        if result_shape.len() <= 8 {
++            // PROTOTYPE: the views as stack arrays.
++            let nd = result_shape.len();
++            let st = |t: &Tensor| { let mut s = [0usize; 8]; let pad = nd - t.shape.len(); for i in pad..nd { if t.shape[i - pad] == result_shape[i] { s[i] = t.strides[i - pad]; } } s };
++            let (sa, sb) = (st(self), st(other));
++            let (x, y) = (self.buffer.borrow_data(), other.buffer.borrow_data());
++            let mut data = Vec::with_capacity(Self::shape_numel(&result_shape));
++            let mut ix = [0usize; 8]; let (mut oa, mut ob) = (self.offset, other.offset);
++            for _ in 0..data.capacity() {
++                data.push(op(x[oa], y[ob]));
++                for d in (0..nd).rev() {
++                    ix[d] += 1; oa += sa[d]; ob += sb[d];
++                    if ix[d] < result_shape[d] { break; }
++                    oa -= sa[d] * ix[d]; ob -= sb[d] * ix[d]; ix[d] = 0;
++                }
++            }
++            drop((x, y));
++            let strides = Self::shared_strides(&result_shape);
++            return Ok(Tensor { buffer: Buffer::from_vec(data), shape: result_shape.into(), strides, offset: 0 });
++        }
+         let a_broadcast = self.broadcast_to(&result_shape)?;
+         let b_broadcast = other.broadcast_to(&result_shape)?;
+ 
+@@ -1821,7 +1849,7 @@ impl Tensor {
+                 Ok(Tensor {
+                     buffer: Buffer::from_vec(data),
+                     shape: shape.into(),
+-                    strides: Self::compute_strides(shape).into(),
++                    strides: Self::shared_strides(shape),
+                     offset: 0,
+                 })
+             }
+@@ -1843,7 +1871,7 @@ impl Tensor {
+                 Ok(Tensor {
+                     buffer: Buffer::from_vec(data),
+                     shape: shape.into(),
+-                    strides: Self::compute_strides(shape).into(),
++                    strides: Self::shared_strides(shape),
+                     offset: 0,
+                 })
+             }

@@ -370,8 +370,8 @@ impl TypedStorage {
         let mut result = Vec::with_capacity(self.len);
         for i in 0..self.len {
             let off = i * 16;
-            let re = f64::from_le_bytes(raw[off..off + 8].try_into().unwrap());
-            let im = f64::from_le_bytes(raw[off + 8..off + 16].try_into().unwrap());
+            let re = cjc_repro::quiet_nan(f64::from_le_bytes(raw[off..off + 8].try_into().unwrap()));
+            let im = cjc_repro::quiet_nan(f64::from_le_bytes(raw[off + 8..off + 16].try_into().unwrap()));
             result.push(ComplexF64 { re, im });
         }
         result
@@ -395,12 +395,12 @@ impl TypedStorage {
     pub fn to_f64_vec(&self) -> Vec<f64> {
         match self.dtype {
             DType::F64 => self.as_f64_vec(),
-            DType::F32 => self.as_f32_vec().into_iter().map(|v| v as f64).collect(),
+            DType::F32 => self.as_f32_vec().into_iter().map(|v| cjc_repro::quiet_nan(v as f64)).collect(),
             DType::I64 => self.as_i64_vec().into_iter().map(|v| v as f64).collect(),
             DType::I32 => self.as_i32_vec().into_iter().map(|v| v as f64).collect(),
             DType::U8 => self.as_u8_vec().into_iter().map(|v| v as f64).collect(),
             DType::Bool => self.as_bool_vec().into_iter().map(|v| if v { 1.0 } else { 0.0 }).collect(),
-            DType::Bf16 => self.as_bf16_vec().into_iter().map(|v| v.to_f32() as f64).collect(),
+            DType::Bf16 => self.as_bf16_vec().into_iter().map(|v| cjc_repro::quiet_nan(v.to_f32() as f64)).collect(),
             DType::F16 => {
                 let raw = self.bytes.borrow();
                 let mut result = Vec::with_capacity(self.len);
@@ -428,7 +428,7 @@ impl TypedStorage {
         let raw = self.bytes.borrow();
         let bw = self.dtype.byte_width();
         let off = idx * bw;
-        Ok(match self.dtype {
+        Ok(cjc_repro::quiet_nan(match self.dtype {
             DType::F64 => f64::from_le_bytes(raw[off..off + 8].try_into().unwrap()),
             DType::F32 => f32::from_le_bytes(raw[off..off + 4].try_into().unwrap()) as f64,
             DType::I64 => i64::from_le_bytes(raw[off..off + 8].try_into().unwrap()) as f64,
@@ -446,7 +446,7 @@ impl TypedStorage {
             DType::Complex => {
                 f64::from_le_bytes(raw[off..off + 8].try_into().unwrap()) // real part
             }
-        })
+        }))
     }
 
     /// Set a single f64 value at index. Converts to storage dtype.
@@ -585,7 +585,7 @@ fn bytes_to_f64_vec(bytes: &[u8]) -> Vec<f64> {
     let mut result = Vec::with_capacity(n);
     for i in 0..n {
         let off = i * 8;
-        result.push(f64::from_le_bytes(bytes[off..off + 8].try_into().unwrap()));
+        result.push(cjc_repro::quiet_nan(f64::from_le_bytes(bytes[off..off + 8].try_into().unwrap())));
     }
     result
 }

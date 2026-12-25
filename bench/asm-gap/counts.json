@@ -1,20 +1,19 @@
 {
  "cjc_binned_sum": {
-  "instructions": 100,
-  "int_alu": 33,
-  "cond_branch": 10,
-  "jmp": 6,
+  "instructions": 114,
+  "int_alu": 45,
+  "cond_branch": 9,
+  "jmp": 7,
   "calls": {
    "memset": 1,
-   "_RNvMNtCs1n0CoyDknMs_11cjc_runtime11accumulatorNtB2_20BinnedAccumulatorF648finalize": 1
+   "_RNvMNtCsqxRE2rIdzS_11cjc_runtime11accumulatorNtB2_20BinnedAccumulatorF648finalize": 1
   },
   "uses_ymm": false
  },
  "cjc_binned_add_one": {
-  "instructions": 84,
-  "int_alu": 26,
-  "cond_branch": 8,
-  "jmp": 2,
+  "instructions": 81,
+  "int_alu": 31,
+  "cond_branch": 7,
   "calls": {},
   "uses_ymm": false
  },
@@ -27,19 +26,19 @@
   "uses_ymm": false
  },
  "cjc_kahan_sum": {
-  "instructions": 31,
+  "instructions": 37,
   "cond_branch": 6,
-  "int_alu": 3,
+  "int_alu": 5,
   "jmp": 2,
   "fp_scalar": 4,
   "calls": {},
   "uses_ymm": false
  },
  "cjc_dot": {
-  "instructions": 233,
-  "int_alu": 50,
-  "cond_branch": 21,
-  "jmp": 9,
+  "instructions": 245,
+  "int_alu": 63,
+  "cond_branch": 20,
+  "jmp": 11,
   "fp_scalar": 1,
   "calls": {
    "_RNvCs9wFQrvczXsK_7___rustc35___rust_no_alloc_shim_is_unstable_v2": 3,
@@ -47,20 +46,32 @@
    "memcpy": 2,
    "_RNvNtCs8oYkXk2gzQW_5alloc7raw_vec12handle_error": 3,
    "memset": 1,
-   "_RNvMNtCs1n0CoyDknMs_11cjc_runtime11accumulatorNtB2_20BinnedAccumulatorF648finalize": 1,
+   "_RNvMNtCsqxRE2rIdzS_11cjc_runtime11accumulatorNtB2_20BinnedAccumulatorF648finalize": 1,
    "_RNvCs9wFQrvczXsK_7___rustc14___rust_dealloc": 3
   },
   "uses_ymm": false
  },
- "fused_dot_binned": {
-  "instructions": 111,
-  "int_alu": 32,
-  "cond_branch": 10,
-  "jmp": 6,
+ "cjc_dot_now": {
+  "instructions": 118,
+  "int_alu": 41,
+  "cond_branch": 9,
+  "jmp": 7,
   "fp_scalar": 1,
   "calls": {
    "memset": 1,
-   "_RNvMNtCs1n0CoyDknMs_11cjc_runtime11accumulatorNtB2_20BinnedAccumulatorF648finalize": 1
+   "_RNvMNtCsqxRE2rIdzS_11cjc_runtime11accumulatorNtB2_20BinnedAccumulatorF648finalize": 1
+  },
+  "uses_ymm": false
+ },
+ "fused_dot_binned": {
+  "instructions": 110,
+  "int_alu": 37,
+  "cond_branch": 9,
+  "jmp": 5,
+  "fp_scalar": 1,
+  "calls": {
+   "memset": 1,
+   "_RNvMNtCsqxRE2rIdzS_11cjc_runtime11accumulatorNtB2_20BinnedAccumulatorF648finalize": 1
   },
   "uses_ymm": false
  },
@@ -76,7 +87,7 @@
   "instructions": 21,
   "int_alu": 3,
   "calls": {
-   "_RNvMNtCs1n0CoyDknMs_11cjc_runtime12tensor_tiledNtB2_11TiledMatmul6matmul": 1
+   "_RNvMNtCsqxRE2rIdzS_11cjc_runtime12tensor_tiledNtB2_11TiledMatmul6matmul": 1
   },
   "uses_ymm": false
  },
@@ -106,7 +117,7 @@
   "int_alu": 4,
   "cond_branch": 2,
   "calls": {
-   "_RNvNtCseSBhjp32xrN_9cjc_repro5dmath3exp": 1
+   "_RNvNtCsbkL9sG6kJVw_9cjc_repro5dmath3exp": 1
   },
   "uses_ymm": false
  },
@@ -116,6 +127,29 @@
   "cond_branch": 2,
   "calls": {
    "exp": 1
+  },
+  "uses_ymm": false
+ },
+ "cjc_chain": {
+  "instructions": 55,
+  "int_alu": 7,
+  "cond_branch": 2,
+  "calls": {
+   "_RNvNtCsqxRE2rIdzS_11cjc_runtime11tensor_simd10simd_binop": 3,
+   "_RNvCs9wFQrvczXsK_7___rustc14___rust_dealloc": 2
+  },
+  "uses_ymm": false
+ },
+ "teacher_chain": {
+  "instructions": 56,
+  "int_alu": 5,
+  "cond_branch": 3,
+  "fp_scalar": 3,
+  "jmp": 1,
+  "calls": {
+   "_RNvCs9wFQrvczXsK_7___rustc35___rust_no_alloc_shim_is_unstable_v2": 1,
+   "_RNvCs9wFQrvczXsK_7___rustc12___rust_alloc": 1,
+   "_RNvNtCs8oYkXk2gzQW_5alloc7raw_vec12handle_error": 1
   },
   "uses_ymm": false
  }

@@ -1,6 +1,6 @@
 # The memory mosaic, as the code implements it
 
-**Status: DRAFT for Adam's confirmation.** Nothing memory-related changes until this is confirmed.
+**Status: CONFIRMED by Adam, 2026-12-23** (Phase 5 Q1 and Q2; answers in section 6).
 Written 2026-12-13 against master `ebe9cf7`. Sources: `docs/memory_model_2_0.md`,
 `CJC-Lang_Obsidian_Vault/04_Runtime/*`, and the code cited below. Where the code and the docs
 disagree, this note follows the code and lists the disagreement in section 4.
@@ -58,7 +58,8 @@ These are what I take "preserve the mosaic" to mean. Each is stated so it can be
 6. **Allocation layout is a function of the allocation sequence** (slab, binned allocator,
    arena), and allocator state never influences numerical values. Addresses may differ
    between runs on the global allocator; values may not.
-7. **No strong cycles.** Back-references must be weak.
+7. **No strong cycles.** Enforced since 2026-12-23: an insert that would make a map contain itself is an error
+   (ADR-0063). Rules 1 to 3, 7 and 8 are tested in `tests/mosaic`.
 8. **Both executors behave identically**, including the `arena_alloc_count` counter, which
    feeds the CANA energy model and must not change (`cjc-mir-exec/src/lib.rs:258-271`).
 
@@ -78,6 +79,8 @@ wired in.
    `crates/`. `Value::Map` is `Rc<RefCell<DetMap>>` and `m.insert(k, v)` mutates in place
    (`cjc-mir-exec/src/lib.rs:5271-5277`, `cjc-eval/src/lib.rs:4028`), so `m.insert("self", m)`
    looks like it would create a strong cycle and leak. **Unverified**: I have not run it.
+   **Update 2026-12-22: verified.** 20,000 such maps, each holding a 1,000-element tensor, peak at 205 MB,
+   against 6 MB without the self-insert (`bench_results/phase5_design/`, `cyc` and `nocyc`).
    The functional `map_set` copies (`builtins.rs:4664-4672`) and cannot cycle.
 5. **The paged KV cache has no copy-on-write block sharing.** The vLLM idea the prompt asks
    to generalise (refcounted prefix blocks shared between sequences) would be new work, not
@@ -94,6 +97,11 @@ the right teachers for Phase 5 (they make the runtime refcount check a compile-t
 and the borrow checker is not.
 
 ## 6. Questions for Adam before anything memory-related changes
+
+**Answered 2026-12-23** by approving the recommendations in `docs/program/PHASE5-DESIGN.md` section 5:
+(1) yes, the working tiers are Stack and Rc, and Arena is only a label. (2) Enforced at run time: an insert that would
+create a cycle becomes an error in both executors. (3) Both stay unused unless Phase 5 step 6 measures a gain.
+(4) The same free points, not the same addresses. (5) The mosaic is the mechanisms in section 2.
 
 1. Is section 2 right that the effective tiers today are Stack and Rc, with Arena only a
    label? Or is there a branch where P3 arena elision landed?

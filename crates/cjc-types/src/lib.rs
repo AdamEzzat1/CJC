@@ -32,6 +32,7 @@
 //! runs and platforms.
 
 pub mod inference;
+mod exhaustive;
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -3183,142 +3184,38 @@ impl TypeChecker {
         }
     }
 
-    /// Static exhaustiveness checking for match expressions.
-    /// Supports: enum types, bool types.
-    /// Emits a diagnostic if not all cases are covered and no wildcard/binding exists.
+    /// Exhaustiveness and unreachable arms for a `match`, by Maranget's usefulness
+    /// algorithm (`exhaustive.rs`; DAPP Phase 4 step 6). Nested variants, tuples, structs,
+    /// booleans and literals are checked at every depth. A missing case is an error with
+    /// example patterns (E0131 when the scrutinee is a `bool`, else E0130); an arm no value
+    /// can reach is a warning (W0003, dead code).
     fn check_match_exhaustiveness(
         &mut self,
         scrutinee_type: &Type,
         arms: &[MatchArm],
         span: cjc_ast::Span,
     ) {
-        // Check for bool exhaustiveness
-        if matches!(scrutinee_type, Type::Bool) {
-            self.check_bool_exhaustiveness(arms, span);
+        let patterns: Vec<&cjc_ast::Pattern> = arms.iter().map(|a| &a.pattern).collect();
+        let report = exhaustive::check(&self.env, scrutinee_type, &patterns);
+        for &i in &report.unreachable {
+            self.diagnostics.emit(
+                Diagnostic::warning("W0003", "unreachable match arm: every value it matches is matched by an earlier arm", to_diag_span(arms[i].span))
+                    .with_hint("remove the arm, or move it before the arms that cover it"),
+            );
+        }
+        if report.missing.is_empty() {
             return;
         }
-
-        let enum_type = match scrutinee_type {
-            Type::Enum(e) => e,
-            _ => return, // Only check exhaustiveness for enum and bool types
+        let shown = report.missing.iter().map(|m| format!("`{m}`")).collect::<Vec<_>>().join(", ");
+        let (code, what) = match scrutinee_type {
+            Type::Bool => ("E0131", "`bool`".to_string()),
+            Type::Enum(e) => ("E0130", format!("enum `{}`", e.name)),
+            _ => ("E0130", "this value".to_string()),
         };
-
-        // Collect all variant names for the enum under scrutiny
-        let all_variant_names: Vec<String> = enum_type
-            .variants
-            .iter()
-            .map(|v| v.name.clone())
-            .collect();
-
-        // Collect covered variant names and check for wildcard/binding patterns.
-        // A `Binding(name)` is treated as a variant pattern (not a wildcard) if
-        // `name` matches one of the enum's declared variant names.  This handles
-        // the common case where bare enum variant names (e.g., `Red`, `Green`) are
-        // parsed as `Binding` rather than `Variant` by the parser when written
-        // without parentheses.
-        let mut covered_variants: Vec<String> = Vec::new();
-        let mut has_wildcard = false;
-
-        for arm in arms {
-            match &arm.pattern.kind {
-                PatternKind::Wildcard => {
-                    has_wildcard = true;
-                }
-                PatternKind::Binding(name) => {
-                    if all_variant_names.contains(&name.name) {
-                        // Name matches an enum variant — treat as variant pattern.
-                        covered_variants.push(name.name.clone());
-                    } else {
-                        // Pure binding variable — covers all remaining arms.
-                        has_wildcard = true;
-                    }
-                }
-                PatternKind::Variant {
-                    variant, ..
-                } => {
-                    covered_variants.push(variant.name.clone());
-                }
-                _ => {}
-            }
-        }
-
-        if has_wildcard {
-            return; // Wildcard covers everything
-        }
-
-        // Check for missing variants
-        let missing: Vec<&str> = enum_type
-            .variants
-            .iter()
-            .filter(|v| !covered_variants.contains(&v.name))
-            .map(|v| v.name.as_str())
-            .collect();
-
-        if !missing.is_empty() {
-            self.diagnostics.emit(
-                Diagnostic::error(
-                    "E0130",
-                    format!(
-                        "non-exhaustive match on enum `{}`: missing variant(s) {}",
-                        enum_type.name,
-                        missing
-                            .iter()
-                            .map(|n| format!("`{}`", n))
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    ),
-                    to_diag_span(span),
-                )
-                .with_hint("add the missing variant(s) or a wildcard `_` arm"),
-            );
-        }
-    }
-
-    /// Exhaustiveness checking for match on bool.
-    fn check_bool_exhaustiveness(
-        &mut self,
-        arms: &[MatchArm],
-        span: cjc_ast::Span,
-    ) {
-        let mut has_true = false;
-        let mut has_false = false;
-        let mut has_wildcard = false;
-
-        for arm in arms {
-            match &arm.pattern.kind {
-                PatternKind::Wildcard => { has_wildcard = true; }
-                PatternKind::Binding(_) => { has_wildcard = true; }
-                PatternKind::LitBool(true) => {
-                    has_true = true;
-                }
-                PatternKind::LitBool(false) => {
-                    has_false = true;
-                }
-                _ => {}
-            }
-        }
-
-        if has_wildcard || (has_true && has_false) {
-            return;
-        }
-
-        let mut missing = Vec::new();
-        if !has_true { missing.push("`true`"); }
-        if !has_false { missing.push("`false`"); }
-
-        if !missing.is_empty() {
-            self.diagnostics.emit(
-                Diagnostic::error(
-                    "E0131",
-                    format!(
-                        "non-exhaustive match on `bool`: missing {}",
-                        missing.join(" and ")
-                    ),
-                    to_diag_span(span),
-                )
-                .with_hint("add the missing arm(s) or a wildcard `_` arm"),
-            );
-        }
+        self.diagnostics.emit(
+            Diagnostic::error(code, format!("non-exhaustive match on {what}: no arm matches {shown}"), to_diag_span(span))
+                .with_hint("add arms for these cases, or a wildcard `_` arm"),
+        );
     }
 
     pub fn check_expr(&mut self, expr: &Expr) -> Type {

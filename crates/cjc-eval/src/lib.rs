@@ -28,6 +28,7 @@
 //! - [`run_program_with_modules_eval`] for multi-file module programs.
 
 use cjc_repro::dmath::DetMath;
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -36,13 +37,25 @@ use std::time::Instant;
 
 use cjc_ast::{
     BinOp, Block, CallArg, Decl, DeclKind, ElseBranch, Expr, ExprKind, FnDecl, ForIter, ForStmt,
-    IfStmt, LetStmt, Program, Stmt, StmtKind, StructDecl, TraitDecl, UnaryOp, WhileStmt,
+    IfStmt, LetStmt, MatchArm, Program, Stmt, StmtKind, StructDecl, TraitDecl, UnaryOp, WhileStmt,
 };
 use cjc_data::{Column, CsvConfig, CsvReader, DataFrame, StreamingCsvProcessor, TidyView};
 use cjc_data::tidy_dispatch;
 use cjc_repro::Rng;
 use cjc_runtime::{GcHeap, Tensor, Value};
 use cjc_vizor::dispatch as vizor_dispatch;
+
+/// The operator as a tensor kernel, if tensors have it.
+fn tensor_op(op: BinOp) -> Option<cjc_runtime::tensor_simd::BinOp> {
+    use cjc_runtime::tensor_simd::BinOp as Kernel;
+    match op {
+        BinOp::Add => Some(Kernel::Add),
+        BinOp::Sub => Some(Kernel::Sub),
+        BinOp::Mul => Some(Kernel::Mul),
+        BinOp::Div => Some(Kernel::Div),
+        _ => None,
+    }
+}
 
 // ---------------------------------------------------------------------------
 // Error type
@@ -68,6 +81,10 @@ pub enum EvalError {
     /// A `continue` statement was executed. Caught by the innermost loop.
     Continue,
 
+    /// A call in tail position. Caught by the function boundary, which then runs `name` in place
+    /// of the current function, so the stack does not grow.
+    TailCall { name: String, args: Vec<Value> },
+
     /// A runtime error with a human-readable message but no stable code.
     /// Use [`EvalError::Coded`] for new error sites when a matching
     /// [`cjc_diag::ErrorCode`] exists -- it enables stable test assertions
@@ -89,6 +106,9 @@ impl fmt::Display for EvalError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             EvalError::Return(_) => write!(f, "uncaught return"),
+            EvalError::TailCall { name, .. } => {
+                write!(f, "internal: uncaught tail call to `{name}`")
+            }
             EvalError::Break => write!(f, "break outside of loop"),
             EvalError::Continue => write!(f, "continue outside of loop"),
             EvalError::Runtime(msg) => write!(f, "runtime error: {msg}"),
@@ -206,6 +226,9 @@ pub struct Interpreter {
     /// Maps variant name → enum name for variant resolution.
     variant_to_enum: BTreeMap<String, String>,
 
+    /// The buffer of [`Self::take_qualified`], kept between calls.
+    qualified: String,
+
     /// Scope stack. The last entry is the innermost scope.
     scopes: Vec<BTreeMap<String, Value>>,
 
@@ -229,12 +252,23 @@ pub struct Interpreter {
 
     /// Snap memoization cache: SHA-256 hash of (fn_name, args) → cached result.
     memo_cache: BTreeMap<[u8; 32], Value>,
+    /// Function calls active now, and the most allowed; the next one is `E8003`.
+    call_depth: usize,
+    max_call_depth: usize,
 
     /// Libraries enabled via `import <lib>` declarations.
     libraries_enabled: BTreeSet<String>,
 
     /// Trait definitions indexed by name, for validating impl blocks.
     trait_defs: BTreeMap<String, TraitDecl>,
+}
+
+/// What `run_function` must do for a decorated function once its result is known.
+struct DecoratedCall {
+    /// `@trace`: the function's name.
+    traced_name: Option<String>,
+    /// `@memoize`: where to store the result. `None` if an argument cannot be part of a key.
+    memo_key: Option<[u8; 32]>,
 }
 
 impl Interpreter {
@@ -260,6 +294,7 @@ impl Interpreter {
             functions: BTreeMap::new(),
             struct_defs: BTreeMap::new(),
             variant_to_enum,
+            qualified: String::new(),
             scopes: vec![BTreeMap::new()],
             gc_heap: GcHeap::new(1024),
             rng: Rng::seeded(seed),
@@ -268,6 +303,8 @@ impl Interpreter {
             gc_collections: 0,
             record_names: BTreeSet::new(),
             memo_cache: BTreeMap::new(),
+            call_depth: 0,
+            max_call_depth: cjc_runtime::call_stack::MAX_CALL_DEPTH,
             libraries_enabled: BTreeSet::new(),
             trait_defs: BTreeMap::new(),
         }
@@ -364,13 +401,13 @@ impl Interpreter {
     /// builtin (`cjc_runtime::builtins::OWNED_ARG_BUILTINS`) and `x` is a
     /// variable passed exactly once as a bare argument.
     ///
-    /// The other arguments are evaluated left to right first. Then `x` is
-    /// moved out of its binding (leaving `Void`) straight into the argument
-    /// vector, so the builtin holds the only reference and its
-    /// `Rc::make_mut` mutates in place. Reading a bare variable has no side
-    /// effects, so taking it last is indistinguishable from reading it in
-    /// its argument position, and sibling arguments that mention `x` (e.g.
-    /// `len(x)`) still see the intact value.
+    /// All arguments are evaluated left to right, as in an ordinary call, so
+    /// the argument vector holds a second handle on `x`'s array. If `x` still
+    /// holds that array afterwards, its own handle is dropped (leaving
+    /// `Void`), so the builtin holds the only reference and its
+    /// `Rc::make_mut` mutates in place. If a later argument assigned or wrote
+    /// `x`, the call uses the array `x` held in its argument position, and
+    /// `x` keeps its new value until the result is assigned.
     ///
     /// The placeholder is never observable:
     /// - no user code runs between the take and the write-back (owned-arg
@@ -409,25 +446,29 @@ impl Interpreter {
         }
 
         let mut vals: Vec<Value> = Vec::with_capacity(args.len());
-        for (i, arg) in args.iter().enumerate() {
-            if i == pos {
-                vals.push(Value::Void); // filled by the move below
-            } else {
-                match self.eval_expr(&arg.value) {
-                    Ok(v) => vals.push(v),
-                    Err(e) => return Some(Err(e)), // binding untouched
-                }
+        for arg in args {
+            match self.eval_expr(&arg.value) {
+                Ok(v) => vals.push(v),
+                Err(e) => return Some(Err(e)),
             }
         }
-        let binding = self.lookup_mut(name)?;
-        vals[pos] = std::mem::replace(binding, Value::Void);
+        // Drop the binding's handle, unless a later argument gave `x` another value.
+        let moved = match self.lookup_mut(name) {
+            Some(binding) if cjc_runtime::builtins::is_same_array(binding, &vals[pos]) => {
+                *binding = Value::Void;
+                true
+            }
+            _ => false,
+        };
 
         match cjc_runtime::builtins::dispatch_builtin_owned(fname, &mut vals) {
             Ok(Some(result)) => Some(self.assign(name, result).map(|()| Value::Void)),
             outcome => {
                 // Restore before propagating so the binding is intact.
-                if let Some(binding) = self.lookup_mut(name) {
-                    *binding = std::mem::replace(&mut vals[pos], Value::Void);
+                if moved {
+                    if let Some(binding) = self.lookup_mut(name) {
+                        *binding = std::mem::replace(&mut vals[pos], Value::Void);
+                    }
                 }
                 Some(Err(EvalError::Runtime(match outcome {
                     Err(msg) => msg,
@@ -435,6 +476,48 @@ impl Interpreter {
                 })))
             }
         }
+    }
+
+    /// Fast path for `t = t.set(indices, value)`, for the same variable `t` on both sides: writes
+    /// through the variable, so the buffer is copied only if something else shares it. Without
+    /// it the call holds a second handle, and every write copies the whole tensor.
+    ///
+    /// As in [`Self::eval_call`], the arguments are evaluated before `t` is read, so they may even
+    /// assign `t`. A failed write leaves `t` unchanged.
+    ///
+    /// Returns `None`, having evaluated nothing, when the pattern does not apply. The same as
+    /// `cjc-mir-exec`'s `try_tensor_set`.
+    fn try_tensor_set(&mut self, target: &Expr, value: &Expr) -> Option<EvalResult> {
+        let ExprKind::Ident(dst) = &target.kind else { return None };
+        let ExprKind::Call { callee, args } = &value.kind else { return None };
+        let ExprKind::Field { object, name } = &callee.kind else { return None };
+        let ExprKind::Ident(obj) = &object.kind else { return None };
+        // `eval_call` prefers a function called `<var>.set`; leave that, and any receiver that
+        // is not a tensor, to it.
+        if name.name != "set"
+            || obj.name != dst.name
+            || !matches!(self.lookup(&dst.name), Some(Value::Tensor(_)))
+            || self.functions.contains_key(&format!("{}.set", dst.name))
+        {
+            return None;
+        }
+        Some(self.tensor_set(target, object, &dst.name, args))
+    }
+
+    fn tensor_set(&mut self, target: &Expr, object: &Expr, var: &str, args: &[CallArg]) -> EvalResult {
+        let args = args.iter().map(|a| self.eval_expr(&a.value)).collect::<Result<Vec<_>, _>>()?;
+        if let Some(Value::Tensor(_)) = self.lookup(var) {
+            let (indices, val) = self.tensor_set_args(&args)?;
+            if let Some(Value::Tensor(t)) = self.lookup_mut(var) {
+                t.set(&indices, val)?;
+            }
+            return Ok(Value::Void);
+        }
+        // An argument assigned something else to the variable: the ordinary path from here.
+        let receiver = self.eval_expr(object)?;
+        let val = self.dispatch_method(receiver, "set", args)?;
+        self.exec_assign(target, val)?;
+        Ok(Value::Void)
     }
 
     // -- Lambda free-variable analysis (lexical capture) --------------------
@@ -776,6 +859,10 @@ impl Interpreter {
     }
 
     fn register_decl(&mut self, decl: &Decl) {
+        // A new definition may change what a memoized function returns.
+        if matches!(decl.kind, DeclKind::Fn(_) | DeclKind::Impl(_)) {
+            self.memo_cache.clear();
+        }
         match &decl.kind {
             DeclKind::Fn(f) => {
                 self.functions.insert(f.name.name.clone(), f.clone());
@@ -843,26 +930,81 @@ impl Interpreter {
 
     // -- Statement execution ------------------------------------------------
 
+    //
+    // `tail`: the value computed here becomes the enclosing function's return value, so a call to a
+    // user function may be handed to `run_function` as `EvalError::TailCall`. The rules are those
+    // of cjc-mir-exec's `exec_body_in`; both executors must agree, or a program could reach the
+    // recursion limit in only one of them.
+
     fn exec_block(&mut self, block: &Block) -> EvalResult {
+        self.exec_block_in(block, false)
+    }
+
+    fn exec_block_in(&mut self, block: &Block, tail: bool) -> EvalResult {
         self.push_scope();
-        let result = self.exec_block_inner(block);
+        let result = self.exec_block_inner(block, tail);
         self.pop_scope();
         result
     }
 
-    fn exec_block_inner(&mut self, block: &Block) -> EvalResult {
+    fn exec_block_inner(&mut self, block: &Block, tail: bool) -> EvalResult {
         let mut last = Value::Void;
-        for stmt in &block.stmts {
-            last = self.exec_stmt(stmt)?;
+        let n = block.stmts.len();
+        for (i, stmt) in block.stmts.iter().enumerate() {
+            last = self.exec_stmt_in(stmt, tail && block.expr.is_none() && i + 1 == n)?;
         }
-        if let Some(ref expr) = block.expr {
-            self.eval_expr(expr)
-        } else {
-            Ok(last)
+        match &block.expr {
+            Some(expr) if tail => self.eval_expr_in_tail(expr),
+            Some(expr) => self.eval_expr(expr),
+            None => Ok(last),
         }
     }
 
+    /// Evaluate an expression in tail position: `if`, `match` and blocks pass it on to their
+    /// branches.
+    fn eval_expr_in_tail(&mut self, expr: &Expr) -> EvalResult {
+        match &expr.kind {
+            ExprKind::Block(block) => self.exec_block_in(block, true),
+            ExprKind::Match { scrutinee, arms } => self.eval_match(scrutinee, arms, true),
+            ExprKind::IfExpr { condition, then_block, else_branch } => {
+                self.eval_if(condition, then_block, else_branch.as_ref(), true)
+            }
+            _ => self.eval_or_tail_call(expr),
+        }
+    }
+
+    /// If `expr` is a call to a user function by name, evaluate its arguments and return
+    /// [`EvalError::TailCall`]. Otherwise evaluate it. `a |> f(b)` is the call `f(a, b)`.
+    fn eval_or_tail_call(&mut self, expr: &Expr) -> EvalResult {
+        let (piped, callee, rest): (Option<&Expr>, &Expr, &[CallArg]) = match &expr.kind {
+            ExprKind::Call { callee, args } => (None, callee, args),
+            ExprKind::Pipe { left, right } => match &right.kind {
+                ExprKind::Call { callee, args } => (Some(left), callee, args),
+                _ => (Some(left), right, &[]),
+            },
+            _ => return self.eval_expr(expr),
+        };
+        let ExprKind::Ident(id) = &callee.kind else { return self.eval_expr(expr) };
+        // At depth 0 no function boundary would catch the signal.
+        if self.call_depth == 0
+            || !self.functions.contains_key(&id.name)
+            || self.variant_to_enum.contains_key(&id.name)
+        {
+            return self.eval_expr(expr);
+        }
+        let args = piped
+            .into_iter()
+            .chain(rest.iter().map(|a| &a.value))
+            .map(|a| self.eval_expr(a))
+            .collect::<Result<Vec<_>, _>>()?;
+        Err(EvalError::TailCall { name: id.name.clone(), args })
+    }
+
     fn exec_stmt(&mut self, stmt: &Stmt) -> EvalResult {
+        self.exec_stmt_in(stmt, false)
+    }
+
+    fn exec_stmt_in(&mut self, stmt: &Stmt, tail: bool) -> EvalResult {
         match &stmt.kind {
             StmtKind::Let(let_stmt) => {
                 self.exec_let(let_stmt)?;
@@ -874,20 +1016,20 @@ impl Interpreter {
             }
             StmtKind::Return(opt_expr) => {
                 let val = match opt_expr {
-                    Some(expr) => self.eval_expr(expr)?,
+                    Some(expr) => self.eval_or_tail_call(expr)?,
                     None => Value::Void,
                 };
                 Err(EvalError::Return(val))
             }
             StmtKind::Break => Err(EvalError::Break),
             StmtKind::Continue => Err(EvalError::Continue),
-            StmtKind::If(if_stmt) => self.exec_if(if_stmt),
+            StmtKind::If(if_stmt) => self.exec_if_in(if_stmt, tail),
             StmtKind::While(while_stmt) => self.exec_while(while_stmt),
             StmtKind::For(for_stmt) => self.exec_for(for_stmt),
             StmtKind::NoGcBlock(block) => {
                 // NoGc enforcement is done by the type checker; at runtime,
                 // just execute the block normally.
-                self.exec_block(block)
+                self.exec_block_in(block, tail)
             }
         }
     }
@@ -913,7 +1055,21 @@ impl Interpreter {
     /// Returns [`EvalError::Runtime`] if the condition does not evaluate to a
     /// boolean.
     pub fn exec_if(&mut self, if_stmt: &IfStmt) -> EvalResult {
-        let cond = self.eval_expr(&if_stmt.condition)?;
+        self.exec_if_in(if_stmt, false)
+    }
+
+    fn exec_if_in(&mut self, if_stmt: &IfStmt, tail: bool) -> EvalResult {
+        self.eval_if(&if_stmt.condition, &if_stmt.then_block, if_stmt.else_branch.as_ref(), tail)
+    }
+
+    fn eval_if(
+        &mut self,
+        condition: &Expr,
+        then_block: &Block,
+        else_branch: Option<&ElseBranch>,
+        tail: bool,
+    ) -> EvalResult {
+        let cond = self.eval_expr(condition)?;
         let cond_bool = match cond {
             Value::Bool(b) => b,
             other => {
@@ -925,15 +1081,36 @@ impl Interpreter {
         };
 
         if cond_bool {
-            self.exec_block(&if_stmt.then_block)
-        } else if let Some(ref else_branch) = if_stmt.else_branch {
-            match else_branch {
-                ElseBranch::ElseIf(elif) => self.exec_if(elif),
-                ElseBranch::Else(block) => self.exec_block(block),
-            }
+            self.exec_block_in(then_block, tail)
         } else {
-            Ok(Value::Void)
+            match else_branch {
+                Some(ElseBranch::ElseIf(elif)) => self.exec_if_in(elif, tail),
+                Some(ElseBranch::Else(block)) => self.exec_block_in(block, tail),
+                None => Ok(Value::Void),
+            }
         }
+    }
+
+    fn eval_match(&mut self, scrutinee: &Expr, arms: &[MatchArm], tail: bool) -> EvalResult {
+        let scrut_val = self.eval_expr(scrutinee)?;
+        for arm in arms {
+            if let Some(bindings) = Self::match_pattern(&self.variant_to_enum, &arm.pattern, &scrut_val) {
+                self.push_scope();
+                for (name, val) in bindings {
+                    self.define(&name, val);
+                }
+                let result = if tail {
+                    self.eval_expr_in_tail(&arm.body)
+                } else {
+                    self.eval_expr(&arm.body)
+                };
+                self.pop_scope();
+                return result;
+            }
+        }
+        Err(EvalError::Runtime(
+            "non-exhaustive match: no arm matched".to_string(),
+        ))
     }
 
     fn exec_while(&mut self, while_stmt: &WhileStmt) -> EvalResult {
@@ -1161,6 +1338,9 @@ impl Interpreter {
                 if let Some(result) = self.try_assign_move(target, value) {
                     return result;
                 }
+                if let Some(result) = self.try_tensor_set(target, value) {
+                    return result;
+                }
                 let val = self.eval_expr(value)?;
                 self.exec_assign(target, val)?;
                 Ok(Value::Void)
@@ -1294,23 +1474,7 @@ impl Interpreter {
                 }
             }
 
-            ExprKind::Match { scrutinee, arms } => {
-                let scrut_val = self.eval_expr(scrutinee)?;
-                for arm in arms {
-                    if let Some(bindings) = Self::match_pattern(&arm.pattern, &scrut_val) {
-                        self.push_scope();
-                        for (name, val) in bindings {
-                            self.define(&name, val);
-                        }
-                        let result = self.eval_expr(&arm.body);
-                        self.pop_scope();
-                        return result;
-                    }
-                }
-                Err(EvalError::Runtime(
-                    "non-exhaustive match: no arm matched".to_string(),
-                ))
-            }
+            ExprKind::Match { scrutinee, arms } => self.eval_match(scrutinee, arms, false),
 
             ExprKind::TupleLit(elems) => {
                 let mut vals = Vec::with_capacity(elems.len());
@@ -1416,56 +1580,31 @@ impl Interpreter {
             }
 
             ExprKind::IfExpr { condition, then_block, else_branch } => {
-                let cond = self.eval_expr(condition)?;
-                let cond_bool = match cond {
-                    Value::Bool(b) => b,
-                    other => {
-                        return Err(EvalError::Runtime(format!(
-                            "if condition must be Bool, got {}",
-                            other.type_name()
-                        )));
-                    }
-                };
-                if cond_bool {
-                    self.exec_block(then_block)
-                } else if let Some(ref else_br) = else_branch {
-                    match else_br {
-                        ElseBranch::ElseIf(elif) => self.exec_if(elif),
-                        ElseBranch::Else(block) => self.exec_block(block),
-                    }
-                } else {
-                    Ok(Value::Void)
-                }
+                self.eval_if(condition, then_block, else_branch.as_ref(), false)
             }
         }
     }
 
     /// Try to match a value against a pattern. Returns Some(bindings) on match.
+    ///
+    /// `variants` is every declared variant name (prelude and user enums). A bare name
+    /// that is a variant is a unit-variant pattern, never a binding, as in HIR's
+    /// `lower_pattern` (crates/cjc-hir/src/lib.rs): it matches only that variant with no
+    /// fields, and never a non-enum value. (Before DAPP Phase 4 step 6 only `None` was
+    /// treated so, and even it bound a non-enum value: finding F1.)
     fn match_pattern(
+        variants: &BTreeMap<String, String>,
         pattern: &cjc_ast::Pattern,
         value: &Value,
     ) -> Option<Vec<(String, Value)>> {
         use cjc_ast::PatternKind;
         match &pattern.kind {
             PatternKind::Wildcard => Some(vec![]),
-            PatternKind::Binding(id) => {
-                // Check for well-known unit variant names that should match
-                // rather than bind (e.g., None, Ok, Err used as unit patterns)
-                let known_unit_variants = ["None"];
-                if known_unit_variants.contains(&id.name.as_str()) {
-                    // Treat as a variant pattern match
-                    match value {
-                        Value::Enum { variant, fields, .. }
-                            if variant == &id.name && fields.is_empty() =>
-                        {
-                            return Some(vec![]);
-                        }
-                        Value::Enum { .. } => return None,
-                        _ => {} // Fall through to normal binding for non-enum values
-                    }
-                }
-                Some(vec![(id.name.clone(), value.clone())])
-            }
+            PatternKind::Binding(id) if variants.contains_key(&id.name) => match value {
+                Value::Enum { variant, fields, .. } if variant == &id.name && fields.is_empty() => Some(vec![]),
+                _ => None,
+            },
+            PatternKind::Binding(id) => Some(vec![(id.name.clone(), value.clone())]),
             PatternKind::LitInt(v) => match value {
                 Value::Int(i) if i == v => Some(vec![]),
                 _ => None,
@@ -1486,7 +1625,7 @@ impl Interpreter {
                 Value::Tuple(vals) if pats.len() == vals.len() => {
                     let mut all = Vec::new();
                     for (p, v) in pats.iter().zip(vals.iter()) {
-                        match Self::match_pattern(p, v) {
+                        match Self::match_pattern(variants, p, v) {
                             Some(bindings) => all.extend(bindings),
                             None => return None,
                         }
@@ -1504,7 +1643,7 @@ impl Interpreter {
                     for f in fields {
                         let field_val = val_fields.get(&f.name.name)?;
                         if let Some(ref p) = f.pattern {
-                            match Self::match_pattern(p, field_val) {
+                            match Self::match_pattern(variants, p, field_val) {
                                 Some(bindings) => all.extend(bindings),
                                 None => return None,
                             }
@@ -1535,7 +1674,7 @@ impl Interpreter {
                     }
                     let mut all = Vec::new();
                     for (pat, val) in fields.iter().zip(val_fields.iter()) {
-                        match Self::match_pattern(pat, val) {
+                        match Self::match_pattern(variants, pat, val) {
                             Some(bindings) => all.extend(bindings),
                             None => return None,
                         }
@@ -1624,6 +1763,15 @@ impl Interpreter {
         let lv = self.eval_expr(left)?;
         let rv = self.eval_expr(right)?;
 
+        // The operands are given away, so that a temporary can receive the result.
+        let (lv, rv) = match tensor_op(op) {
+            Some(op) => match cjc_runtime::tensor_arith::values(lv, rv, op) {
+                Ok(result) => return Ok(Value::Tensor(result?)),
+                Err(operands) => operands,
+            },
+            None => (lv, rv),
+        };
+
         match (&lv, &rv) {
             // NA propagation: any operation involving NA returns NA,
             // except == and != which return false/true respectively (SQL semantics).
@@ -1685,55 +1833,9 @@ impl Interpreter {
                 ))),
             },
             // Tensor x Tensor
-            (Value::Tensor(a), Value::Tensor(b)) => match op {
-                BinOp::Add => Ok(Value::Tensor(a.add(b)?)),
-                BinOp::Sub => Ok(Value::Tensor(a.sub(b)?)),
-                BinOp::Mul => Ok(Value::Tensor(a.mul_elem(b)?)),
-                BinOp::Div => Ok(Value::Tensor(a.div_elem(b)?)),
-                _ => Err(EvalError::Runtime(format!(
-                    "cannot apply `{op}` to Tensor values"
-                ))),
-            },
-            // Tensor x Float (scalar broadcast)
-            (Value::Tensor(t), Value::Float(s)) => match op {
-                BinOp::Mul => Ok(Value::Tensor(t.scalar_mul(*s))),
-                BinOp::Div => Ok(Value::Tensor(t.map(|x| x / *s))),
-                BinOp::Add => Ok(Value::Tensor(t.map(|x| x + *s))),
-                BinOp::Sub => Ok(Value::Tensor(t.map(|x| x - *s))),
-                _ => Err(EvalError::Runtime(format!(
-                    "cannot apply `{op}` to Tensor and Float"
-                ))),
-            },
-            // Float x Tensor (scalar broadcast)
-            (Value::Float(s), Value::Tensor(t)) => match op {
-                BinOp::Mul => Ok(Value::Tensor(t.scalar_mul(*s))),
-                BinOp::Add => Ok(Value::Tensor(t.map(|x| *s + x))),
-                BinOp::Sub => Ok(Value::Tensor(t.map(|x| *s - x))),
-                BinOp::Div => Ok(Value::Tensor(t.map(|x| *s / x))),
-                _ => Err(EvalError::Runtime(format!(
-                    "cannot apply `{op}` to Float and Tensor"
-                ))),
-            },
-            // Tensor x Int (scalar broadcast, promote to float)
-            (Value::Tensor(t), Value::Int(s)) => match op {
-                BinOp::Mul => Ok(Value::Tensor(t.scalar_mul(*s as f64))),
-                BinOp::Div => Ok(Value::Tensor(t.map(|x| x / *s as f64))),
-                BinOp::Add => Ok(Value::Tensor(t.map(|x| x + *s as f64))),
-                BinOp::Sub => Ok(Value::Tensor(t.map(|x| x - *s as f64))),
-                _ => Err(EvalError::Runtime(format!(
-                    "cannot apply `{op}` to Tensor and Int"
-                ))),
-            },
-            // Int x Tensor (scalar broadcast, promote to float)
-            (Value::Int(s), Value::Tensor(t)) => match op {
-                BinOp::Mul => Ok(Value::Tensor(t.scalar_mul(*s as f64))),
-                BinOp::Add => Ok(Value::Tensor(t.map(|x| *s as f64 + x))),
-                BinOp::Sub => Ok(Value::Tensor(t.map(|x| *s as f64 - x))),
-                BinOp::Div => Ok(Value::Tensor(t.map(|x| *s as f64 / x))),
-                _ => Err(EvalError::Runtime(format!(
-                    "cannot apply `{op}` to Int and Tensor"
-                ))),
-            },
+            (Value::Tensor(_), Value::Tensor(_)) => Err(EvalError::Runtime(format!(
+                "cannot apply `{op}` to Tensor values"
+            ))),
             // Structural equality for records and structs.
             (
                 Value::Struct { name: n1, fields: f1 },
@@ -1934,10 +2036,13 @@ impl Interpreter {
                 // Try static dispatch first (object is an identifier that
                 // names a type).
                 if let ExprKind::Ident(obj_id) = &object.kind {
-                    let qualified = format!("{}.{}", obj_id.name, name.name);
+                    let qualified = self.take_qualified(&obj_id.name, &name.name);
                     if self.is_known_builtin(&qualified) || self.functions.contains_key(&qualified) {
-                        return self.dispatch_call(&qualified, arg_vals);
+                        let result = self.dispatch_call(&qualified, arg_vals);
+                        self.qualified = qualified;
+                        return result;
                     }
+                    self.qualified = qualified;
                 }
 
                 // Instance method: evaluate the object and call the method.
@@ -1964,6 +2069,18 @@ impl Interpreter {
                 }
             }
         }
+    }
+
+    /// `owner.method`, to look up a function of that name. Give it back with
+    /// `self.qualified = name`, so that the next call allocates nothing. A nested call finds an
+    /// empty buffer.
+    fn take_qualified(&mut self, owner: &str, method: &str) -> String {
+        let mut name = std::mem::take(&mut self.qualified);
+        name.clear();
+        name.push_str(owner);
+        name.push('.');
+        name.push_str(method);
+        name
     }
 
     fn is_known_builtin(&self, name: &str) -> bool {
@@ -2378,6 +2495,13 @@ impl Interpreter {
                 }
             }
         }
+        self.dispatch_builtin_call(name, args)
+    }
+
+    /// Kept out of [`Self::dispatch_call`]: this function's locals take up to 58 KB of stack in a
+    /// debug build, and every nested user call would hold them.
+    #[inline(never)]
+    fn dispatch_builtin_call(&mut self, name: &str, args: Vec<Value>) -> EvalResult {
         // Stateful builtins that need interpreter state
         match name {
             "print" => {
@@ -2591,16 +2715,15 @@ impl Interpreter {
                     _ => return Err(EvalError::Runtime("memo_call: first argument must be function name (String)".into())),
                 };
                 let fn_args = args[1..].to_vec();
-                // Build key: hash of (fn_name, arg1, arg2, ...)
-                let key_tuple = Value::Tuple(Rc::new(args.clone()));
-                let key_hash = cjc_snap::snap(&key_tuple).content_hash;
-                // Check cache
-                if let Some(cached) = self.memo_cache.get(&key_hash) {
+                let key = cjc_snap::memo_key(&fn_name, &fn_args);
+                if let Some(cached) = key.as_ref().and_then(|k| self.memo_cache.get(k)) {
                     return Ok(cached.clone());
                 }
                 // Cache miss — call the function
                 let result = self.dispatch_call(&fn_name, fn_args)?;
-                self.memo_cache.insert(key_hash, result.clone());
+                if let Some(key) = key {
+                    self.memo_cache.insert(key, result.clone());
+                }
                 return Ok(result);
             }
             // TidyView Phase 1: read_csv / write_csv
@@ -3418,19 +3541,7 @@ impl Interpreter {
                 Ok(Value::Tensor(t.sum_axis(axis)?))
             }
             (Value::Tensor(t), "set") => {
-                if args.len() != 2 {
-                    return Err(EvalError::Runtime(
-                        "set requires 2 arguments: indices and value".to_string(),
-                    ));
-                }
-                let indices = self.value_to_usize_vec(&args[0])?;
-                let val = match &args[1] {
-                    Value::Float(f) => *f,
-                    Value::Int(i) => *i as f64,
-                    _ => return Err(EvalError::Runtime(
-                        "set value must be a number".to_string(),
-                    )),
-                };
+                let (indices, val) = self.tensor_set_args(&args)?;
                 let mut t_mut = t.clone();
                 t_mut.set(&indices, val)?;
                 Ok(Value::Tensor(t_mut))
@@ -4034,7 +4145,8 @@ impl Interpreter {
             // -- Phase C5: Map method dispatch --
             (Value::Map(m), "insert") => {
                 if args.len() != 2 { return Err(EvalError::Runtime("Map.insert requires 2 args: key, value".into())); }
-                m.borrow_mut().insert(args[0].clone(), args[1].clone());
+                cjc_runtime::det_map::insert_acyclic(m, args[0].clone(), args[1].clone())
+                    .map_err(EvalError::Runtime)?;
                 Ok(Value::Void)
             }
             (Value::Map(m), "get") => {
@@ -4065,7 +4177,8 @@ impl Interpreter {
             // Set methods (Set is a Map with all values = Void)
             (Value::Map(m), "add") => {
                 if args.len() != 1 { return Err(EvalError::Runtime("Set.add requires 1 arg: value".into())); }
-                m.borrow_mut().insert(args[0].clone(), Value::Void);
+                cjc_runtime::det_map::insert_acyclic(m, args[0].clone(), Value::Void)
+                    .map_err(EvalError::Runtime)?;
                 Ok(Value::Void)
             }
             (Value::Map(m), "to_array") => {
@@ -4333,12 +4446,16 @@ impl Interpreter {
 
             // Struct: try qualified method lookup
             (Value::Struct { name: sname, .. }, _) => {
-                let qualified = format!("{sname}.{method}");
-                if self.functions.contains_key(&qualified) {
+                let qualified = self.take_qualified(sname, method);
+                let known = self.functions.contains_key(&qualified);
+                if known {
                     let mut full_args = vec![receiver.clone()];
                     full_args.extend(args);
-                    self.call_function(&qualified, &full_args)
+                    let result = self.call_function(&qualified, &full_args);
+                    self.qualified = qualified;
+                    result
                 } else {
+                    self.qualified = qualified;
                     Err(EvalError::Runtime(format!(
                         "no method `{method}` on struct `{sname}`"
                     )))
@@ -4352,105 +4469,145 @@ impl Interpreter {
         }
     }
 
+    /// Change the limit on nested calls, for an embedder that runs programs on a small stack.
+    /// The default is [`cjc_runtime::call_stack::MAX_CALL_DEPTH`].
+    pub fn set_max_call_depth(&mut self, limit: usize) {
+        self.max_call_depth = limit;
+    }
+
     fn call_function(&mut self, name: &str, args: &[Value]) -> EvalResult {
-        let func = self.functions.get(name).cloned().ok_or_else(|| {
-            EvalError::Runtime(format!("undefined function `{name}`"))
-        })?;
-
-        // Check if the function has a variadic parameter (must be last).
-        let has_variadic = func.params.last().map_or(false, |p| p.is_variadic);
-        // Count required params (those without defaults, excluding variadic which accepts 0+).
-        let required = func.params.iter()
-            .filter(|p| p.default.is_none() && !p.is_variadic)
-            .count();
-        let max_positional = if has_variadic {
-            usize::MAX // variadic accepts unlimited args
-        } else {
-            func.params.len()
-        };
-        if args.len() < required || args.len() > max_positional {
-            return Err(EvalError::Runtime(format!(
-                "function `{name}` expects {}{} arguments, got {}",
-                required,
-                if !has_variadic && required < func.params.len() {
-                    format!("-{}", func.params.len())
-                } else if has_variadic {
-                    "+".to_string()
-                } else {
-                    String::new()
-                },
-                args.len()
-            )));
+        if self.call_depth >= self.max_call_depth {
+            return Err(EvalError::Coded(
+                cjc_diag::ErrorCode::E8003,
+                cjc_runtime::call_stack::depth_error(name, self.max_call_depth),
+            ));
         }
+        self.call_depth += 1;
+        let result = self.run_function(name, args);
+        self.call_depth -= 1;
+        result
+    }
 
-        // --- Decorator: @memoize — check cache before executing ---
-        let has_memoize = func.decorators.iter().any(|d| d.name.name == "memoize");
-        let has_trace = func.decorators.iter().any(|d| d.name.name == "trace");
+    /// Run a function, and the functions it tail-calls, in a loop.
+    fn run_function(&mut self, name: &str, args: &[Value]) -> EvalResult {
+        let mut current_name: Cow<'_, str> = Cow::Borrowed(name);
+        let mut current_args: Cow<'_, [Value]> = Cow::Borrowed(args);
+        // Decorated functions that ended in a tail call and still wait for their result.
+        let mut waiting: Vec<DecoratedCall> = Vec::new();
 
-        if has_memoize {
-            let key_tuple = Value::Tuple(Rc::new(args.to_vec()));
-            let key_hash = cjc_snap::snap(&key_tuple).content_hash;
-            if let Some(cached) = self.memo_cache.get(&key_hash) {
-                if has_trace {
-                    let args_str: Vec<String> = args.iter().map(|a| format!("{a:?}")).collect();
-                    self.output.push(format!("[trace] {}({}) => {:?} (cached)", name, args_str.join(", "), cached));
-                }
-                return Ok(cached.clone());
-            }
-        }
+        loop {
+            let (name, args) = (current_name.as_ref(), current_args.as_ref());
+            let func = self.functions.get(name).cloned().ok_or_else(|| {
+                EvalError::Runtime(format!("undefined function `{name}`"))
+            })?;
 
-        // --- Decorator: @trace — log entry ---
-        if has_trace {
-            let args_str: Vec<String> = args.iter().map(|a| format!("{a:?}")).collect();
-            self.output.push(format!("[trace] {}({}) enter", name, args_str.join(", ")));
-        }
-
-        self.push_scope();
-
-        // Bind parameters: use provided args, then fall back to defaults.
-        // Variadic params collect remaining args into an array.
-        for (i, param) in func.params.iter().enumerate() {
-            let val = if param.is_variadic {
-                // Pack all remaining args into a deterministic array.
-                let rest: Vec<Value> = args[i..].to_vec();
-                Value::Array(Rc::new(rest))
-            } else if i < args.len() {
-                args[i].clone()
-            } else if let Some(ref default_expr) = param.default {
-                self.eval_expr(default_expr)?
+            // Check if the function has a variadic parameter (must be last).
+            let has_variadic = func.params.last().map_or(false, |p| p.is_variadic);
+            // Count required params (those without defaults, excluding variadic which accepts 0+).
+            let required = func.params.iter()
+                .filter(|p| p.default.is_none() && !p.is_variadic)
+                .count();
+            let max_positional = if has_variadic {
+                usize::MAX // variadic accepts unlimited args
             } else {
-                return Err(EvalError::Runtime(format!(
-                    "missing required argument `{}`", param.name.name
-                )));
+                func.params.len()
             };
-            self.define(&param.name.name, val);
-        }
-
-        // Execute body, catching Return errors.
-        let result = match self.exec_block_inner(&func.body) {
-            Ok(val) => val,
-            Err(EvalError::Return(val)) => val,
-            Err(e) => {
-                self.pop_scope();
-                return Err(e);
+            if args.len() < required || args.len() > max_positional {
+                return Err(EvalError::Runtime(format!(
+                    "function `{name}` expects {}{} arguments, got {}",
+                    required,
+                    if !has_variadic && required < func.params.len() {
+                        format!("-{}", func.params.len())
+                    } else if has_variadic {
+                        "+".to_string()
+                    } else {
+                        String::new()
+                    },
+                    args.len()
+                )));
             }
-        };
 
-        self.pop_scope();
+            // --- Decorator: @memoize — check cache before executing ---
+            let has_memoize = func.decorators.iter().any(|d| d.name.name == "memoize");
+            let has_trace = func.decorators.iter().any(|d| d.name.name == "trace");
 
-        // --- Decorator: @trace — log exit ---
-        if has_trace {
-            self.output.push(format!("[trace] {}() => {:?}", name, result));
+            // The key is taken before the call, which may change a map in `args`.
+            let memo_key = if has_memoize { cjc_snap::memo_key(name, args) } else { None };
+            if let Some(key) = &memo_key {
+                if let Some(cached) = self.memo_cache.get(key).cloned() {
+                    if has_trace {
+                        let args_str: Vec<String> = args.iter().map(|a| format!("{a:?}")).collect();
+                        self.output.push(format!("[trace] {}({}) => {:?} (cached)", name, args_str.join(", "), cached));
+                    }
+                    self.finish_decorated(waiting, &cached);
+                    return Ok(cached);
+                }
+            }
+
+            // --- Decorator: @trace — log entry ---
+            if has_trace {
+                let args_str: Vec<String> = args.iter().map(|a| format!("{a:?}")).collect();
+                self.output.push(format!("[trace] {}({}) enter", name, args_str.join(", ")));
+            }
+            if has_trace || memo_key.is_some() {
+                waiting.push(DecoratedCall { traced_name: has_trace.then(|| name.to_string()), memo_key });
+            }
+
+            self.push_scope();
+
+            // Bind parameters: use provided args, then fall back to defaults.
+            // Variadic params collect remaining args into an array.
+            for (i, param) in func.params.iter().enumerate() {
+                let val = if param.is_variadic {
+                    // Pack all remaining args into a deterministic array.
+                    let rest: Vec<Value> = args[i..].to_vec();
+                    Value::Array(Rc::new(rest))
+                } else if i < args.len() {
+                    args[i].clone()
+                } else if let Some(ref default_expr) = param.default {
+                    self.eval_expr(default_expr)?
+                } else {
+                    return Err(EvalError::Runtime(format!(
+                        "missing required argument `{}`", param.name.name
+                    )));
+                };
+                self.define(&param.name.name, val);
+            }
+
+            // Execute body, catching Return errors.
+            let result = match self.exec_block_inner(&func.body, true) {
+                Ok(val) => val,
+                Err(EvalError::Return(val)) => val,
+                Err(EvalError::TailCall { name, args }) => {
+                    self.pop_scope();
+                    current_name = Cow::Owned(name);
+                    current_args = Cow::Owned(args);
+                    continue;
+                }
+                Err(e) => {
+                    self.pop_scope();
+                    return Err(e);
+                }
+            };
+
+            self.pop_scope();
+
+            self.finish_decorated(waiting, &result);
+            return Ok(result);
         }
+    }
 
-        // --- Decorator: @memoize — store result in cache ---
-        if has_memoize {
-            let key_tuple = Value::Tuple(Rc::new(args.to_vec()));
-            let key_hash = cjc_snap::snap(&key_tuple).content_hash;
-            self.memo_cache.insert(key_hash, result.clone());
+    /// Log the exit and store the result of each decorated call, innermost first. A tail call's
+    /// result is its caller's result, so one value serves the whole chain.
+    fn finish_decorated(&mut self, calls: Vec<DecoratedCall>, result: &Value) {
+        for call in calls.into_iter().rev() {
+            if let Some(name) = call.traced_name {
+                self.output.push(format!("[trace] {name}() => {result:?}"));
+            }
+            if let Some(key) = call.memo_key {
+                self.memo_cache.insert(key, result.clone());
+            }
         }
-
-        Ok(result)
     }
 
     // -- Field access -------------------------------------------------------
@@ -4571,84 +4728,72 @@ impl Interpreter {
 
     // -- Assignment ---------------------------------------------------------
 
+    /// The variable that `x[i] = ..` or `x.f = ..` writes to, in place. A clone here would be a
+    /// second handle, and copy-on-write would then copy the whole value on every write.
+    fn assigned_object(&mut self, name: &str) -> Result<&mut Value, EvalError> {
+        self.lookup_mut(name)
+            .ok_or_else(|| EvalError::Runtime(format!("undefined variable `{name}`")))
+    }
+
     fn exec_assign(&mut self, target: &Expr, val: Value) -> Result<(), EvalError> {
         match &target.kind {
             ExprKind::Ident(id) => self.assign(&id.name, val),
             ExprKind::Field { object, name } => {
                 // Field assignment on a struct (rejected for records).
-                if let ExprKind::Ident(obj_id) = &object.kind {
-                    let obj_name = obj_id.name.clone();
-                    let field_name = name.name.clone();
-                    let mut obj_val = self
-                        .lookup(&obj_name)
-                        .cloned()
-                        .ok_or_else(|| {
-                            EvalError::Runtime(format!("undefined variable `{obj_name}`"))
-                        })?;
-                    match &mut obj_val {
-                        Value::Struct { name: struct_name, fields } => {
-                            // Enforce record immutability at runtime.
-                            if self.record_names.contains(struct_name.as_str()) {
-                                return Err(EvalError::Runtime(format!(
-                                    "cannot assign to field `{}` of record `{}`: records are immutable",
-                                    field_name, struct_name
-                                )));
-                            }
-                            fields.insert(field_name, val);
-                        }
-                        _ => {
-                            return Err(EvalError::Runtime(format!(
-                                "cannot assign field on {}",
-                                obj_val.type_name()
-                            )));
-                        }
-                    }
-                    self.assign(&obj_name, obj_val)
-                } else {
-                    Err(EvalError::Runtime(
+                let ExprKind::Ident(obj) = &object.kind else {
+                    return Err(EvalError::Runtime(
                         "complex field assignment not supported".to_string(),
-                    ))
+                    ));
+                };
+                // Enforce record immutability at runtime.
+                if let Some(Value::Struct { name: struct_name, .. }) = self.lookup(&obj.name) {
+                    if self.record_names.contains(struct_name.as_str()) {
+                        return Err(EvalError::Runtime(format!(
+                            "cannot assign to field `{}` of record `{struct_name}`: records are immutable",
+                            name.name
+                        )));
+                    }
+                }
+                match self.assigned_object(&obj.name)? {
+                    Value::Struct { fields, .. } => {
+                        fields.insert(name.name.clone(), val);
+                        Ok(())
+                    }
+                    other => Err(EvalError::Runtime(format!(
+                        "cannot assign field on {}",
+                        other.type_name()
+                    ))),
                 }
             }
             ExprKind::Index { object, index } => {
-                if let ExprKind::Ident(obj_id) = &object.kind {
-                    let obj_name = obj_id.name.clone();
-                    let idx = self.eval_expr(index)?;
-                    let idx = match idx {
-                        Value::Int(i) => i as usize,
-                        _ => return Err(EvalError::Runtime("index must be Int".to_string())),
-                    };
-                    let mut obj_val = self
-                        .lookup(&obj_name)
-                        .cloned()
-                        .ok_or_else(|| {
-                            EvalError::Runtime(format!("undefined variable `{obj_name}`"))
-                        })?;
-                    match &mut obj_val {
-                        Value::Array(arr) => {
-                            if idx >= arr.len() {
-                                return Err(EvalError::Coded(
-                                    cjc_diag::ErrorCode::E8001,
-                                    format!(
-                                        "index {idx} out of bounds for array of length {}",
-                                        arr.len()
-                                    ),
-                                ));
-                            }
-                            Rc::make_mut(arr)[idx] = val;
-                        }
-                        _ => {
-                            return Err(EvalError::Runtime(format!(
-                                "cannot index-assign on {}",
-                                obj_val.type_name()
-                            )));
-                        }
-                    }
-                    self.assign(&obj_name, obj_val)
-                } else {
-                    Err(EvalError::Runtime(
+                let ExprKind::Ident(obj) = &object.kind else {
+                    return Err(EvalError::Runtime(
                         "complex index assignment not supported".to_string(),
-                    ))
+                    ));
+                };
+                let idx = match self.eval_expr(index)? {
+                    Value::Int(i) => i as usize,
+                    _ => return Err(EvalError::Runtime("index must be Int".to_string())),
+                };
+                match self.assigned_object(&obj.name)? {
+                    Value::Array(arr) => {
+                        if idx >= arr.len() {
+                            return Err(EvalError::Coded(
+                                cjc_diag::ErrorCode::E8001,
+                                format!(
+                                    "index {idx} out of bounds for array of length {}",
+                                    arr.len()
+                                ),
+                            ));
+                        }
+                        // Copies only if another handle to the array exists.
+                        Rc::make_mut(arr)[idx] = val;
+                        Ok(())
+                    }
+                    other => Err(EvalError::Runtime(format!(
+                        "cannot index-assign on {}",
+                        other.type_name()
+                    ))),
                 }
             }
             _ => Err(EvalError::Runtime(
@@ -4708,6 +4853,21 @@ impl Interpreter {
     }
 
     // -- Value conversion helpers -------------------------------------------
+
+    /// The checked arguments of `t.set(indices, value)`.
+    fn tensor_set_args(&self, args: &[Value]) -> Result<(Vec<usize>, f64), EvalError> {
+        if args.len() != 2 {
+            return Err(EvalError::Runtime(
+                "set requires 2 arguments: indices and value".to_string(),
+            ));
+        }
+        let indices = self.value_to_usize_vec(&args[0])?;
+        match &args[1] {
+            Value::Float(f) => Ok((indices, *f)),
+            Value::Int(i) => Ok((indices, *i as f64)),
+            _ => Err(EvalError::Runtime("set value must be a number".to_string())),
+        }
+    }
 
     fn value_to_shape(&self, val: &Value) -> Result<Vec<usize>, EvalError> {
         match val {

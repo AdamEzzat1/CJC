@@ -9,3 +9,4 @@ description = "Binary serialization for CJC values"
 
 [dependencies]
 cjc-runtime.workspace = true
+cjc-repro.workspace = true

@@ -201,6 +201,9 @@ pub fn apply_pass_with_diagnostics(
             None
         }
         "strength_reduce" | "sr" => Some(strength_reduce_fn(func)),
+        // Phase 4 (ADR-0062): R1-R15 by equality saturation. Not in the default
+        // sequence; runs only when a plan names it (owner decision Q4).
+        "egraph" => Some(crate::egraph_pass::egraph_fn(func)),
         "dce" | "dead_code_elimination" => {
             dce_fn(func);
             // Same story as CF — DCE's effect is exactly captured by
@@ -1309,7 +1312,7 @@ pub(crate) fn is_int_total(expr: &MirExpr) -> bool {
 /// True if evaluating `expr` twice is indistinguishable from once: a plain
 /// variable read or a literal. Required by rewrites that DUPLICATE an
 /// operand (`x * 2 => x + x`) — duplicating a call would repeat its effects.
-fn is_trivial_operand(expr: &MirExpr) -> bool {
+pub(crate) fn is_trivial_operand(expr: &MirExpr) -> bool {
     matches!(
         expr.kind,
         MirExprKind::IntLit(_)

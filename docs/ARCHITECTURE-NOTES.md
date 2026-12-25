@@ -28,7 +28,7 @@ The `cjcl` binary is the root package (`src/main.rs`, calling `cjc_cli::cli_main
 | --- | --- |
 | Front end | `cjc-lexer`, `cjc-parser`, `cjc-ast`, `cjc-diag`, `cjc-types` (type checker), `cjc-module` (multi-file) |
 | IRs | `cjc-hir` (AST → HIR, captures), `cjc-mir` (HIR → MIR, CFG, SSA overlay, optimiser, escape analysis, `@nogc` verifier) |
-| Executors | `cjc-eval` (AST tree-walk), `cjc-mir-exec` (MIR interpreter) |
+| Executors | `cjc-eval` (AST tree-walk), `cjc-mir-exec` (MIR interpreter, with register code for numeric functions, ADR-0065) |
 | Runtime | `cjc-runtime` (Value, builtins, tensors, COW buffers, linalg, accumulators, SIMD, runtime policy), `cjc-dispatch`, `cjc-repro` (SplitMix64, Kahan, `dmath`) |
 | Numerics libraries | `cjc-ad` (autodiff), `cjc-quantum`, `cjc-data` (TidyView), `cjc-vizor` (plots), `cjc-regex`, `cjc-snap` (serialisation) |
 | Research subsystems | `cjc-cana`, `cjc-nss`, `cjc-cana-nss`, `cjc-cana-compress` (cost models, thermal/pressure prediction), `cjc-abng`, `cjc-dharht`, `cjc-locke`, `cjc-cronos-gan`, `polytrace` + `horus` (Seshat profiler) |

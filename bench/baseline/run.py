@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
-"""Phase 0 baseline benchmark driver (jestyr-readiness methodology + cjc-ab-bench).
+"""Baseline benchmark driver, Phases 0 and 5 (jestyr-readiness methodology + cjc-ab-bench).
 
-  python bench/baseline/run.py [--rounds 7] [--quick] [--out DIR]
+  python bench/baseline/run.py [--rounds 7] [--quick] [--out DIR] [--resume]
+
+The executable is target/release/baseline, or $CJC_BASELINE_EXE. Finished rows are saved to
+partial.json as they complete; --resume keeps them, and the noise floor then covers every session.
 
 1. Records the environment: CPU, cores, OS, rustc, Julia, CJC commit and dirty state, machine
    load (competing rustc/cargo/julia processes), CPU clock (current vs max, a throttling proxy),
@@ -29,11 +32,11 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
-EXE = os.path.join(ROOT, "target", "release", "baseline" + (".exe" if os.name == "nt" else ""))
+EXE = os.environ.get("CJC_BASELINE_EXE") or os.path.join(ROOT, "target", "release", "baseline" + (".exe" if os.name == "nt" else ""))
 JULIA = os.environ.get("JULIA", "julia")
 JL = os.path.join(HERE, "julia", "kernels.jl")
 
-# (family, n, cjc case, [(teacher label, teacher case)], same_algorithm_as_rust)
+# (family, n, cjc case, [(teacher label, teacher case)], same_algorithm_as_rust[, threads on both sides, default 1])
 PAIRS = [
     ("sum", 1_000_000, "sum_cjc", [("rust", "sum_rust"), ("julia", "sum_julia")], False),
     ("sum", 1_000, "sum_cjc", [("rust", "sum_rust"), ("julia", "sum_julia")], False),
@@ -42,10 +45,27 @@ PAIRS = [
     ("matmul", 64, "matmul_cjc", [("rust", "matmul_rust"), ("julia", "matmul_julia")], True),
     ("matmul", 128, "matmul_cjc", [("rust", "matmul_rust"), ("julia", "matmul_julia")], True),
     ("matmul", 256, "matmul_cjc", [("rust", "matmul_rust"), ("julia", "matmul_julia")], False),
+    ("matmul", 512, "matmul_cjc", [("julia", "matmul_julia")], False),
+    ("matmul", 512, "matmul_cjc", [("julia", "matmul_julia")], False, 4),
+    ("dot", 1_000, "dot_cjc", [("rust", "dot_rust"), ("julia", "dot_julia")], False),
     ("exp", 1_000_000, "exp_cjc", [("rust", "exp_rust"), ("julia", "exp_julia")], False),
     ("loop", 100_000, "loop_lang_mir", [("rust", "loop_rust"), ("julia", "loop_julia")], True),
     ("loop", 100_000, "loop_lang_eval", [("rust", "loop_rust")], True),
+    ("fib", 18, "fib_lang_mir", [("rust", "fib_rust"), ("julia", "fib_julia")], True),
+    ("fib", 18, "fib_lang_eval", [("rust", "fib_rust")], True),
+    ("array write", 1_000, "arrw_lang_mir", [("rust", "arrw_rust"), ("julia", "arrw_julia")], True),
+    ("array write", 4_000, "arrw_lang_mir", [("rust", "arrw_rust"), ("julia", "arrw_julia")], True),
+    ("array write", 4_000, "arrw_lang_eval", [("rust", "arrw_rust")], True),
+    ("tensor write", 4_000, "tset_lang_mir", [("rust", "arrw_rust")], True),
+    ("chain a*b+c-d", 1_000, "chain_cjc", [("rust", "chain_rust"), ("julia", "chain_julia")], True),
+    ("chain a*b+c-d", 1_000_000, "chain_cjc", [("rust", "chain_rust"), ("julia", "chain_julia")], True),
 ]
+# Cases measured only for their (exact) allocation counts, bytes and peak live bytes.
+MEMORY = [("arrw_lang_mir", 1_000), ("arrw_lang_mir", 2_000), ("arrw_lang_mir", 4_000), ("arrw_lang_eval", 4_000),
+          ("arrw_rust", 4_000), ("tset_lang_mir", 1_000), ("tset_lang_mir", 2_000), ("tset_lang_mir", 4_000),
+          ("tset_lang_eval", 4_000), ("chain_cjc", 1_000_000), ("chain_rust", 1_000_000), ("tape_cjc", 100_000),
+          ("loop_lang_mir", 100_000), ("loop_lang_eval", 100_000), ("fib_lang_mir", 18), ("fib_lang_eval", 18),
+          ("sum_cjc", 1_000_000), ("dot_cjc", 1_000_000), ("matmul_cjc", 256)]
 AA_CASES = [("sum_rust", 1_000_000), ("matmul_cjc", 128)]
 
 
@@ -81,30 +101,30 @@ def environment():
         "julia": sh([JULIA, "--version"]),
         "cjc_commit": sh(["git", "-C", ROOT, "rev-parse", "HEAD"]),
         "cjc_crates_dirty": sh(["git", "-C", ROOT, "status", "--porcelain", "crates"]) != "",
-        "cjc_thread_policy": "default RuntimePolicy (ThermalMode::Balanced = cores/2); no --threads flag. "
-                             "All sizes here except matmul 256 (parallel feature, Kahan row-parallel path) run single-threaded.",
+        "cjc_thread_policy": "fixed per row (CJC_BENCH_THREADS, adaptive off; CJC_BLAS_THREADS for Julia): 1 unless the row says otherwise",
         "build_profile": "release, lto = true, codegen-units = 1 (same as root Cargo.toml:158-160); target x86_64 baseline (no target-cpu)",
     }
 
 
-def run_case(case, n):
+def run_case(case, n, threads=1):
+    env = dict(os.environ, CJC_BENCH_THREADS=str(threads), CJC_BLAS_THREADS=str(threads))
     if case.endswith("_julia"):
         cmd = [JULIA, "--startup-file=no", JL, case, str(n)]
     else:
         cmd = [EXE, case, str(n)]
-    out = subprocess.run(cmd, capture_output=True, text=True, timeout=900).stdout.strip().splitlines()[-1]
-    secs, h, allocs = out.split()
-    return float(secs), h, allocs
+    out = subprocess.run(cmd, capture_output=True, text=True, timeout=900, env=env).stdout.strip().splitlines()[-1]
+    secs, h, *mem = out.split()
+    return float(secs), h, mem[0]
 
 
-def interleave(a, b, n, rounds):
+def interleave(a, b, n, rounds, threads=1):
     """Alternating order per round; returns per-round (a_secs, b_secs, ratio a/b) and hashes."""
     rows, hashes = [], set()
     for r in range(rounds):
         order = [("a", a), ("b", b)] if r % 2 == 0 else [("b", b), ("a", a)]
         got = {}
         for tag, case in order:
-            s, h, al = run_case(case, n)
+            s, h, al = run_case(case, n, threads)
             got[tag] = (s, h, al)
         rows.append((got["a"][0], got["b"][0], got["a"][0] / got["b"][0]))
         hashes.add((got["a"][1], got["b"][1]))
@@ -130,30 +150,60 @@ def aa(rounds):
     return res, floor
 
 
+def memory():
+    rows = []
+    for case, n in MEMORY:
+        out = subprocess.run([EXE, case, str(n)], capture_output=True, text=True, timeout=900).stdout.split()
+        rows.append({"case": case, "n": n, "allocs": int(out[2]), "bytes": int(out[3]), "peak": int(out[4])})
+    return rows
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--rounds", type=int, default=7)
     ap.add_argument("--quick", action="store_true", help="3 rounds, smaller pair list (harness check only)")
     ap.add_argument("--out")
+    ap.add_argument("--resume", action="store_true", help="keep the rows a stopped run already finished")
+    ap.add_argument("--only", help="only this family, e.g. 'dot'")
     a = ap.parse_args()
     rounds = 3 if a.quick else a.rounds
-    pairs = PAIRS[:3] if a.quick else PAIRS
+    pairs = PAIRS[:3] if a.quick else [p for p in PAIRS if a.only in (None, p[0])]
     out = a.out or os.path.join(ROOT, "bench_results", "baseline",
                                 datetime.date.today().isoformat() + "_" + platform.node())
     os.makedirs(out, exist_ok=True)
 
+    partial = os.path.join(out, "partial.json")
+    commit = sh(["git", "-C", ROOT, "rev-parse", "HEAD"])
+    saved = {"commit": commit, "rounds": rounds, "aa_starts": [], "floors": [], "results": []}
+    if a.resume and os.path.exists(partial):
+        saved = json.load(open(partial))
+        if (saved["commit"], saved["rounds"]) != (commit, rounds):
+            sys.exit("--resume: partial.json is from another commit or round count")
+
+    def save():
+        with open(partial + ".tmp", "w") as f:
+            json.dump(saved, f, indent=1)
+        os.replace(partial + ".tmp", partial)
+
     env_before = environment()
     print("A/A (start)...", file=sys.stderr)
     aa_start, floor_start = aa(rounds)
-    results = []
-    for fam, n, cjc, teachers, same_alg in pairs:
+    saved["aa_starts"].append(aa_start)
+    saved["floors"].append(floor_start)
+    save()
+    results = saved["results"]
+    done = {(r["cjc_case"], r["n"], r["threads"], r["teacher"]) for r in results}
+    for fam, n, cjc, teachers, same_alg, *t in pairs:
+        threads = t[0] if t else 1
         for label, tcase in teachers:
+            if (cjc, n, threads, label) in done:
+                continue
             print(f"{fam} n={n}: {cjc} vs {tcase}", file=sys.stderr)
-            rows, hashes, a_allocs, b_allocs = interleave(cjc, tcase, n, rounds)
+            rows, hashes, a_allocs, b_allocs = interleave(cjc, tcase, n, rounds, threads)
             ratios = [r[2] for r in rows]
             lo, hi = boot_ci(ratios)
             results.append({
-                "family": fam, "n": n, "cjc_case": cjc, "teacher": label, "teacher_case": tcase,
+                "family": fam, "n": n, "threads": threads, "cjc_case": cjc, "teacher": label, "teacher_case": tcase,
                 "cjc_med_s": statistics.median(r[0] for r in rows),
                 "teacher_med_s": statistics.median(r[1] for r in rows),
                 "ratio_med": statistics.median(ratios), "ratio_min": min(ratios), "ratio_max": max(ratios),
@@ -162,17 +212,19 @@ def main():
                 "bits_equal_teacher": (len(hashes) == 1 and next(iter(hashes))[0] == next(iter(hashes))[1]),
                 "same_algorithm": same_alg and label == "rust",
             })
+            save()
     print("A/A (end)...", file=sys.stderr)
     aa_end, floor_end = aa(rounds)
-    floor = max(floor_start, floor_end)
+    floor = max(*saved["floors"], floor_end)
     for r in results:
         lo, hi = r["ratio_ci95"]
         r["verdict"] = ("within noise" if (lo <= 1 + floor and hi >= 1 - floor)
                         else ("CJC slower" if lo > 1 else "CJC faster"))
     doc = {"env_start": env_before, "env_end": environment(), "rounds": rounds,
-           "aa_start": aa_start, "aa_end": aa_end, "noise_floor": floor, "results": results}
+           "sessions": len(saved["floors"]), "aa_start": aa_start, "aa_starts": saved["aa_starts"], "aa_end": aa_end, "noise_floor": floor, "results": results, "memory": memory()}
     json.dump(doc, open(os.path.join(out, "results.json"), "w"), indent=1)
     write_report(doc, out)
+    os.remove(partial)
     print("wrote", out, file=sys.stderr)
 
 
@@ -180,7 +232,7 @@ def write_report(d, out):
     e = d["env_start"]
     L = [f"# Baseline benchmark, {e['date']}", "",
          "Method: `bench/baseline/run.py` (jestyr-readiness A/A noise floor + cjc-ab-bench interleaved paired ratios). "
-         f"{d['rounds']} interleaved rounds per pair, alternating order; each sample is the in-process median of 9 batches (~50 ms each).", "",
+         f"{d['rounds']} interleaved rounds per pair, {d['sessions']} session(s), alternating order; each sample is the in-process median of 9 batches (~50 ms each).", "",
          "## Environment (start of run)", ""]
     L += [f"- **{k}**: `{v}`" for k, v in e.items()]
     L += ["", f"- **competing processes at end**: `{d['env_end']['competing_processes']}`, "
@@ -194,17 +246,20 @@ def write_report(d, out):
     L += ["", f"**Noise floor: ±{100 * d['noise_floor']:.1f}%** (worst A/A deviation from 1.0). "
               "A ratio counts as a difference only if its whole 95% interval lies outside 1 ± floor.", "",
           "## CJC vs teachers (ratio = CJC time / teacher time; > 1 means CJC is slower)", "",
-          "| family | n | CJC case | teacher | CJC median | teacher median | ratio median [range] | 95% CI | verdict | CJC allocs/call | bits = rust |",
-          "|---|---|---|---|---|---|---|---|---|---|---|"]
+          "| family | n | threads | CJC case | teacher | CJC median | teacher median | ratio median [range] | 95% CI | verdict | CJC allocs/call | bits = rust |",
+          "|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for r in d["results"]:
         be = ("yes" if r["bits_equal_teacher"] else "no") if r["teacher"] == "rust" else "n/a"
-        L.append(f"| {r['family']} | {r['n']} | {r['cjc_case']} | {r['teacher']} | {r['cjc_med_s']:.3e} s | "
+        L.append(f"| {r['family']} | {r['n']} | {r['threads']} | {r['cjc_case']} | {r['teacher']} | {r['cjc_med_s']:.3e} s | "
                  f"{r['teacher_med_s']:.3e} s | {r['ratio_med']:.2f} [{r['ratio_min']:.2f}-{r['ratio_max']:.2f}] | "
                  f"{r['ratio_ci95'][0]:.2f}-{r['ratio_ci95'][1]:.2f} | {r['verdict']} | {r['cjc_allocs_per_call']} | {be} |")
+    L += ["", "## Memory of one call (exact counts, no timing)", "",
+          "| case | n | allocations | bytes allocated | peak live bytes |", "|---|---|---|---|---|"]
+    L += [f"| {m['case']} | {m['n']} | {m['allocs']:,} | {m['bytes']:,} | {m['peak']:,} |" for m in d["memory"]]
     L += ["", "## Known limits", "",
           "- One Windows machine, one session; no CPU pinning (Windows has no `taskset` equivalent used here); turbo and SMT not controlled.",
           "- No hardware temperature sensor is readable without admin rights; CPU clock current/max is recorded as a throttling proxy.",
-          "- Julia `dot` and `matmul` call OpenBLAS (1 thread); Julia `sum` is pairwise SIMD. Those are different algorithms from CJC's exact/Kahan paths: the ratio measures the determinism tax plus implementation quality, not one alone.",
+          "- Julia `dot` and `matmul` call OpenBLAS (the row's thread count); Julia `sum` is pairwise SIMD. Those are different algorithms from CJC's exact sums and fixed-tree matmul: the ratio measures the determinism tax plus implementation quality, not one alone.",
           "- Rust teacher kernels are naive but idiomatic (what rustc/LLVM does with straightforward code under strict IEEE semantics); they are not BLAS.",
           "- `sum_rust` and `dot_rust` are not order-invariant; CJC's are (sum) or partly (dot). Correctness differences are measured in `oracles/`, not here."]
     open(os.path.join(out, "report.md"), "w", encoding="utf-8", newline="\n").write("\n".join(L) + "\n")

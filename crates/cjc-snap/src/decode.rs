@@ -84,7 +84,7 @@ impl<'a> Cursor<'a> {
 
     fn read_f64_le(&mut self) -> Result<f64, SnapError> {
         let bits = self.read_u64_le()?;
-        Ok(f64::from_bits(bits))
+        Ok(cjc_repro::f64_from_bits_quiet(bits))
     }
 
     fn read_string(&mut self) -> Result<String, SnapError> {
@@ -128,8 +128,8 @@ fn decode_fixed_width(
 /// bytes of dtype `dtype_tag` to f64.
 fn typed_raw_to_f64(dtype_tag: u8, raw: &[u8], numel: usize) -> Result<Vec<f64>, SnapError> {
     match dtype_tag {
-        0 => decode_fixed_width(raw, numel, 8, |b| f64::from_bits(u64::from_le_bytes(b.try_into().unwrap()))),
-        1 => decode_fixed_width(raw, numel, 4, |b| f32::from_bits(u32::from_le_bytes(b.try_into().unwrap())) as f64),
+        0 => decode_fixed_width(raw, numel, 8, |b| cjc_repro::f64_from_bits_quiet(u64::from_le_bytes(b.try_into().unwrap()))),
+        1 => decode_fixed_width(raw, numel, 4, |b| cjc_repro::quiet_nan(f32::from_bits(u32::from_le_bytes(b.try_into().unwrap())) as f64)),
         2 => decode_fixed_width(raw, numel, 8, |b| i64::from_le_bytes(b.try_into().unwrap()) as f64),
         3 => decode_fixed_width(raw, numel, 4, |b| i32::from_le_bytes(b.try_into().unwrap()) as f64),
         4 => Ok(raw.iter().take(numel).map(|&b| b as f64).collect()),

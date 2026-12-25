@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
 
-use cjc_difffuzz::{archive, ast::Program, gen, grad, rules, run, shrink, teach, tidy};
+use cjc_difffuzz::{archive, ast::Program, gen, grad, numeric, rules, run, shrink, teach, tidy};
 
 const USAGE: &str = "\
 usage:
@@ -17,6 +17,7 @@ usage:
   cjc-difffuzz cases --profile teacher|tidy --out FILE [--seed N] [--count N]
   cjc-difffuzz grad --out FILE [--seed N] [--count N]
   cjc-difffuzz rules --out FILE
+  cjc-difffuzz numeric [--seed N] [--count N]
   cjc-difffuzz archive --profile P|all --out FILE [--seed N] [--count N]
 
 run    check seeds N, N+1, ... and print one minimized program per bug.
@@ -26,6 +27,8 @@ probe  run one .cjcl file in every executor, side by side (tier A only)
 cases  write what CJC computed, one operation per line, for oracles/fuzz.py
 grad   check random gradient graphs against themselves, and write them for
        oracles/grad.py
+numeric  check programs of numeric functions, also with register code; stop at
+       the first disagreement
 archive  count the kinds of programs a profile reaches, and write the
        smallest program of each kind
 --with-gaps  also generate programs that hit known gaps
@@ -96,6 +99,7 @@ fn main() -> ExitCode {
             std::panic::set_hook(Box::new(|_| {}));
             std::fs::write(&args[2], rules::all()).map_err(|e| format!("{}: {e}", args[2])).map(|_| false)
         }
+        Some("numeric") => cjc_runtime::call_stack::with_deep_stack(|| parse(&args[1..]).and_then(|a| numeric_functions(&a))),
         Some("archive") => archive(&args[1..]),
         Some("probe") if args.len() == 2 => probe(Path::new(&args[1])),
         _ => Err(USAGE.into()),
@@ -108,6 +112,25 @@ fn main() -> ExitCode {
             ExitCode::from(2)
         }
     }
+}
+
+fn numeric_functions(a: &Args) -> Result<bool, String> {
+    let start = Instant::now();
+    let mut r = numeric::Report::default();
+    let mut seed = a.seed;
+    while seed < a.seed.saturating_add(a.count) && r.found.is_none() {
+        numeric::check(&numeric::generate(seed), &mut r)
+            .map_err(|e| format!("seed {seed} does not parse (generator bug): {e}"))?;
+        seed += 1;
+    }
+    println!(
+        "seeds {}..{seed}: {} runs, {} to a value; {} of {} functions compiled, {:.1} s",
+        a.seed, r.runs, r.values, r.compiled, r.functions, start.elapsed().as_secs_f64()
+    );
+    if let Some(found) = &r.found {
+        println!("seed {}\n{found}", seed - 1);
+    }
+    Ok(r.found.is_some())
 }
 
 fn probe(file: &Path) -> Result<bool, String> {

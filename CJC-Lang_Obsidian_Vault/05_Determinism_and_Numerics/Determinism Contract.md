@@ -34,6 +34,8 @@ Grounded in: `docs/bastion/bastion_determinism_contract.md`, `docs/vizor/DETERMI
 
 10. **Parity between executors.** [[cjc-eval]] and [[cjc-mir-exec]] must produce byte-identical output — enforced by [[Parity Gates]].
 
+11. **No value is a signaling NaN, and rewrites are exact.** Decoders quiet signaling NaNs on read (`cjc_repro::quiet_nan`), so every NaN a program holds is quiet and keeps its payload through arithmetic on x86-64 and AArch64. An optimizer rewrite fires only if it gives the same bits, type, error and effects for every input its side conditions allow. See [[ADR-0062 Rewrite Contract and Quiet NaNs]].
+
 ## Where the contract lives in code
 
 | Concern | Source |

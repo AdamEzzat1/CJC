@@ -69,6 +69,13 @@ pub fn fused_dot_binned(a: &[f64], b: &[f64]) -> f64 {
     acc.finalize()
 }
 
+/// The `dot` builtin's kernel since Phase 1 step 1 (`cjc_dot` above is the Phase 0 body).
+#[no_mangle]
+#[inline(never)]
+pub fn cjc_dot_now(a: &[f64], b: &[f64]) -> f64 {
+    cjc_runtime::accumulator::binned_dot_f64(a, b)
+}
+
 #[no_mangle]
 #[inline(never)]
 pub fn teacher_dot(a: &[f64], b: &[f64]) -> f64 {
@@ -121,4 +128,22 @@ pub fn teacher_exp_map(v: &[f64], out: &mut [f64]) {
     for (o, x) in out.iter_mut().zip(v) {
         *o = x.exp();
     }
+}
+
+// ---- 5. Element-wise chain (Phase 5) --------------------------------------
+
+/// `a * b + c - d` as the interpreter runs it: one kernel call and one new buffer per operator.
+#[no_mangle]
+#[inline(never)]
+pub fn cjc_chain(a: &[f64], b: &[f64], c: &[f64], d: &[f64]) -> Vec<f64> {
+    use cjc_runtime::tensor_simd::{simd_binop, BinOp};
+    let t = simd_binop(a, b, BinOp::Mul);
+    let t = simd_binop(&t, c, BinOp::Add);
+    simd_binop(&t, d, BinOp::Sub)
+}
+
+#[no_mangle]
+#[inline(never)]
+pub fn teacher_chain(a: &[f64], b: &[f64], c: &[f64], d: &[f64]) -> Vec<f64> {
+    a.iter().zip(b).zip(c).zip(d).map(|(((a, b), c), d)| a * b + c - d).collect()
 }

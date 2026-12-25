@@ -3,7 +3,7 @@
 Generates well-typed CJC-Lang programs and checks each one, to the bit. Design:
 `docs/program/PHASE2-DESIGN.md`.
 
-- **A:** `cjc-eval`, MIR, `--mir-opt` and `--mir-mono` agree.
+- **A:** `cjc-eval`, MIR, `--mir-opt`, `--mir-mono` and MIR with only the e-graph pass (Phase 4) agree.
 - **B:** thread counts, throttling and unit order change nothing (`--profile parallel` only).
 - **C:** rewriting tensor operations as scalar code, copies or single rows changes nothing (small
   tensors). Data in another order changes no statistic that sorts or ranks (`--profile stats`).
@@ -11,11 +11,15 @@ Generates well-typed CJC-Lang programs and checks each one, to the bit. Design:
   `oracles/fuzz.py`.
 - **E:** both backward passes, `reforward` and the script builtins give one gradient. PyTorch, JAX, a
   high-precision reference and Scholium judge it. Written by `grad`, judged by `oracles/grad.py`.
+- **Register code (Phase 5):** eval, MIR and optimized MIR agree on programs of numeric functions, with and
+  without register code, also on errors and the recursion limit. Run by `numeric`. The other commands also run
+  register code, but few of their functions can be compiled.
 
 ```
 cargo run --release -p cjc-difffuzz -- run --seed 0 --count 10000 --profile mixed
 cargo run --release -p cjc-difffuzz -- show --seed 42
 cargo run --release -p cjc-difffuzz -- probe file.cjcl
+cargo run --release -p cjc-difffuzz -- numeric --seed 0 --count 2000
 ```
 
 `run` prints one minimized program per distinct disagreement and exits with 1 if there is any.
@@ -32,6 +36,7 @@ the profile and `--with-gaps`, so `show` with the same three reproduces it.
 | `src/teach.rs` | One case per operation, with its exact inputs, for the teachers |
 | `src/tidy.rs` | Random data-frame chains, for R |
 | `src/grad.rs` | Random autodiff graphs and their checks against themselves |
+| `src/numeric.rs` | Programs of numeric functions, for register code |
 | `src/archive.rs` | The kinds of programs reached, with the smallest program of each kind |
 | `corpus/cells.cjcl` | Those programs, from `archive --profile all --count 12000`. A test runs them |
 | `coverage.py` | Lines of each crate that the fuzzer reaches |

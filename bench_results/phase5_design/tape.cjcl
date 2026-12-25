@@ -1,0 +1,11 @@
+fn f(n: i64) -> f64 {
+    let g = GradGraph.new();
+    let x = g.parameter(Tensor.ones([100000]));
+    let mut h = x;
+    let mut i = 0;
+    while i < n { h = g.tanh(h); i = i + 1; }
+    let l = g.sum(h);
+    g.backward(l);
+    1.0
+}
+print(f(100));

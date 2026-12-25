@@ -1,0 +1,1074 @@
+{
+ "env_start": {
+  "date": "2026-12-23T16:56:23",
+  "machine": "datawolf",
+  "os": "Windows-10-10.0.26300-SP0",
+  "cpu": "11th Gen Intel(R) Core(TM) i7-11390H @ 3.40GHz",
+  "cores_logical": 8,
+  "cpu_clock_mhz_current_max": "3418/3418",
+  "cpu_load_pct": "40",
+  "power_plan": "Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)",
+  "thermal_zone": "unavailable without admin: Access denied",
+  "competing_processes": "none",
+  "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)",
+  "julia": "julia version 1.10.13",
+  "cjc_commit": "dc7ef1c924617ea61eef7a48e01ad9419e097943",
+  "cjc_crates_dirty": false,
+  "cjc_thread_policy": "fixed per row (CJC_BENCH_THREADS, adaptive off; CJC_BLAS_THREADS for Julia): 1 unless the row says otherwise",
+  "build_profile": "release, lto = true, codegen-units = 1 (same as root Cargo.toml:158-160); target x86_64 baseline (no target-cpu)"
+ },
+ "env_end": {
+  "date": "2026-12-23T17:07:48",
+  "machine": "datawolf",
+  "os": "Windows-10-10.0.26300-SP0",
+  "cpu": "11th Gen Intel(R) Core(TM) i7-11390H @ 3.40GHz",
+  "cores_logical": 8,
+  "cpu_clock_mhz_current_max": "3418/3418",
+  "cpu_load_pct": "37",
+  "power_plan": "Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)",
+  "thermal_zone": "unavailable without admin: Access denied",
+  "competing_processes": "none",
+  "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)",
+  "julia": "julia version 1.10.13",
+  "cjc_commit": "dc7ef1c924617ea61eef7a48e01ad9419e097943",
+  "cjc_crates_dirty": false,
+  "cjc_thread_policy": "fixed per row (CJC_BENCH_THREADS, adaptive off; CJC_BLAS_THREADS for Julia): 1 unless the row says otherwise",
+  "build_profile": "release, lto = true, codegen-units = 1 (same as root Cargo.toml:158-160); target x86_64 baseline (no target-cpu)"
+ },
+ "rounds": 7,
+ "sessions": 1,
+ "aa_start": {
+  "sum_rust@1000000": {
+   "median_ratio": 0.9649782710732054,
+   "min": 0.9246224156038572,
+   "max": 1.0224069316683522,
+   "ci95": [
+    0.930852134412611,
+    1.01538524968576
+   ],
+   "deterministic_output": true
+  },
+  "matmul_cjc@128": {
+   "median_ratio": 1.0126416339162612,
+   "min": 0.9308148466222952,
+   "max": 1.1788275865894564,
+   "ci95": [
+    0.9690933409138247,
+    1.0483406370613344
+   ],
+   "deterministic_output": true
+  }
+ },
+ "aa_starts": [
+  {
+   "sum_rust@1000000": {
+    "median_ratio": 0.9649782710732054,
+    "min": 0.9246224156038572,
+    "max": 1.0224069316683522,
+    "ci95": [
+     0.930852134412611,
+     1.01538524968576
+    ],
+    "deterministic_output": true
+   },
+   "matmul_cjc@128": {
+    "median_ratio": 1.0126416339162612,
+    "min": 0.9308148466222952,
+    "max": 1.1788275865894564,
+    "ci95": [
+     0.9690933409138247,
+     1.0483406370613344
+    ],
+    "deterministic_output": true
+   }
+  }
+ ],
+ "aa_end": {
+  "sum_rust@1000000": {
+   "median_ratio": 0.9645839093603016,
+   "min": 0.8244516589358531,
+   "max": 1.1142681254181732,
+   "ci95": [
+    0.8893519660405281,
+    1.0336701608025645
+   ],
+   "deterministic_output": true
+  },
+  "matmul_cjc@128": {
+   "median_ratio": 1.0282801764468252,
+   "min": 0.8714981279545899,
+   "max": 1.1261931127085805,
+   "ci95": [
+    0.9407910768198792,
+    1.038951572294282
+   ],
+   "deterministic_output": true
+  }
+ },
+ "noise_floor": 0.1788275865894564,
+ "results": [
+  {
+   "family": "sum",
+   "n": 1000000,
+   "threads": 1,
+   "cjc_case": "sum_cjc",
+   "teacher": "rust",
+   "teacher_case": "sum_rust",
+   "cjc_med_s": 0.004548375,
+   "teacher_med_s": 0.001333156,
+   "ratio_med": 3.247895034072512,
+   "ratio_min": 2.9111311804469997,
+   "ratio_max": 3.956513448213204,
+   "ratio_ci95": [
+    3.0794561902860176,
+    3.916577143238544
+   ],
+   "cjc_allocs_per_call": "2",
+   "teacher_allocs_per_call": "1",
+   "cjc_output_stable": true,
+   "bits_equal_teacher": false,
+   "same_algorithm": false,
+   "verdict": "CJC slower"
+  },
+  {
+   "family": "sum",
+   "n": 1000000,
+   "threads": 1,
+   "cjc_case": "sum_cjc",
+   "teacher": "julia",
+   "teacher_case": "sum_julia",
+   "cjc_med_s": 0.004273431,
+   "teacher_med_s": 0.0003486426966292135,
+   "ratio_med": 13.373832422363451,
+   "ratio_min": 8.059241952656993,
+   "ratio_max": 19.30126764725942,
+   "ratio_ci95": [
+    12.146320908585803,
+    18.38487871115194
+   ],
+   "cjc_allocs_per_call": "2",
+   "teacher_allocs_per_call": "na",
+   "cjc_output_stable": true,
+   "bits_equal_teacher": false,
+   "same_algorithm": false,
+   "verdict": "CJC slower"
+  },
+  {
+   "family": "sum",
+   "n": 1000,
+   "threads": 1,
+   "cjc_case": "sum_cjc",
+   "teacher": "rust",
+   "teacher_case": "sum_rust",
+   "cjc_med_s": 4.090403e-06,
+   "teacher_med_s": 1.138765e-06,
+   "ratio_med": 3.9627496981997212,
+   "ratio_min": 3.3704337593796785,
+   "ratio_max": 5.290565254156722,
+   "ratio_ci95": [
+    3.7963640752328502,
+    4.151464820309522
+   ],
+   "cjc_allocs_per_call": "2",
+   "teacher_allocs_per_call": "1",
+   "cjc_output_stable": true,
+   "bits_equal_teacher": false,
+   "same_algorithm": false,
+   "verdict": "CJC slower"
+  },
+  {
+   "family": "sum",
+   "n": 1000,
+   "threads": 1,
+   "cjc_case": "sum_cjc",
+   "teacher": "julia",
+   "teacher_case": "sum_julia",
+   "cjc_med_s": 3.839462e-06,
+   "teacher_med_s": 2.61690425906371e-07,
+   "ratio_med": 15.1402166036249,
+   "ratio_min": 9.754996896362195,
+   "ratio_max": 18.913102524590165,
+   "ratio_ci95": [
+    12.82731495574133,
+    17.58925233737792
+   ],
+   "cjc_allocs_per_call": "2",
+   "teacher_allocs_per_call": "na",
+   "cjc_output_stable": true,
+   "bits_equal_teacher": false,
+   "same_algorithm": false,
+   "verdict": "CJC slower"
+  },
+  {
+   "family": "dot",
+   "n": 1000000,
+   "threads": 1,
+   "cjc_case": "dot_cjc",
+   "teacher": "rust",
+   "teacher_case": "dot_rust",
+   "cjc_med_s": 0.00799885,
+   "teacher_med_s": 0.001084829,
+   "ratio_med": 7.319313570930142,
+   "ratio_min": 6.391155353418698,
+   "ratio_max": 8.287104452069414,
+   "ratio_ci95": [
+    7.00854653261724,
+    7.37337405250044
+   ],
+   "cjc_allocs_per_call": "5",
+   "teacher_allocs_per_call": "1",
+   "cjc_output_stable": true,
+   "bits_equal_teacher": false,
+   "same_algorithm": false,
+   "verdict": "CJC slower"
+  },
+  {
+   "family": "dot",
+   "n": 1000000,
+   "threads": 1,
+   "cjc_case": "dot_cjc",
+   "teacher": "julia",
+   "teacher_case": "dot_julia",
+   "cjc_med_s": 0.008262875,
+   "teacher_med_s": 0.0006992333333333333,
+   "ratio_med": 11.568765400985662,
+   "ratio_min": 9.548566063194961,
+   "ratio_max": 12.654239903842585,
+   "ratio_ci95": [
+    11.364929689996805,
+    12.598675692425036
+   ],
+   "cjc_allocs_per_call": "5",
+   "teacher_allocs_per_call": "na",
+   "cjc_output_stable": true,
+   "bits_equal_teacher": false,
+   "same_algorithm": false,
+   "verdict": "CJC slower"
+  },
+  {
+   "family": "matmul",
+   "n": 32,
+   "threads": 1,
+   "cjc_case": "matmul_cjc",
+   "teacher": "rust",
+   "teacher_case": "matmul_rust",
+   "cjc_med_s": 3.198183e-06,
+   "teacher_med_s": 5.193998e-05,
+   "ratio_med": 0.06171682604457934,
+   "ratio_min": 0.04956840669923172,
+   "ratio_max": 0.08826264482668379,
+   "ratio_ci95": [
+    0.06041762854541264,
+    0.06649045156877208
+   ],
+   "cjc_allocs_per_call": "8",
+   "teacher_allocs_per_call": "1",
+   "cjc_output_stable": true,
+   "bits_equal_teacher": true,
+   "same_algorithm": false,
+   "verdict": "CJC faster"
+  },
+  {
+   "family": "matmul",
+   "n": 32,
+   "threads": 1,
+   "cjc_case": "matmul_cjc",
+   "teacher": "julia",
+   "teacher_case": "matmul_julia",
+   "cjc_med_s": 3.469123e-06,
+   "teacher_med_s": 1.2126826722338205e-05,
+   "ratio_med": 0.2824825552829783,
+   "ratio_min": 0.17904883093532464,
+   "ratio_max": 0.31966985687944505,
+   "ratio_ci95": [
+    0.22870153040347502,
+    0.3063152756650154
+   ],
+   "cjc_allocs_per_call": "8",
+   "teacher_allocs_per_call": "na",
+   "cjc_output_stable": true,
+   "bits_equal_teacher": false,
+   "same_algorithm": false,
+   "verdict": "CJC faster"
+  },
+  {
+   "family": "matmul",
+   "n": 64,
+   "threads": 1,
+   "cjc_case": "matmul_cjc",
+   "teacher": "rust",
+   "teacher_case": "matmul_rust",
+   "cjc_med_s": 3.854364e-05,
+   "teacher_med_s": 0.0003517304,
+   "ratio_med": 0.11831036328601822,
+   "ratio_min": 0.094070149947264,
+   "ratio_max": 0.16504728130378188,
+   "ratio_ci95": [
+    0.09933508732824912,
+    0.1278115747240598
+   ],
+   "cjc_allocs_per_call": "8",
+   "teacher_allocs_per_call": "1",
+   "cjc_output_stable": true,
+   "bits_equal_teacher": true,
+   "same_algorithm": true,
+   "verdict": "CJC faster"
+  },
+  {
+   "family": "matmul",
+   "n": 64,
+   "threads": 1,
+   "cjc_case": "matmul_cjc",
+   "teacher": "julia",
+   "teacher_case": "matmul_julia",
+   "cjc_med_s": 3.805251e-05,
+   "teacher_med_s": 5.812441025641026e-05,
+   "ratio_med": 0.7102520129782207,
+   "ratio_min": 0.5303164411362563,
+   "ratio_max": 0.8700919248367339,
+   "ratio_ci95": [
+    0.6034626106647011,
+    0.8497691606987356
+   ],
+   "cjc_allocs_per_call": "8",
+   "teacher_allocs_per_call": "na",
+   "cjc_output_stable": true,
+   "bits_equal_teacher": false,
+   "same_algorithm": false,
+   "verdict": "within noise"
+  },
+  {
+   "family": "matmul",
+   "n": 128,
+   "threads": 1,
+   "cjc_case": "matmul_cjc",
+   "teacher": "rust",
+   "teacher_case": "matmul_rust",
+   "cjc_med_s": 0.0003305429,
+   "teacher_med_s": 0.003159153,
+   "ratio_med": 0.10217556872442096,
+   "ratio_min": 0.06529838960281643,
+   "ratio_max": 0.11344878918027969,
+   "ratio_ci95": [
+    0.08691661162818656,
+    0.10561093899463256
+   ],
+   "cjc_allocs_per_call": "8",
+   "teacher_allocs_per_call": "1",
+   "cjc_output_stable": true,
+   "bits_equal_teacher": false,
+   "same_algorithm": true,
+   "verdict": "CJC faster"
+  },
+  {
+   "family": "matmul",
+   "n": 128,
+   "threads": 1,
+   "cjc_case": "matmul_cjc",
+   "teacher": "julia",
+   "teacher_case": "matmul_julia",
+   "cjc_med_s": 0.000282566,
+   "teacher_med_s": 0.00023971719999999998,
+   "ratio_med": 1.0522897288814743,
+   "ratio_min": 0.909098041861153,
+   "ratio_max": 1.3266278832538652,
+   "ratio_ci95": [
+    0.9966493187951866,
+    1.1989594405407706
+   ],
+   "cjc_allocs_per_call": "8",
+   "teacher_allocs_per_call": "na",
+   "cjc_output_stable": true,
+   "bits_equal_teacher": false,
+   "same_algorithm": false,
+   "verdict": "within noise"
+  },
+  {
+   "family": "matmul",
+   "n": 256,
+   "threads": 1,
+   "cjc_case": "matmul_cjc",
+   "teacher": "rust",
+   "teacher_case": "matmul_rust",
+   "cjc_med_s": 0.001665657,
+   "teacher_med_s": 0.02384035,
+   "ratio_med": 0.07084238942404408,
+   "ratio_min": 0.06243471595900677,
+   "ratio_max": 0.08426867214214248,
+   "ratio_ci95": [
+    0.06686458538230253,
+    0.07176240428894831
+   ],
+   "cjc_allocs_per_call": "30",
+   "teacher_allocs_per_call": "1",
+   "cjc_output_stable": true,
+   "bits_equal_teacher": false,
+   "same_algorithm": false,
+   "verdict": "CJC faster"
+  },
+  {
+   "family": "matmul",
+   "n": 256,
+   "threads": 1,
+   "cjc_case": "matmul_cjc",
+   "teacher": "julia",
+   "teacher_case": "matmul_julia",
+   "cjc_med_s": 0.001750393,
+   "teacher_med_s": 0.0012841577777777777,
+   "ratio_med": 1.4926763679073638,
+   "ratio_min": 1.2223593465540454,
+   "ratio_max": 2.3163251833021556,
+   "ratio_ci95": [
+    1.3613930215536996,
+    1.5785398753791975
+   ],
+   "cjc_allocs_per_call": "30",
+   "teacher_allocs_per_call": "na",
+   "cjc_output_stable": true,
+   "bits_equal_teacher": false,
+   "same_algorithm": false,
+   "verdict": "CJC slower"
+  },
+  {
+   "family": "matmul",
+   "n": 512,
+   "threads": 1,
+   "cjc_case": "matmul_cjc",
+   "teacher": "julia",
+   "teacher_case": "matmul_julia",
+   "cjc_med_s": 0.01519515,
+   "teacher_med_s": 0.01021026,
+   "ratio_med": 1.58930834055524,
+   "ratio_min": 1.0774125730303699,
+   "ratio_max": 1.964054696166793,
+   "ratio_ci95": [
+    1.332274194691634,
+    1.9059211028906218
+   ],
+   "cjc_allocs_per_call": "46",
+   "teacher_allocs_per_call": "na",
+   "cjc_output_stable": true,
+   "bits_equal_teacher": false,
+   "same_algorithm": false,
+   "verdict": "CJC slower"
+  },
+  {
+   "family": "matmul",
+   "n": 512,
+   "threads": 4,
+   "cjc_case": "matmul_cjc",
+   "teacher": "julia",
+   "teacher_case": "matmul_julia",
+   "cjc_med_s": 0.008339833,
+   "teacher_med_s": 0.0075374,
+   "ratio_med": 1.114310549198613,
+   "ratio_min": 0.9094886759315111,
+   "ratio_max": 1.349601099121609,
+   "ratio_ci95": [
+    1.0313038978958262,
+    1.2505058348415519
+   ],
+   "cjc_allocs_per_call": "79",
+   "teacher_allocs_per_call": "na",
+   "cjc_output_stable": true,
+   "bits_equal_teacher": false,
+   "same_algorithm": false,
+   "verdict": "within noise"
+  },
+  {
+   "family": "dot",
+   "n": 1000,
+   "threads": 1,
+   "cjc_case": "dot_cjc",
+   "teacher": "rust",
+   "teacher_case": "dot_rust",
+   "cjc_med_s": 8.653846e-06,
+   "teacher_med_s": 1.95828e-06,
+   "ratio_med": 4.61557613059656,
+   "ratio_min": 4.125007137970231,
+   "ratio_max": 5.184977079405137,
+   "ratio_ci95": [
+    4.286868578548522,
+    5.057036077337054
+   ],
+   "cjc_allocs_per_call": "5",
+   "teacher_allocs_per_call": "1",
+   "cjc_output_stable": true,
+   "bits_equal_teacher": false,
+   "same_algorithm": false,
+   "verdict": "CJC slower"
+  },
+  {
+   "family": "dot",
+   "n": 1000,
+   "threads": 1,
+   "cjc_case": "dot_cjc",
+   "teacher": "julia",
+   "teacher_case": "dot_julia",
+   "cjc_med_s": 8.177205e-06,
+   "teacher_med_s": 3.689742410303588e-07,
+   "ratio_med": 22.831219171318725,
+   "ratio_min": 18.165317847317745,
+   "ratio_max": 32.65641164222589,
+   "ratio_ci95": [
+    20.626310229713198,
+    24.524392880285113
+   ],
+   "cjc_allocs_per_call": "5",
+   "teacher_allocs_per_call": "na",
+   "cjc_output_stable": true,
+   "bits_equal_teacher": false,
+   "same_algorithm": false,
+   "verdict": "CJC slower"
+  },
+  {
+   "family": "exp",
+   "n": 1000000,
+   "threads": 1,
+   "cjc_case": "exp_cjc",
+   "teacher": "rust",
+   "teacher_case": "exp_rust",
+   "cjc_med_s": 0.01601817,
+   "teacher_med_s": 0.0104633,
+   "ratio_med": 1.422584653025336,
+   "ratio_min": 1.3429313972195867,
+   "ratio_max": 2.028432472491843,
+   "ratio_ci95": [
+    1.3968516353342972,
+    1.5519166713494306
+   ],
+   "cjc_allocs_per_call": "1",
+   "teacher_allocs_per_call": "1",
+   "cjc_output_stable": true,
+   "bits_equal_teacher": false,
+   "same_algorithm": false,
+   "verdict": "CJC slower"
+  },
+  {
+   "family": "exp",
+   "n": 1000000,
+   "threads": 1,
+   "cjc_case": "exp_cjc",
+   "teacher": "julia",
+   "teacher_case": "exp_julia",
+   "cjc_med_s": 0.01690607,
+   "teacher_med_s": 0.012052,
+   "ratio_med": 1.476117979543446,
+   "ratio_min": 1.3502464321274477,
+   "ratio_max": 1.6440524785732575,
+   "ratio_ci95": [
+    1.455335096649433,
+    1.613420942128569
+   ],
+   "cjc_allocs_per_call": "1",
+   "teacher_allocs_per_call": "na",
+   "cjc_output_stable": true,
+   "bits_equal_teacher": false,
+   "same_algorithm": false,
+   "verdict": "CJC slower"
+  },
+  {
+   "family": "loop",
+   "n": 100000,
+   "threads": 1,
+   "cjc_case": "loop_lang_mir",
+   "teacher": "rust",
+   "teacher_case": "loop_rust",
+   "cjc_med_s": 0.0488816,
+   "teacher_med_s": 0.0001481731,
+   "ratio_med": 316.97649196337846,
+   "ratio_min": 291.93335989331473,
+   "ratio_max": 350.5888043535837,
+   "ratio_ci95": [
+    310.31641334723196,
+    338.1947375626005
+   ],
+   "cjc_allocs_per_call": "148",
+   "teacher_allocs_per_call": "1",
+   "cjc_output_stable": true,
+   "bits_equal_teacher": true,
+   "same_algorithm": true,
+   "verdict": "CJC slower"
+  },
+  {
+   "family": "loop",
+   "n": 100000,
+   "threads": 1,
+   "cjc_case": "loop_lang_mir",
+   "teacher": "julia",
+   "teacher_case": "loop_julia",
+   "cjc_med_s": 0.04707505,
+   "teacher_med_s": 0.00016055637583892618,
+   "ratio_med": 300.5389355433328,
+   "ratio_min": 274.4891511388048,
+   "ratio_max": 333.0894687392405,
+   "ratio_ci95": [
+    293.19950549473515,
+    307.11041240895037
+   ],
+   "cjc_allocs_per_call": "148",
+   "teacher_allocs_per_call": "na",
+   "cjc_output_stable": true,
+   "bits_equal_teacher": true,
+   "same_algorithm": false,
+   "verdict": "CJC slower"
+  },
+  {
+   "family": "loop",
+   "n": 100000,
+   "threads": 1,
+   "cjc_case": "loop_lang_eval",
+   "teacher": "rust",
+   "teacher_case": "loop_rust",
+   "cjc_med_s": 0.0989645,
+   "teacher_med_s": 0.0001537174,
+   "ratio_med": 638.1082859065115,
+   "ratio_min": 584.6108314671256,
+   "ratio_max": 723.1237322515213,
+   "ratio_ci95": [
+    592.2758627643498,
+    701.773190846202
+   ],
+   "cjc_allocs_per_call": "300090",
+   "teacher_allocs_per_call": "1",
+   "cjc_output_stable": true,
+   "bits_equal_teacher": true,
+   "same_algorithm": true,
+   "verdict": "CJC slower"
+  },
+  {
+   "family": "fib",
+   "n": 18,
+   "threads": 1,
+   "cjc_case": "fib_lang_mir",
+   "teacher": "rust",
+   "teacher_case": "fib_rust",
+   "cjc_med_s": 0.005284838,
+   "teacher_med_s": 9.757015e-06,
+   "ratio_med": 537.311828568798,
+   "ratio_min": 460.2745680689391,
+   "ratio_max": 619.8767917527023,
+   "ratio_ci95": [
+    503.1281535725574,
+    606.7358248781869
+   ],
+   "cjc_allocs_per_call": "8518",
+   "teacher_allocs_per_call": "1",
+   "cjc_output_stable": true,
+   "bits_equal_teacher": true,
+   "same_algorithm": true,
+   "verdict": "CJC slower"
+  },
+  {
+   "family": "fib",
+   "n": 18,
+   "threads": 1,
+   "cjc_case": "fib_lang_mir",
+   "teacher": "julia",
+   "teacher_case": "fib_julia",
+   "cjc_med_s": 0.005663863,
+   "teacher_med_s": 2.578903098868667e-05,
+   "ratio_med": 207.9012001532162,
+   "ratio_min": 177.1664478305099,
+   "ratio_max": 275.35386660467316,
+   "ratio_ci95": [
+    200.23660455739275,
+    252.9133816197145
+   ],
+   "cjc_allocs_per_call": "8518",
+   "teacher_allocs_per_call": "na",
+   "cjc_output_stable": true,
+   "bits_equal_teacher": true,
+   "same_algorithm": false,
+   "verdict": "CJC slower"
+  },
+  {
+   "family": "fib",
+   "n": 18,
+   "threads": 1,
+   "cjc_case": "fib_lang_eval",
+   "teacher": "rust",
+   "teacher_case": "fib_rust",
+   "cjc_med_s": 0.0432101,
+   "teacher_med_s": 1.023527e-05,
+   "ratio_med": 4081.472684286576,
+   "ratio_min": 3746.3969021607086,
+   "ratio_max": 4275.683479434515,
+   "ratio_ci95": [
+    3768.5104208251846,
+    4191.863121686926
+   ],
+   "cjc_allocs_per_call": "242526",
+   "teacher_allocs_per_call": "1",
+   "cjc_output_stable": true,
+   "bits_equal_teacher": true,
+   "same_algorithm": true,
+   "verdict": "CJC slower"
+  },
+  {
+   "family": "array write",
+   "n": 1000,
+   "threads": 1,
+   "cjc_case": "arrw_lang_mir",
+   "teacher": "rust",
+   "teacher_case": "arrw_rust",
+   "cjc_med_s": 0.03497775,
+   "teacher_med_s": 4.57917e-06,
+   "ratio_med": 7536.540464756715,
+   "ratio_min": 6810.246187906054,
+   "ratio_max": 8259.070509089459,
+   "ratio_ci95": [
+    7175.702271092837,
+    8188.14525893542
+   ],
+   "cjc_allocs_per_call": "4286",
+   "teacher_allocs_per_call": "10",
+   "cjc_output_stable": true,
+   "bits_equal_teacher": true,
+   "same_algorithm": true,
+   "verdict": "CJC slower"
+  },
+  {
+   "family": "array write",
+   "n": 1000,
+   "threads": 1,
+   "cjc_case": "arrw_lang_mir",
+   "teacher": "julia",
+   "teacher_case": "arrw_julia",
+   "cjc_med_s": 0.01652726,
+   "teacher_med_s": 2.1920783645655877e-05,
+   "ratio_med": 786.1327651012165,
+   "ratio_min": 559.4839481790988,
+   "ratio_max": 1287.711258127008,
+   "ratio_ci95": [
+    667.791112117013,
+    853.7983998445696
+   ],
+   "cjc_allocs_per_call": "4286",
+   "teacher_allocs_per_call": "na",
+   "cjc_output_stable": true,
+   "bits_equal_teacher": true,
+   "same_algorithm": false,
+   "verdict": "CJC slower"
+  },
+  {
+   "family": "array write",
+   "n": 4000,
+   "threads": 1,
+   "cjc_case": "arrw_lang_mir",
+   "teacher": "rust",
+   "teacher_case": "arrw_rust",
+   "cjc_med_s": 0.2891753,
+   "teacher_med_s": 7.853831e-06,
+   "ratio_med": 36078.367359827316,
+   "ratio_min": 34057.97482152263,
+   "ratio_max": 40780.16958703101,
+   "ratio_ci95": [
+    35142.64978281884,
+    40427.84051746676
+   ],
+   "cjc_allocs_per_call": "16288",
+   "teacher_allocs_per_call": "12",
+   "cjc_output_stable": true,
+   "bits_equal_teacher": true,
+   "same_algorithm": true,
+   "verdict": "CJC slower"
+  },
+  {
+   "family": "array write",
+   "n": 4000,
+   "threads": 1,
+   "cjc_case": "arrw_lang_mir",
+   "teacher": "julia",
+   "teacher_case": "arrw_julia",
+   "cjc_med_s": 0.2955453,
+   "teacher_med_s": 8.059870820668693e-05,
+   "ratio_med": 3246.520637608698,
+   "ratio_min": 2614.223551153813,
+   "ratio_max": 3826.7306990125826,
+   "ratio_ci95": [
+    3142.1697718165383,
+    3826.3080478562088
+   ],
+   "cjc_allocs_per_call": "16288",
+   "teacher_allocs_per_call": "na",
+   "cjc_output_stable": true,
+   "bits_equal_teacher": true,
+   "same_algorithm": false,
+   "verdict": "CJC slower"
+  },
+  {
+   "family": "array write",
+   "n": 4000,
+   "threads": 1,
+   "cjc_case": "arrw_lang_eval",
+   "teacher": "rust",
+   "teacher_case": "arrw_rust",
+   "cjc_med_s": 0.2853708,
+   "teacher_med_s": 8.39298e-06,
+   "ratio_med": 36023.184328435964,
+   "ratio_min": 18504.990331729427,
+   "ratio_max": 41308.402974867095,
+   "ratio_ci95": [
+    21372.85594239673,
+    39989.049556449354
+   ],
+   "cjc_allocs_per_call": "32140",
+   "teacher_allocs_per_call": "12",
+   "cjc_output_stable": true,
+   "bits_equal_teacher": true,
+   "same_algorithm": true,
+   "verdict": "CJC slower"
+  },
+  {
+   "family": "tensor write",
+   "n": 4000,
+   "threads": 1,
+   "cjc_case": "tset_lang_mir",
+   "teacher": "rust",
+   "teacher_case": "arrw_rust",
+   "cjc_med_s": 0.0184283,
+   "teacher_med_s": 8.197969e-06,
+   "ratio_med": 2309.922843756505,
+   "ratio_min": 1883.4315869033867,
+   "ratio_max": 2630.6256965685225,
+   "ratio_ci95": [
+    1944.6979456692236,
+    2416.94009821213
+   ],
+   "cjc_allocs_per_call": "72310",
+   "teacher_allocs_per_call": "12",
+   "cjc_output_stable": true,
+   "bits_equal_teacher": true,
+   "same_algorithm": true,
+   "verdict": "CJC slower"
+  },
+  {
+   "family": "chain a*b+c-d",
+   "n": 1000,
+   "threads": 1,
+   "cjc_case": "chain_cjc",
+   "teacher": "rust",
+   "teacher_case": "chain_rust",
+   "cjc_med_s": 3.427928e-06,
+   "teacher_med_s": 6.388686e-07,
+   "ratio_med": 5.233115229015795,
+   "ratio_min": 5.006702520550843,
+   "ratio_max": 6.534976814102045,
+   "ratio_ci95": [
+    5.118128506026337,
+    5.79649424248143
+   ],
+   "cjc_allocs_per_call": "19",
+   "teacher_allocs_per_call": "1",
+   "cjc_output_stable": true,
+   "bits_equal_teacher": true,
+   "same_algorithm": true,
+   "verdict": "CJC slower"
+  },
+  {
+   "family": "chain a*b+c-d",
+   "n": 1000,
+   "threads": 1,
+   "cjc_case": "chain_cjc",
+   "teacher": "julia",
+   "teacher_case": "chain_julia",
+   "cjc_med_s": 2.664405e-06,
+   "teacher_med_s": 6.237523393636931e-06,
+   "ratio_med": 0.4438484077342715,
+   "ratio_min": 0.281966931559785,
+   "ratio_max": 0.6439570237279659,
+   "ratio_ci95": [
+    0.39925581358787193,
+    0.5158763604085684
+   ],
+   "cjc_allocs_per_call": "19",
+   "teacher_allocs_per_call": "na",
+   "cjc_output_stable": true,
+   "bits_equal_teacher": true,
+   "same_algorithm": false,
+   "verdict": "CJC faster"
+  },
+  {
+   "family": "chain a*b+c-d",
+   "n": 1000000,
+   "threads": 1,
+   "cjc_case": "chain_cjc",
+   "teacher": "rust",
+   "teacher_case": "chain_rust",
+   "cjc_med_s": 0.01116358,
+   "teacher_med_s": 0.003880206,
+   "ratio_med": 2.8770585891573797,
+   "ratio_min": 2.7222260348753777,
+   "ratio_max": 3.4349992040866533,
+   "ratio_ci95": [
+    2.7982762206831797,
+    3.037231560718869
+   ],
+   "cjc_allocs_per_call": "19",
+   "teacher_allocs_per_call": "1",
+   "cjc_output_stable": true,
+   "bits_equal_teacher": true,
+   "same_algorithm": true,
+   "verdict": "CJC slower"
+  },
+  {
+   "family": "chain a*b+c-d",
+   "n": 1000000,
+   "threads": 1,
+   "cjc_case": "chain_cjc",
+   "teacher": "julia",
+   "teacher_case": "chain_julia",
+   "cjc_med_s": 0.01010305,
+   "teacher_med_s": 0.0034662894736842108,
+   "ratio_med": 2.8577417077262957,
+   "ratio_min": 2.3623537004629456,
+   "ratio_max": 2.9934749123552904,
+   "ratio_ci95": [
+    2.694053679240535,
+    2.94992101451495
+   ],
+   "cjc_allocs_per_call": "19",
+   "teacher_allocs_per_call": "na",
+   "cjc_output_stable": true,
+   "bits_equal_teacher": true,
+   "same_algorithm": false,
+   "verdict": "CJC slower"
+  }
+ ],
+ "memory": [
+  {
+   "case": "arrw_lang_mir",
+   "n": 1000,
+   "allocs": 4286,
+   "bytes": 72365847,
+   "peak": 177403
+  },
+  {
+   "case": "arrw_lang_mir",
+   "n": 2000,
+   "allocs": 8287,
+   "bytes": 288698303,
+   "peak": 323131
+  },
+  {
+   "case": "arrw_lang_mir",
+   "n": 4000,
+   "allocs": 16288,
+   "bytes": 1153363215,
+   "peak": 614587
+  },
+  {
+   "case": "arrw_lang_eval",
+   "n": 4000,
+   "allocs": 32140,
+   "bytes": 1153363950,
+   "peak": 601335
+  },
+  {
+   "case": "arrw_rust",
+   "n": 4000,
+   "allocs": 12,
+   "bytes": 65512,
+   "peak": 32776
+  },
+  {
+   "case": "tset_lang_mir",
+   "n": 1000,
+   "allocs": 18310,
+   "bytes": 8625238,
+   "peak": 54177
+  },
+  {
+   "case": "tset_lang_mir",
+   "n": 2000,
+   "allocs": 36310,
+   "bytes": 33217238,
+   "peak": 78177
+  },
+  {
+   "case": "tset_lang_mir",
+   "n": 4000,
+   "allocs": 72310,
+   "bytes": 130401238,
+   "peak": 126177
+  },
+  {
+   "case": "tset_lang_eval",
+   "n": 4000,
+   "allocs": 80146,
+   "bytes": 130393365,
+   "peak": 111755
+  },
+  {
+   "case": "chain_cjc",
+   "n": 1000000,
+   "allocs": 19,
+   "bytes": 24000248,
+   "peak": 24000192
+  },
+  {
+   "case": "chain_rust",
+   "n": 1000000,
+   "allocs": 1,
+   "bytes": 8000000,
+   "peak": 8000000
+  },
+  {
+   "case": "tape_cjc",
+   "n": 100000,
+   "allocs": 1859,
+   "bytes": 163274558,
+   "peak": 83236942
+  },
+  {
+   "case": "loop_lang_mir",
+   "n": 100000,
+   "allocs": 148,
+   "bytes": 12751,
+   "peak": 10712
+  },
+  {
+   "case": "loop_lang_eval",
+   "n": 100000,
+   "allocs": 300090,
+   "bytes": 313578,
+   "peak": 13547
+  },
+  {
+   "case": "fib_lang_mir",
+   "n": 18,
+   "allocs": 8518,
+   "bytes": 620253,
+   "peak": 14162
+  },
+  {
+   "case": "fib_lang_eval",
+   "n": 18,
+   "allocs": 242526,
+   "bytes": 29950945,
+   "peak": 73190
+  },
+  {
+   "case": "sum_cjc",
+   "n": 1000000,
+   "allocs": 2,
+   "bytes": 16,
+   "peak": 16
+  },
+  {
+   "case": "dot_cjc",
+   "n": 1000000,
+   "allocs": 5,
+   "bytes": 16000024,
+   "peak": 16000000
+  },
+  {
+   "case": "matmul_cjc",
+   "n": 256,
+   "allocs": 109,
+   "bytes": 1110894,
+   "peak": 1110040
+  }
+ ]
+}

@@ -19,6 +19,7 @@ cjc-repro = { path = "../../crates/cjc-repro" }
 cjc-parser = { path = "../../crates/cjc-parser" }
 cjc-mir-exec = { path = "../../crates/cjc-mir-exec" }
 cjc-eval = { path = "../../crates/cjc-eval" }
+cjc-ad = { path = "../../crates/cjc-ad" }
 
 # Same release settings as the root workspace (Cargo.toml:158-160), so CJC's kernels are
 # compiled here exactly as they are in the shipped binary.

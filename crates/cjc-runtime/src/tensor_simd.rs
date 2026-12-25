@@ -20,6 +20,8 @@
 //! On non-x86_64 platforms or CPUs without AVX2, all functions fall back to
 //! scalar implementations that produce identical results.
 
+use crate::tensor_arith::Side;
+
 /// Runtime check for AVX2 support.
 #[cfg(target_arch = "x86_64")]
 #[inline]
@@ -37,7 +39,7 @@ pub fn has_avx2() -> bool {
 // ── Element-wise binary operations ──────────────────────────────────────────
 
 /// Dispatch tag for SIMD-able binary operations.
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BinOp {
     Add,
     Sub,
@@ -183,6 +185,62 @@ unsafe fn avx2_binop<const OP: u8>(a: &[f64], b: &[f64], out: &mut [f64]) {
             _       => a[i] / b[i],
         };
         i += 1;
+    }
+}
+
+// ── The same operations, writing into an operand ───────────────────────────
+
+/// `out[i] = out[i] ⊕ other[i]` when `side` is `Left`, `out[i] = other[i] ⊕ out[i]` when `out` is
+/// the right operand. The same bits as [`simd_binop`].
+pub fn binop_assign(out: &mut [f64], other: &[f64], op: BinOp, side: Side) {
+    assert_eq!(out.len(), other.len(), "binop_assign: lengths differ");
+    if out.len() < PARALLEL_THRESHOLD {
+        return assign_unit(out, other, op, side);
+    }
+    let units = crate::schedule::Partition::new(out.len(), 4096);
+    crate::schedule::for_each_unit(&units, out, |unit, slice| {
+        assign_unit(slice, &other[units.range(unit)], op, side);
+    });
+}
+
+/// `x[i] = x[i] ⊕ s`, or `s ⊕ x[i]` when the number is the left operand.
+pub fn number_assign(x: &mut [f64], s: f64, op: BinOp, number_side: Side) {
+    match (op, number_side) {
+        (BinOp::Add, _) => x.iter_mut().for_each(|x| *x += s),
+        (BinOp::Mul, _) => x.iter_mut().for_each(|x| *x *= s),
+        (BinOp::Sub, Side::Right) => x.iter_mut().for_each(|x| *x -= s),
+        (BinOp::Sub, Side::Left) => x.iter_mut().for_each(|x| *x = s - *x),
+        (BinOp::Div, Side::Right) => x.iter_mut().for_each(|x| *x /= s),
+        (BinOp::Div, Side::Left) => x.iter_mut().for_each(|x| *x = s / *x),
+    }
+}
+
+fn assign_unit(out: &mut [f64], other: &[f64], op: BinOp, side: Side) {
+    #[cfg(target_arch = "x86_64")]
+    if has_avx2() {
+        // SAFETY: the CPU has AVX2, and the function is otherwise safe code.
+        return unsafe { assign_avx2(out, other, op, side) };
+    }
+    assign_loop(out, other, op, side)
+}
+
+/// The plain loop, compiled with AVX2 allowed. Rust never merges `*` and `+` into an FMA.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn assign_avx2(out: &mut [f64], other: &[f64], op: BinOp, side: Side) {
+    assign_loop(out, other, op, side)
+}
+
+#[inline(always)]
+fn assign_loop(out: &mut [f64], other: &[f64], op: BinOp, side: Side) {
+    let pairs = out.iter_mut().zip(other);
+    match (op, side) {
+        (BinOp::Add, _) => pairs.for_each(|(x, y)| *x += y),
+        (BinOp::Mul, _) => pairs.for_each(|(x, y)| *x *= y),
+        (BinOp::Sub, Side::Left) => pairs.for_each(|(x, y)| *x -= y),
+        (BinOp::Sub, Side::Right) => pairs.for_each(|(x, y)| *x = y - *x),
+        (BinOp::Div, Side::Left) => pairs.for_each(|(x, y)| *x /= y),
+        (BinOp::Div, Side::Right) => pairs.for_each(|(x, y)| *x = y / *x),
     }
 }
 

@@ -1,0 +1,11 @@
+fn leak(n: i64) -> i64 {
+    let mut i = 0;
+    while i < n {
+        let m = Map.new();
+        m.insert("data", Tensor.zeros([1000]));
+        m.insert("self", m);
+        i = i + 1;
+    }
+    i
+}
+print(leak(20000));

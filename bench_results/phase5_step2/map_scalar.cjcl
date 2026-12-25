@@ -1,0 +1,7 @@
+fn f(n: i64) -> i64 {
+    let m = Map.new();
+    let mut i = 0;
+    while i < n { m.insert(i % 100, i); i = i + 1; }
+    m.len()
+}
+print(f(600000));

@@ -88,8 +88,7 @@ use cjc_cana::features::{CanaFeatures, FnFeatures};
 use cjc_cana::pressure::PressurePredictor;
 use cjc_mir::MirProgram;
 use cjc_nss::{
-    adapt_mir_trace_to_cluster_trajectory, MirAdapterConfig, MirTraceEvent, NodeId, NssSeed,
-    PressureKind,
+    final_pressures, MirAdapterConfig, MirTraceEvent, NodeId, NssSeed, PressureKind,
 };
 
 /// Threshold for `identify_structural_hot_kernels`: a function is
@@ -256,37 +255,25 @@ impl NssPressurePredictor {
             ..Default::default()
         };
 
-        // 4. Run through NSS's adapter. On error (only possible if our
+        // 4. Aggregate as NSS's adapter does, keeping only the last tick: it is the most "settled"
+        //    aggregation across all per-function events. On error (only possible if our
         //    synthesis violates a contract), return empty rather than
         //    panic — the call site interprets empty as "no adjustment."
-        let Ok(adapter_out) = adapt_mir_trace_to_cluster_trajectory(&events, &cfg) else {
+        let Ok(last) = final_pressures(&events, &cfg) else {
             return BTreeMap::new();
         };
 
-        // 5. The trajectory's last state holds the aggregated pressures.
-        //    Use the LAST tick because that's the most "settled"
-        //    aggregation across all per-function events.
-        //    `ClusterTrajectory::last_state` returns Option<&ClusterSystemState>.
-        let Some(last_state) = adapter_out.trajectory.last_state() else {
-            return BTreeMap::new();
-        };
-
-        // 6. For each function, find its NodeId's pressure of the
-        //    requested kind. Clamp to [0, 1] (the adapter can emit
-        //    above 1 for over-saturated dimensions; we normalize for
-        //    the [0, 1] PressurePredictor trait contract).
+        // 5. Each function's pressure of the requested kind; a function without an event in the
+        //    last tick has none. Clamp to [0, 1]: the adapter can go above 1 for over-saturated
+        //    dimensions, and the PressurePredictor contract does not allow that.
         let mut result = BTreeMap::new();
         for (fname, node_idx) in &node_assignments {
-            let node_id = NodeId(*node_idx);
-            if let Some(node_state) = last_state.nodes.get(&node_id) {
-                let magnitude = node_state
-                    .pressures
-                    .get(kind)
-                    .map(|p| p.magnitude)
-                    .unwrap_or(0.0);
-                let normalized = magnitude.clamp(0.0, 1.0);
-                result.insert(fname.clone(), normalized);
-            }
+            let magnitude = last
+                .get(&NodeId(*node_idx))
+                .and_then(|pressures| pressures.get(kind))
+                .map(|p| p.magnitude)
+                .unwrap_or(0.0);
+            result.insert(fname.clone(), magnitude.clamp(0.0, 1.0));
         }
         result
     }
@@ -456,10 +443,7 @@ impl RecordedPressurePredictor {
             n_blocks,
             ..Default::default()
         };
-        let Ok(adapter_out) = adapt_mir_trace_to_cluster_trajectory(&self.events, &cfg) else {
-            return BTreeMap::new();
-        };
-        let Some(last_state) = adapter_out.trajectory.last_state() else {
+        let Ok(last) = final_pressures(&self.events, &cfg) else {
             return BTreeMap::new();
         };
         let mut result = BTreeMap::new();
@@ -469,15 +453,12 @@ impl RecordedPressurePredictor {
             if !features.per_fn.contains_key(fname) {
                 continue;
             }
-            let node_id = NodeId(*node_idx);
-            if let Some(node_state) = last_state.nodes.get(&node_id) {
-                let magnitude = node_state
-                    .pressures
-                    .get(kind)
-                    .map(|p| p.magnitude)
-                    .unwrap_or(0.0);
-                result.insert(fname.clone(), magnitude.clamp(0.0, 1.0));
-            }
+            let magnitude = last
+                .get(&NodeId(*node_idx))
+                .and_then(|pressures| pressures.get(kind))
+                .map(|p| p.magnitude)
+                .unwrap_or(0.0);
+            result.insert(fname.clone(), magnitude.clamp(0.0, 1.0));
         }
         result
     }

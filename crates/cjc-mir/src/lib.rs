@@ -13,6 +13,7 @@
 
 pub mod cfg;
 pub mod dominators;
+pub mod egraph_pass;
 pub mod escape;
 pub mod fusion_rewrite;
 pub mod inspect;
@@ -21,6 +22,8 @@ pub mod monomorph;
 pub mod nogc_verify;
 pub mod optimize;
 pub mod reduction;
+pub mod regalloc;
+pub mod regcode;
 pub mod ssa;
 pub mod ssa_loop_overlay;
 pub mod ssa_optimize;

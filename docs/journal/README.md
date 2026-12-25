@@ -59,3 +59,18 @@ not copied, and an interview version that serves as the answer key for the learn
 | [0050](0050-ad-as-transform.md) | AD as a compiler transform: design only, not now | 2026-12-21 | C-67 |
 | [0051](0051-autodiff-spec.md) | the autodiff specification, one row per op | 2026-12-21 | C-68 |
 | [0052](0052-scholium-jobs-closed.md) | Scholium jobs 0001-0003 closed; per-kind gate checks | 2026-12-21 | C-69 |
+| [0053](0053-rewrite-contract.md) | the rewrite contract; no signaling NaNs | 2026-12-21 | C-70 |
+| [0054](0054-egraph-core.md) | CJC's own e-graph | 2026-12-21 | C-71 |
+| [0055](0055-egraph-pass.md) | the egraph pass, R1-R15 by equality saturation | 2026-12-22 | C-72 |
+| [0056](0056-rewrite-certificates.md) | certificates for the rewrite rules (Z3, Lean, Scholium job 0008) | 2026-12-22 | C-73 |
+| [0057](0057-egraph-properties.md) | the Kani properties, as property tests | 2026-12-22 | C-74 |
+| [0058](0058-adt-exhaustiveness.md) | unit variants in eval (F1), Maranget exhaustiveness, typed indices | 2026-12-22 | C-75, C-76 |
+| [0059](0059-measured-again.md) | performance measured again; the gap list refreshed | 2026-12-23 | C-77, C-78 |
+| [0060](0060-writes-in-place.md) | element writes in place; a map cannot contain itself | 2026-12-23 | C-79 to C-81 |
+| [0061](0061-memoize-keys.md) | `@memoize` returned another function's result | 2026-12-24 | C-82 |
+| [0062](0062-recursion-limit.md) | deep recursion stops with an error instead of a crash | 2026-12-24 | C-83 |
+| [0063](0063-register-code.md) | register code for numeric functions, with a linear-scan allocator | 2026-12-24 | C-84 |
+| [0064](0064-planner-scaling.md) | the optimizer's planner no longer grows with the fourth power of the program | 2026-12-24 | C-85 |
+| [0065](0065-cheap-tensor-operations.md) | a tensor operation allocates twice, not ten times | 2026-12-24 | C-86 |
+| [0066](0066-fewer-small-allocations.md) | fewer small allocations, and three memory ideas not built | 2026-12-24 | C-87 |
+| [0067](0067-accuracy-bounds.md) | how wrong can `matmul`, `dot`, `sum` and `exp` be? | 2026-12-24 | C-88 |

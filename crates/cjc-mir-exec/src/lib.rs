@@ -30,6 +30,7 @@
 //! | [`lower_to_mir`] | Lower AST to MIR for inspection |
 //! | [`run_program_instrumented`] | Option B PR 1: same as `run_program_with_executor` but additionally returns a `Vec<MirTraceEvent>` recorded by the [`trace`] module. Empty until PRs 2-4 wire instrumentation sites. |
 
+mod regexec;
 pub mod trace;
 pub use trace::{with_trace, TraceCollector};
 
@@ -48,6 +49,18 @@ use cjc_mir::*;
 use cjc_repro::Rng;
 use cjc_runtime::{GcHeap, Tensor, Value};
 use cjc_vizor::dispatch as vizor_dispatch;
+
+/// The operator as a tensor kernel, if tensors have it.
+fn tensor_op(op: BinOp) -> Option<cjc_runtime::tensor_simd::BinOp> {
+    use cjc_runtime::tensor_simd::BinOp as Kernel;
+    match op {
+        BinOp::Add => Some(Kernel::Add),
+        BinOp::Sub => Some(Kernel::Sub),
+        BinOp::Mul => Some(Kernel::Mul),
+        BinOp::Div => Some(Kernel::Div),
+        _ => None,
+    }
+}
 
 // ---------------------------------------------------------------------------
 // Error type
@@ -195,6 +208,14 @@ fn value_eq(a: &Value, b: &Value) -> bool {
 // MIR Executor
 // ---------------------------------------------------------------------------
 
+/// What `call_function` must do for a decorated function once its result is known.
+struct DecoratedCall {
+    /// `@trace`: the function's name.
+    traced_name: Option<String>,
+    /// `@memoize`: where to store the result. `None` if an argument cannot be part of a key.
+    memo_key: Option<[u8; 32]>,
+}
+
 /// MIR register-machine executor for CJC programs (v2 executor).
 ///
 /// Interpret a lowered [`MirProgram`] by walking MIR statements and
@@ -271,6 +292,10 @@ pub struct MirExecutor {
     pub arena_alloc_count: u64,
     /// Snap memoization cache: SHA-256 hash of (fn_name, args) → cached result.
     memo_cache: BTreeMap<[u8; 32], Value>,
+    /// Function calls active now, and the most allowed; the next one is `E8003`.
+    call_depth: usize,
+    max_call_depth: usize,
+    register_code: RegisterCode,
     /// Import-gated library set (e.g. "vizor").
     libraries_enabled: std::collections::BTreeSet<String>,
     /// Tier-0 inline cache: builtin name -> which satellite dispatcher
@@ -310,6 +335,8 @@ pub struct MirExecutor {
     /// statement; the uninstrumented fast path is a single predictable
     /// branch.
     trace_enabled: bool,
+    /// The buffer of [`Self::take_qualified`], kept between calls.
+    qualified: String,
     /// Option B: function name → NSS node index, in MIR program order
     /// — the same deterministic assignment `NssPressurePredictor`
     /// builds at predict time, so recorded `block_id`s line up with
@@ -514,6 +541,26 @@ fn method_alloc_bytes(receiver: &Value, method: &str, args: &[Value]) -> u64 {
     }
 }
 
+// Shared by the interpreter and the register code, so that their errors cannot differ.
+
+fn division_by_zero() -> MirExecError {
+    MirExecError::Coded(cjc_diag::ErrorCode::E8002, "division by zero".to_string())
+}
+
+fn modulo_by_zero() -> MirExecError {
+    MirExecError::Runtime("modulo by zero".to_string())
+}
+
+/// Register code for the functions that qualify (see [`cjc_mir::regcode`]).
+#[derive(Default)]
+struct RegisterCode {
+    /// Every function runs in the tree interpreter.
+    off: bool,
+    funcs: Vec<cjc_mir::regcode::Func>,
+    index: BTreeMap<String, usize>,
+    stack: regexec::Stack,
+}
+
 impl MirExecutor {
     /// Create a new MIR executor with the given deterministic RNG seed.
     ///
@@ -537,11 +584,15 @@ impl MirExecutor {
             current_fn: None,
             arena_alloc_count: 0,
             memo_cache: BTreeMap::new(),
+            call_depth: 0,
+            max_call_depth: cjc_runtime::call_stack::MAX_CALL_DEPTH,
+            register_code: RegisterCode::default(),
             libraries_enabled: std::collections::BTreeSet::new(),
             call_cache: BTreeMap::new(),
             frame: Vec::new(),
             frame_stack: Vec::new(),
             trace_enabled: false,
+            qualified: String::new(),
             trace_node_ids: BTreeMap::new(),
             trace_instr_count: 0,
             trace_fp_ops: 0,
@@ -759,10 +810,11 @@ impl MirExecutor {
     /// builtin (`cjc_runtime::builtins::OWNED_ARG_BUILTINS`) and `x` is a
     /// variable passed exactly once as a bare argument.
     ///
-    /// Semantics are identical to `cjc-eval`'s `try_assign_move`. The
-    /// sibling arguments are evaluated left to right, then `x` is moved
-    /// out of its binding (leaving `Void`) into the argument vector so the
-    /// builtin's `Rc::make_mut` sees refcount 1 and mutates in place. On
+    /// Semantics are identical to `cjc-eval`'s `try_assign_move`. All
+    /// arguments are evaluated left to right. If `x` still holds the array
+    /// it had in its argument position, its handle is dropped (leaving
+    /// `Void`) so the builtin's `Rc::make_mut` sees refcount 1 and mutates
+    /// in place; if a later argument changed `x`, nothing is dropped. On
     /// success the result is written back to `x`; on failure the argument
     /// is restored before the error propagates. No user code runs in
     /// between, so the placeholder is unobservable.
@@ -805,18 +857,20 @@ impl MirExecutor {
         }
 
         let mut vals: Vec<Value> = Vec::with_capacity(args.len());
-        for (i, arg) in args.iter().enumerate() {
-            if i == pos {
-                vals.push(Value::Void); // filled by the move below
-            } else {
-                match self.eval_expr(arg) {
-                    Ok(v) => vals.push(v),
-                    Err(e) => return Some(Err(e)), // binding untouched
-                }
+        for arg in args {
+            match self.eval_expr(arg) {
+                Ok(v) => vals.push(v),
+                Err(e) => return Some(Err(e)),
             }
         }
-        let binding = self.binding_mut(&target.kind)?;
-        vals[pos] = std::mem::replace(binding, Value::Void);
+        // Drop the binding's handle, unless a later argument gave `x` another value.
+        let moved = match self.binding_mut(&target.kind) {
+            Some(binding) if cjc_runtime::builtins::is_same_array(binding, &vals[pos]) => {
+                *binding = Value::Void;
+                true
+            }
+            _ => false,
+        };
 
         self.trace_builtin_call(fname, &vals);
         match cjc_runtime::builtins::dispatch_builtin_owned(fname, &mut vals) {
@@ -827,8 +881,10 @@ impl MirExecutor {
             }
             outcome => {
                 // Restore before propagating so the binding is intact.
-                if let Some(binding) = self.binding_mut(&target.kind) {
-                    *binding = std::mem::replace(&mut vals[pos], Value::Void);
+                if moved {
+                    if let Some(binding) = self.binding_mut(&target.kind) {
+                        *binding = std::mem::replace(&mut vals[pos], Value::Void);
+                    }
                 }
                 Some(Err(MirExecError::Runtime(match outcome {
                     Err(msg) => msg,
@@ -836,6 +892,53 @@ impl MirExecutor {
                 })))
             }
         }
+    }
+
+    /// Fast path for `t = t.set(indices, value)`, for the same variable `t` on both sides: writes
+    /// through the variable, so the buffer is copied only if something else shares it. Without
+    /// it the call holds a second handle, and every write copies the whole tensor.
+    ///
+    /// As in [`Self::eval_call`], the arguments are evaluated before `t` is read, so they may even
+    /// assign `t`. A failed write leaves `t` unchanged. Traces do not move: `set` has no entry in
+    /// [`method_tensor_fp_work`] or [`method_alloc_bytes`].
+    ///
+    /// Returns `None`, having evaluated nothing, when the pattern does not apply. The same as
+    /// `cjc-eval`'s `try_tensor_set`.
+    fn try_tensor_set(&mut self, target: &MirExpr, value: &MirExpr) -> Option<MirExecResult> {
+        let MirExprKind::Call { callee, args } = &value.kind else { return None };
+        let MirExprKind::Field { object, name } = &callee.kind else { return None };
+        if name != "set" {
+            return None;
+        }
+        let var = match (&object.kind, &target.kind) {
+            (MirExprKind::Var(a), MirExprKind::Var(t)) if a == t => a,
+            (MirExprKind::VarLocal { slot: a, name }, MirExprKind::VarLocal { slot: t, .. }) if a == t => name,
+            _ => return None,
+        };
+        // `eval_call` prefers a function called `<var>.set`; leave that, and any receiver that
+        // is not a tensor, to it.
+        if !matches!(self.binding_mut(&target.kind), Some(Value::Tensor(_)))
+            || self.functions.contains_key(&format!("{var}.set"))
+        {
+            return None;
+        }
+        Some(self.tensor_set(target, object, args))
+    }
+
+    fn tensor_set(&mut self, target: &MirExpr, object: &MirExpr, args: &[MirExpr]) -> MirExecResult {
+        let args = args.iter().map(|a| self.eval_expr(a)).collect::<Result<Vec<_>, _>>()?;
+        if let Some(Value::Tensor(_)) = self.binding_mut(&target.kind) {
+            let (indices, val) = self.tensor_set_args(&args)?;
+            if let Some(Value::Tensor(t)) = self.binding_mut(&target.kind) {
+                t.set(&indices, val)?;
+            }
+            return Ok(Value::Void);
+        }
+        // An argument assigned something else to the variable: the ordinary path from here.
+        let receiver = self.eval_expr(object)?;
+        let val = self.dispatch_method(receiver, "set", args)?;
+        self.exec_assign(target, val)?;
+        Ok(Value::Void)
     }
 
     // -- Program execution --------------------------------------------------
@@ -873,6 +976,11 @@ impl MirExecutor {
             }
         }
 
+        // A new definition may change what a memoized function returns.
+        if program.functions.iter().any(|f| f.name != "__main") {
+            self.memo_cache.clear();
+        }
+
         // Register all functions and struct defs
         // P1-5: Store as Rc to avoid cloning bodies on every call.
         for func in &program.functions {
@@ -882,6 +990,15 @@ impl MirExecutor {
         for sd in &program.struct_defs {
             self.struct_defs.insert(sd.name.clone(), sd.clone());
         }
+
+        // Not when tracing: the events describe the interpreter's statements.
+        let code = &mut self.register_code;
+        code.funcs = if code.off || self.trace_enabled {
+            Vec::new()
+        } else {
+            cjc_mir::regcode::compile(self.functions.values().map(|f| &**f))
+        };
+        code.index = code.funcs.iter().enumerate().map(|(i, f)| (f.name.clone(), i)).collect();
 
         // Execute __main
         let main_fn = self.functions.get("__main").cloned();
@@ -1338,6 +1455,9 @@ impl MirExecutor {
                 if let Some(result) = self.try_assign_move(target, value) {
                     return result;
                 }
+                if let Some(result) = self.try_tensor_set(target, value) {
+                    return result;
+                }
                 let val = self.eval_expr(value)?;
                 self.exec_assign(target, val)?;
                 Ok(Value::Void)
@@ -1753,6 +1873,15 @@ impl MirExecutor {
             }
         }
 
+        // The operands are given away, so that a temporary can receive the result.
+        let (lv, rv) = match tensor_op(op) {
+            Some(op) => match cjc_runtime::tensor_arith::values(lv, rv, op) {
+                Ok(result) => return Ok(Value::Tensor(result?)),
+                Err(operands) => operands,
+            },
+            None => (lv, rv),
+        };
+
         match (&lv, &rv) {
             // NA propagation: any operation involving NA returns NA,
             // except == and != which return false/true respectively (SQL semantics).
@@ -1825,55 +1954,9 @@ impl MirExecutor {
                     "cannot apply `{op}` to Complex values"
                 ))),
             },
-            (Value::Tensor(a), Value::Tensor(b)) => match op {
-                BinOp::Add => Ok(Value::Tensor(a.add(b)?)),
-                BinOp::Sub => Ok(Value::Tensor(a.sub(b)?)),
-                BinOp::Mul => Ok(Value::Tensor(a.mul_elem(b)?)),
-                BinOp::Div => Ok(Value::Tensor(a.div_elem(b)?)),
-                _ => Err(MirExecError::Runtime(format!(
-                    "cannot apply `{op}` to Tensor values"
-                ))),
-            },
-            // Tensor x Float (scalar broadcast)
-            (Value::Tensor(t), Value::Float(s)) => match op {
-                BinOp::Mul => Ok(Value::Tensor(t.scalar_mul(*s))),
-                BinOp::Div => Ok(Value::Tensor(t.map(|x| x / *s))),
-                BinOp::Add => Ok(Value::Tensor(t.map(|x| x + *s))),
-                BinOp::Sub => Ok(Value::Tensor(t.map(|x| x - *s))),
-                _ => Err(MirExecError::Runtime(format!(
-                    "cannot apply `{op}` to Tensor and Float"
-                ))),
-            },
-            // Float x Tensor (scalar broadcast)
-            (Value::Float(s), Value::Tensor(t)) => match op {
-                BinOp::Mul => Ok(Value::Tensor(t.scalar_mul(*s))),
-                BinOp::Add => Ok(Value::Tensor(t.map(|x| *s + x))),
-                BinOp::Sub => Ok(Value::Tensor(t.map(|x| *s - x))),
-                BinOp::Div => Ok(Value::Tensor(t.map(|x| *s / x))),
-                _ => Err(MirExecError::Runtime(format!(
-                    "cannot apply `{op}` to Float and Tensor"
-                ))),
-            },
-            // Tensor x Int (scalar broadcast, promote to float)
-            (Value::Tensor(t), Value::Int(s)) => match op {
-                BinOp::Mul => Ok(Value::Tensor(t.scalar_mul(*s as f64))),
-                BinOp::Div => Ok(Value::Tensor(t.map(|x| x / *s as f64))),
-                BinOp::Add => Ok(Value::Tensor(t.map(|x| x + *s as f64))),
-                BinOp::Sub => Ok(Value::Tensor(t.map(|x| x - *s as f64))),
-                _ => Err(MirExecError::Runtime(format!(
-                    "cannot apply `{op}` to Tensor and Int"
-                ))),
-            },
-            // Int x Tensor (scalar broadcast, promote to float)
-            (Value::Int(s), Value::Tensor(t)) => match op {
-                BinOp::Mul => Ok(Value::Tensor(t.scalar_mul(*s as f64))),
-                BinOp::Add => Ok(Value::Tensor(t.map(|x| *s as f64 + x))),
-                BinOp::Sub => Ok(Value::Tensor(t.map(|x| *s as f64 - x))),
-                BinOp::Div => Ok(Value::Tensor(t.map(|x| *s as f64 / x))),
-                _ => Err(MirExecError::Runtime(format!(
-                    "cannot apply `{op}` to Int and Tensor"
-                ))),
-            },
+            (Value::Tensor(_), Value::Tensor(_)) => Err(MirExecError::Runtime(format!(
+                "cannot apply `{op}` to Tensor values"
+            ))),
             // Structural equality for records and structs.
             (
                 Value::Struct {
@@ -1907,10 +1990,7 @@ impl MirExecutor {
             BinOp::Mul => Ok(Value::Int(a.wrapping_mul(b))),
             BinOp::Div => {
                 if b == 0 {
-                    Err(MirExecError::Coded(
-                        cjc_diag::ErrorCode::E8002,
-                        "division by zero".to_string(),
-                    ))
+                    Err(division_by_zero())
                 } else {
                     // Wrapping, like `+ - *`: `i64::MIN / -1` would otherwise panic.
                     Ok(Value::Int(a.wrapping_div(b)))
@@ -1918,7 +1998,7 @@ impl MirExecutor {
             }
             BinOp::Mod => {
                 if b == 0 {
-                    Err(MirExecError::Runtime("modulo by zero".to_string()))
+                    Err(modulo_by_zero())
                 } else {
                     Ok(Value::Int(a.wrapping_rem(b)))
                 }
@@ -2078,11 +2158,14 @@ impl MirExecutor {
                 if let MirExprKind::Var(obj_name) | MirExprKind::VarLocal { name: obj_name, .. } =
                     &object.kind
                 {
-                    let qualified = format!("{obj_name}.{name}");
+                    let qualified = self.take_qualified(obj_name, name);
                     if self.is_known_builtin(&qualified) || self.functions.contains_key(&qualified)
                     {
-                        return self.dispatch_call(&qualified, arg_vals);
+                        let result = self.dispatch_call(&qualified, arg_vals);
+                        self.qualified = qualified;
+                        return result;
                     }
+                    self.qualified = qualified;
                 }
                 // Instance method
                 let obj_val = self.eval_expr(object)?;
@@ -2105,6 +2188,18 @@ impl MirExecutor {
                 }
             }
         }
+    }
+
+    /// `owner.method`, to look up a function of that name. Give it back with
+    /// `self.qualified = name`, so that the next call allocates nothing. A nested call finds an
+    /// empty buffer.
+    fn take_qualified(&mut self, owner: &str, method: &str) -> String {
+        let mut name = std::mem::take(&mut self.qualified);
+        name.clear();
+        name.push_str(owner);
+        name.push('.');
+        name.push_str(method);
+        name
     }
 
     fn is_known_builtin(&self, name: &str) -> bool {
@@ -2481,6 +2576,13 @@ impl MirExecutor {
             }
         }
 
+        self.dispatch_builtin_call(name, args)
+    }
+
+    /// Kept out of [`Self::dispatch_call`]: this function's locals take up to 58 KB of stack in a
+    /// debug build, and every nested user call would hold them.
+    #[inline(never)]
+    fn dispatch_builtin_call(&mut self, name: &str, args: Vec<Value>) -> MirExecResult {
         // Option B (Phase A1): FP-heavy tensor builtins (`matmul`,
         // `dot`, `sum`, ...) perform element-wise FP work the scalar
         // binop counter cannot see — account it pre-dispatch. Placed
@@ -2840,13 +2942,14 @@ impl MirExecutor {
                     }
                 };
                 let fn_args = args[1..].to_vec();
-                let key_tuple = Value::Tuple(Rc::new(args.clone()));
-                let key_hash = cjc_snap::snap(&key_tuple).content_hash;
-                if let Some(cached) = self.memo_cache.get(&key_hash) {
+                let key = cjc_snap::memo_key(&fn_name, &fn_args);
+                if let Some(cached) = key.as_ref().and_then(|k| self.memo_cache.get(k)) {
                     return Ok(cached.clone());
                 }
                 let result = self.dispatch_call(&fn_name, fn_args)?;
-                self.memo_cache.insert(key_hash, result.clone());
+                if let Some(key) = key {
+                    self.memo_cache.insert(key, result.clone());
+                }
                 return Ok(result);
             }
             // TidyView Phase 1: read_csv / write_csv
@@ -4352,19 +4455,7 @@ impl MirExecutor {
                 Ok(Value::Tensor(t.sum_axis(axis)?))
             }
             (Value::Tensor(t), "set") => {
-                if args.len() != 2 {
-                    return Err(MirExecError::Runtime(
-                        "set requires 2 arguments: indices and value".to_string(),
-                    ));
-                }
-                let indices = self.value_to_usize_vec(&args[0])?;
-                let val = match &args[1] {
-                    Value::Float(f) => *f,
-                    Value::Int(i) => *i as f64,
-                    _ => return Err(MirExecError::Runtime(
-                        "set value must be a number".to_string(),
-                    )),
-                };
+                let (indices, val) = self.tensor_set_args(&args)?;
                 let mut t_mut = t.clone();
                 t_mut.set(&indices, val)?;
                 Ok(Value::Tensor(t_mut))
@@ -5329,7 +5420,8 @@ impl MirExecutor {
                         "Map.insert requires 2 args: key, value".into(),
                     ));
                 }
-                m.borrow_mut().insert(args[0].clone(), args[1].clone());
+                cjc_runtime::det_map::insert_acyclic(m, args[0].clone(), args[1].clone())
+                    .map_err(MirExecError::Runtime)?;
                 Ok(Value::Void)
             }
             (Value::Map(m), "get") => {
@@ -5368,7 +5460,8 @@ impl MirExecutor {
                         "Set.add requires 1 arg: value".into(),
                     ));
                 }
-                m.borrow_mut().insert(args[0].clone(), Value::Void);
+                cjc_runtime::det_map::insert_acyclic(m, args[0].clone(), Value::Void)
+                    .map_err(MirExecError::Runtime)?;
                 Ok(Value::Void)
             }
             (Value::Map(m), "to_array") => Ok(Value::Array(Rc::new(m.borrow().keys()))),
@@ -5808,12 +5901,16 @@ impl MirExecutor {
             }
 
             (Value::Struct { name: sname, .. }, _) => {
-                let qualified = format!("{sname}.{method}");
-                if self.functions.contains_key(&qualified) {
+                let qualified = self.take_qualified(sname, method);
+                let known = self.functions.contains_key(&qualified);
+                if known {
                     let mut full_args = vec![receiver.clone()];
                     full_args.extend(args);
-                    self.call_function(&qualified, &full_args)
+                    let result = self.call_function(&qualified, &full_args);
+                    self.qualified = qualified;
+                    result
                 } else {
+                    self.qualified = qualified;
                     Err(MirExecError::Runtime(format!(
                         "no method `{method}` on struct `{sname}`"
                     )))
@@ -5854,7 +5951,49 @@ impl MirExecutor {
         }
     }
 
+    /// Change the limit on nested calls, for an embedder that runs programs on a small stack.
+    /// The default is [`cjc_runtime::call_stack::MAX_CALL_DEPTH`].
+    pub fn set_max_call_depth(&mut self, limit: usize) {
+        self.max_call_depth = limit;
+    }
+
+    /// Whether the next [`Self::exec`] compiles numeric functions to register code (the default).
+    /// Results, errors and output are the same without it.
+    pub fn set_register_code(&mut self, on: bool) {
+        self.register_code.off = !on;
+    }
+
+    /// The functions that the last [`Self::exec`] compiled to register code, sorted.
+    pub fn compiled_functions(&self) -> impl Iterator<Item = &str> {
+        self.register_code.index.keys().map(String::as_str)
+    }
+
+    /// Run `name` as register code, if it was compiled and the arguments have the declared types.
+    /// This call is already counted in `call_depth`.
+    fn run_register_code(&mut self, name: &str, args: &[Value]) -> Option<MirExecResult> {
+        let code = &mut self.register_code;
+        let entry = *code.index.get(name)?;
+        let func = &code.funcs[entry];
+        let args = regexec::encode(func, args)?;
+        let result =
+            regexec::run(&code.funcs, entry, &args, &mut code.stack, self.call_depth, self.max_call_depth);
+        Some(result.map(|bits| regexec::decode(func.ret, bits)))
+    }
+
     fn call_function(&mut self, name: &str, args: &[Value]) -> MirExecResult {
+        if self.call_depth >= self.max_call_depth {
+            return Err(MirExecError::Coded(
+                cjc_diag::ErrorCode::E8003,
+                cjc_runtime::call_stack::depth_error(name, self.max_call_depth),
+            ));
+        }
+        self.call_depth += 1;
+        let result = self.run_function(name, args);
+        self.call_depth -= 1;
+        result
+    }
+
+    fn run_function(&mut self, name: &str, args: &[Value]) -> MirExecResult {
         // P1-2: Tail-call trampoline. The first call to call_function sets up
         // a scope and executes the body. If the body ends with a self-tail-call,
         // the current scope is reused (params rebound) and execution restarts
@@ -5872,8 +6011,16 @@ impl MirExecutor {
         // order / FP / RNG change (DETERMINISM_CONTRACT.md).
         let mut current_name: Cow<'_, str> = Cow::Borrowed(name);
         let mut current_args: Cow<'_, [Value]> = Cow::Borrowed(args);
+        // Decorated functions that ended in a tail call and still wait for their result.
+        let mut waiting: Vec<DecoratedCall> = Vec::new();
 
         loop {
+            if let Some(result) = self.run_register_code(&current_name, &current_args) {
+                let result = result?;
+                self.finish_decorated(waiting, &result);
+                return Ok(result);
+            }
+
             let func = self.functions.get(current_name.as_ref()).cloned().ok_or_else(|| {
                 MirExecError::Runtime(format!("undefined function `{}`", current_name))
             })?;
@@ -5911,10 +6058,14 @@ impl MirExecutor {
             let has_memoize = func.decorators.iter().any(|d| d == "memoize");
             let has_trace = func.decorators.iter().any(|d| d == "trace");
 
-            if has_memoize {
-                let key_tuple = Value::Tuple(Rc::new(current_args.to_vec()));
-                let key_hash = cjc_snap::snap(&key_tuple).content_hash;
-                if let Some(cached) = self.memo_cache.get(&key_hash) {
+            // The key is taken before the call, which may change a map in the arguments.
+            let memo_key = if has_memoize {
+                cjc_snap::memo_key(&current_name, &current_args)
+            } else {
+                None
+            };
+            if let Some(key) = &memo_key {
+                if let Some(cached) = self.memo_cache.get(key).cloned() {
                     if has_trace {
                         let args_str: Vec<String> =
                             current_args.iter().map(|a| format!("{a:?}")).collect();
@@ -5925,7 +6076,8 @@ impl MirExecutor {
                             cached
                         ));
                     }
-                    return Ok(cached.clone());
+                    self.finish_decorated(waiting, &cached);
+                    return Ok(cached);
                 }
             }
 
@@ -5937,6 +6089,12 @@ impl MirExecutor {
                     current_name,
                     args_str.join(", ")
                 ));
+            }
+            if has_trace || memo_key.is_some() {
+                waiting.push(DecoratedCall {
+                    traced_name: has_trace.then(|| current_name.to_string()),
+                    memo_key,
+                });
             }
 
             self.push_scope();
@@ -6052,20 +6210,21 @@ impl MirExecutor {
             }
             self.current_fn = prev_fn;
 
-            // --- Decorator: @trace — log exit ---
-            if has_trace {
-                self.output
-                    .push(format!("[trace] {}() => {:?}", current_name, result));
-            }
-
-            // --- Decorator: @memoize — store result in cache ---
-            if has_memoize {
-                let key_tuple = Value::Tuple(Rc::new(args.to_vec()));
-                let key_hash = cjc_snap::snap(&key_tuple).content_hash;
-                self.memo_cache.insert(key_hash, result.clone());
-            }
-
+            self.finish_decorated(waiting, &result);
             return Ok(result);
+        }
+    }
+
+    /// Log the exit and store the result of each decorated call, innermost first. A tail call's
+    /// result is its caller's result, so one value serves the whole chain.
+    fn finish_decorated(&mut self, calls: Vec<DecoratedCall>, result: &Value) {
+        for call in calls.into_iter().rev() {
+            if let Some(name) = call.traced_name {
+                self.output.push(format!("[trace] {name}() => {result:?}"));
+            }
+            if let Some(key) = call.memo_key {
+                self.memo_cache.insert(key, result.clone());
+            }
         }
     }
 
@@ -6180,6 +6339,21 @@ impl MirExecutor {
 
     // -- Assignment ---------------------------------------------------------
 
+    /// The variable that `x[i] = ..` or `x.f = ..` writes to, in place. A clone here would be a
+    /// second handle, and copy-on-write would then copy the whole value on every write.
+    /// A `VarLocal` lives in its frame slot; the scope chain is its fallback when no frame is active.
+    fn assigned_object(&mut self, object: &MirExpr) -> Result<&mut Value, MirExecError> {
+        let (MirExprKind::Var(name) | MirExprKind::VarLocal { name, .. }) = &object.kind else {
+            return Err(MirExecError::Runtime("invalid assignment target".to_string()));
+        };
+        if self.binding_mut(&object.kind).is_some() {
+            return Ok(self.binding_mut(&object.kind).expect("checked above"));
+        }
+        self.lookup_mut(name)
+            .ok_or_else(|| MirExecError::Runtime(format!("undefined variable `{name}`")))
+    }
+
+
     fn exec_assign(&mut self, target: &MirExpr, val: Value) -> Result<(), MirExecError> {
         match &target.kind {
             // Tier-0 perf (T0-b Stage 5a): single source of truth.
@@ -6202,106 +6376,43 @@ impl MirExecutor {
                 }
             }
             MirExprKind::Field { object, name } => {
-                // After Tier-0 perf slot-resolution (T0-b Stage 3), local
-                // variables are emitted as `VarLocal { slot, name }` and
-                // their VALUES live in the call frame, NOT the named scope
-                // chain. The pre-fix path used `lookup(name)` which only
-                // walks scopes, so any field-assign on a slot-resolved
-                // local (`let mut b = a; b.x = 99`) panicked with
-                // "undefined variable `b`". Fix: read via slot-first /
-                // name-fallback (see `read_var_value` helper) and write
-                // back to whichever storage held the value.
-                let field_name = name.clone();
-                let (obj_name, mut obj_val, slot_hint) = match &object.kind {
-                    MirExprKind::Var(n) => {
-                        let v = self.lookup(n).cloned().ok_or_else(|| {
-                            MirExecError::Runtime(format!("undefined variable `{n}`"))
-                        })?;
-                        (n.clone(), v, None)
-                    }
-                    MirExprKind::VarLocal { slot, name: n } => {
-                        let v = self
-                            .frame_get(*slot)
-                            .cloned()
-                            .or_else(|| self.lookup(n).cloned())
-                            .ok_or_else(|| {
-                                MirExecError::Runtime(format!("undefined variable `{n}`"))
-                            })?;
-                        (n.clone(), v, Some(*slot))
-                    }
-                    _ => {
-                        return Err(MirExecError::Runtime(
-                            "complex field assignment not supported".to_string(),
-                        ));
-                    }
-                };
-                match &mut obj_val {
-                    Value::Struct {
-                        name: struct_name,
-                        fields,
-                    } => {
-                        // Enforce record immutability at runtime.
-                        if let Some(sd) = self.struct_defs.get(struct_name.as_str()) {
-                            if sd.is_record {
-                                return Err(MirExecError::Runtime(format!(
-                                    "cannot assign to field `{}` of record `{}`: records are immutable",
-                                    field_name, struct_name
-                                )));
-                            }
-                        }
-                        fields.insert(field_name, val);
-                    }
-                    _ => {
+                if !matches!(object.kind, MirExprKind::Var(_) | MirExprKind::VarLocal { .. }) {
+                    return Err(MirExecError::Runtime(
+                        "complex field assignment not supported".to_string(),
+                    ));
+                }
+                // Enforce record immutability at runtime.
+                if let Value::Struct { name: struct_name, .. } = self.assigned_object(object)? {
+                    let struct_name = struct_name.clone();
+                    if self.struct_defs.get(&struct_name).is_some_and(|sd| sd.is_record) {
                         return Err(MirExecError::Runtime(format!(
-                            "cannot assign field on {}",
-                            obj_val.type_name()
+                            "cannot assign to field `{name}` of record `{struct_name}`: records are immutable",
                         )));
                     }
                 }
-                // Write back: prefer the frame slot when this object came
-                // from one; fall back to named scope (covers top-level
-                // bindings, lambda-lifted closures, and any future
-                // construct whose `VarLocal.name` lives in scope only).
-                if let Some(slot) = slot_hint {
-                    if self.frame_set(slot, obj_val.clone()) {
-                        return Ok(());
+                match self.assigned_object(object)? {
+                    Value::Struct { fields, .. } => {
+                        fields.insert(name.clone(), val);
+                        Ok(())
                     }
+                    other => Err(MirExecError::Runtime(format!(
+                        "cannot assign field on {}",
+                        other.type_name()
+                    ))),
                 }
-                self.assign(&obj_name, obj_val)
             }
             MirExprKind::Index { object, index } => {
-                // Same slot-vs-scope fix as the `Field` branch above —
-                // `arr[i] = v` on a slot-resolved local needs frame reads
-                // and frame writes, not just `lookup`/`assign` by name.
                 let idx = self.eval_expr(index)?;
                 let idx = match idx {
                     Value::Int(i) => i as usize,
                     _ => return Err(MirExecError::Runtime("index must be Int".to_string())),
                 };
-                let (obj_name, mut obj_val, slot_hint) = match &object.kind {
-                    MirExprKind::Var(n) => {
-                        let v = self.lookup(n).cloned().ok_or_else(|| {
-                            MirExecError::Runtime(format!("undefined variable `{n}`"))
-                        })?;
-                        (n.clone(), v, None)
-                    }
-                    MirExprKind::VarLocal { slot, name: n } => {
-                        let v = self
-                            .frame_get(*slot)
-                            .cloned()
-                            .or_else(|| self.lookup(n).cloned())
-                            .ok_or_else(|| {
-                                MirExecError::Runtime(format!("undefined variable `{n}`"))
-                            })?;
-                        (n.clone(), v, Some(*slot))
-                    }
-                    _ => {
-                        return Err(MirExecError::Runtime(
-                            "complex index assignment not supported".to_string(),
-                        ));
-                    }
-                };
-                match &mut obj_val {
+                if !matches!(object.kind, MirExprKind::Var(_) | MirExprKind::VarLocal { .. }) {
+                    return Err(MirExecError::Runtime(
+                        "complex index assignment not supported".to_string(),
+                    ));
+                }
+                match self.assigned_object(object)? {
                     Value::Array(arr) => {
                         if idx >= arr.len() {
                             return Err(MirExecError::Coded(
@@ -6312,21 +6423,15 @@ impl MirExecutor {
                                 ),
                             ));
                         }
+                        // Copies only if another handle to the array exists.
                         Rc::make_mut(arr)[idx] = val;
+                        Ok(())
                     }
-                    _ => {
-                        return Err(MirExecError::Runtime(format!(
-                            "cannot index-assign on {}",
-                            obj_val.type_name()
-                        )));
-                    }
+                    other => Err(MirExecError::Runtime(format!(
+                        "cannot index-assign on {}",
+                        other.type_name()
+                    ))),
                 }
-                if let Some(slot) = slot_hint {
-                    if self.frame_set(slot, obj_val.clone()) {
-                        return Ok(());
-                    }
-                }
-                self.assign(&obj_name, obj_val)
             }
             _ => Err(MirExecError::Runtime(
                 "invalid assignment target".to_string(),
@@ -6335,6 +6440,21 @@ impl MirExecutor {
     }
 
     // -- Value conversion helpers -------------------------------------------
+
+    /// The checked arguments of `t.set(indices, value)`.
+    fn tensor_set_args(&self, args: &[Value]) -> Result<(Vec<usize>, f64), MirExecError> {
+        if args.len() != 2 {
+            return Err(MirExecError::Runtime(
+                "set requires 2 arguments: indices and value".to_string(),
+            ));
+        }
+        let indices = self.value_to_usize_vec(&args[0])?;
+        match &args[1] {
+            Value::Float(f) => Ok((indices, *f)),
+            Value::Int(i) => Ok((indices, *i as f64)),
+            _ => Err(MirExecError::Runtime("set value must be a number".to_string())),
+        }
+    }
 
     fn value_to_shape(&self, val: &Value) -> Result<Vec<usize>, MirExecError> {
         match val {
@@ -6614,7 +6734,11 @@ fn cana_pinn_v2_plan_for(
     let features = cjc_cana::analyze_program(mir).features;
     let cost_model = cjc_cana::pinn_cost_model::PinnPhysicalCostModel::new(
         cjc_cana::LinearCostModel::trained(),
-        cjc_cana_nss::NssPressurePredictor::default(),
+        cjc_cana::pressure::PredictOnce::new(
+            cjc_cana_nss::NssPressurePredictor::default(),
+            mir,
+            &features,
+        ),
     )
     .with_thermal_head(head.clone());
     let ranker = cjc_cana::pass_ranker::PassRanker::new(
@@ -6692,20 +6816,12 @@ pub fn run_program_optimized_pinn_v2_with_executor(
 /// `cjc-cana-nss::tests::thermal_aware_composes_with_empty_predictor_as_noop`.
 fn cana_thermal_aware_plan_for(mir: &cjc_mir::MirProgram) -> cjc_mir::optimize::PassPlan {
     let features = cjc_cana::analyze_program(mir).features;
-    let cost_model = cjc_cana::thermal_cost_model::ThermalAwareCostModel::new(
+    let report = cjc_cana::thermal_cost_model::rank_thermal_aware(
         cjc_cana::LinearCostModel::trained(),
         cjc_cana_nss::NssPressurePredictor::default(),
+        mir,
+        &features,
     );
-    // §19: use PerPassLegalityGate (CF/DCE/LICM unconditionally; CSE/SR
-    // only when strict_count == 0). Matches the gate that the convenience
-    // constructors (`default_ranker`, `trained_ranker`) now use, ensuring
-    // `cjcl run --mir-opt` and `cjcl run --thermal-aware` produce
-    // consistent legality verdicts.
-    let ranker = cjc_cana::pass_ranker::PassRanker::new(
-        cost_model,
-        cjc_cana::legality::PerPassLegalityGate::new(),
-    );
-    let report = ranker.rank(mir, &features);
     cjc_cana::pass_ranker::pass_plan_from(&report.sequence)
 }
 
@@ -6917,6 +7033,35 @@ pub fn run_program_monomorphized_with_executor(
     let (monomorphized, _report) = cjc_mir::monomorph::monomorphize_program(&mir);
 
     let mut optimized = cjc_mir::optimize::optimize_program(&monomorphized);
+    cjc_mir::escape::annotate_program(&mut optimized);
+
+    let mut executor = MirExecutor::new(seed);
+    executor.scan_ast_imports(program);
+    let result = executor.exec(&optimized)?;
+    Ok((result, executor))
+}
+
+/// [`run_program_monomorphized_with_executor`] with one explicit pass list for every
+/// function instead of [`cjc_mir::optimize::DEFAULT_PASS_SEQUENCE`]. For differential
+/// tests of optimizer passes (DAPP Phase 4: the `"egraph"` pass against
+/// `"strength_reduce"`, ADR-0062).
+pub fn run_program_with_passes_with_executor(
+    program: &cjc_ast::Program,
+    seed: u64,
+    passes: &[&str],
+) -> Result<(Value, MirExecutor), MirExecError> {
+    let mut ast_lowering = cjc_hir::AstLowering::new();
+    let hir = ast_lowering.lower_program(program);
+    let mut hir_to_mir = cjc_mir::HirToMir::new();
+    let mir = hir_to_mir.lower_program(&hir);
+    let (monomorphized, _report) = cjc_mir::monomorph::monomorphize_program(&mir);
+
+    let list: Vec<String> = passes.iter().map(|p| p.to_string()).collect();
+    let mut plan = cjc_mir::optimize::PassPlan::empty();
+    for f in &monomorphized.functions {
+        plan = plan.with_function(f.name.clone(), list.clone());
+    }
+    let mut optimized = cjc_mir::optimize::optimize_program_with_plan(&monomorphized, &plan);
     cjc_mir::escape::annotate_program(&mut optimized);
 
     let mut executor = MirExecutor::new(seed);

@@ -245,6 +245,19 @@ pub fn is_snappable(value: &Value) -> bool {
     }
 }
 
+/// The memoization key of the call `name(args)`, for `@memoize` and `memo_call` in both executors.
+///
+/// Returns `None` if an argument cannot be encoded (a function, for example); such a call must
+/// not be cached.
+pub fn memo_key(name: &str, args: &[Value]) -> Option<[u8; 32]> {
+    if !args.iter().all(is_snappable) {
+        return None;
+    }
+    let mut call = vec![Value::String(std::rc::Rc::new(name.to_string()))];
+    call.extend_from_slice(args);
+    Some(snap(&Value::Tuple(std::rc::Rc::new(call))).content_hash)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

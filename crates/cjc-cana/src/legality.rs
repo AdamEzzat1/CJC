@@ -23,7 +23,7 @@
 //! the signal the gate needs. Passing both lets us avoid recomputing the
 //! reduction analysis from `&MirProgram` on every verify() call.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use cjc_mir::MirProgram;
 
@@ -141,6 +141,20 @@ pub trait LegalityGate {
     ) -> LegalityVerdict;
 }
 
+/// Whether the program has a function of this name. The ranker asks about one function at a time,
+/// where building a set of all names would cost far more than looking through them.
+fn function_lookup<'a>(
+    program: &'a MirProgram,
+    sequence: &PassSequence,
+) -> impl Fn(&str) -> bool + 'a {
+    let names: Option<BTreeSet<&str>> = (sequence.per_function.len() > 8)
+        .then(|| program.functions.iter().map(|f| f.name.as_str()).collect());
+    move |name| match &names {
+        Some(names) => names.contains(name),
+        None => program.functions.iter().any(|f| f.name == name),
+    }
+}
+
 // ---------------------------------------------------------------------------
 // DefaultLegalityGate — conservative Phase-1 default
 // ---------------------------------------------------------------------------
@@ -172,11 +186,10 @@ impl LegalityGate for DefaultLegalityGate {
         }
 
         let mut violations = Vec::new();
-        let known_fns: std::collections::BTreeSet<&str> =
-            program.functions.iter().map(|f| f.name.as_str()).collect();
+        let is_known = function_lookup(program, sequence);
 
         for (fname, proposed) in sequence.iter() {
-            if !known_fns.contains(fname) {
+            if !is_known(fname) {
                 violations.push(LegalityViolation::UnknownFunction {
                     function: fname.to_string(),
                     proposed: proposed.clone(),
@@ -367,11 +380,10 @@ impl LegalityGate for PerPassLegalityGate {
         }
 
         let mut violations = Vec::new();
-        let known_fns: std::collections::BTreeSet<&str> =
-            program.functions.iter().map(|f| f.name.as_str()).collect();
+        let is_known = function_lookup(program, sequence);
 
         for (fname, proposed) in sequence.iter() {
-            if !known_fns.contains(fname) {
+            if !is_known(fname) {
                 violations.push(LegalityViolation::UnknownFunction {
                     function: fname.to_string(),
                     proposed: proposed.clone(),

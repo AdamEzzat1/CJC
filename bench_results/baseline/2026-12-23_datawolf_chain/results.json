@@ -1,0 +1,338 @@
+{
+ "env_start": {
+  "date": "2026-12-23T17:08:36",
+  "machine": "datawolf",
+  "os": "Windows-10-10.0.26300-SP0",
+  "cpu": "11th Gen Intel(R) Core(TM) i7-11390H @ 3.40GHz",
+  "cores_logical": 8,
+  "cpu_clock_mhz_current_max": "3418/3418",
+  "cpu_load_pct": "35",
+  "power_plan": "Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)",
+  "thermal_zone": "unavailable without admin: Access denied",
+  "competing_processes": "none",
+  "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)",
+  "julia": "julia version 1.10.13",
+  "cjc_commit": "dc7ef1c924617ea61eef7a48e01ad9419e097943",
+  "cjc_crates_dirty": false,
+  "cjc_thread_policy": "fixed per row (CJC_BENCH_THREADS, adaptive off; CJC_BLAS_THREADS for Julia): 1 unless the row says otherwise",
+  "build_profile": "release, lto = true, codegen-units = 1 (same as root Cargo.toml:158-160); target x86_64 baseline (no target-cpu)"
+ },
+ "env_end": {
+  "date": "2026-12-23T17:10:12",
+  "machine": "datawolf",
+  "os": "Windows-10-10.0.26300-SP0",
+  "cpu": "11th Gen Intel(R) Core(TM) i7-11390H @ 3.40GHz",
+  "cores_logical": 8,
+  "cpu_clock_mhz_current_max": "3418/3418",
+  "cpu_load_pct": "60",
+  "power_plan": "Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)",
+  "thermal_zone": "unavailable without admin: Access denied",
+  "competing_processes": "none",
+  "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)",
+  "julia": "julia version 1.10.13",
+  "cjc_commit": "dc7ef1c924617ea61eef7a48e01ad9419e097943",
+  "cjc_crates_dirty": false,
+  "cjc_thread_policy": "fixed per row (CJC_BENCH_THREADS, adaptive off; CJC_BLAS_THREADS for Julia): 1 unless the row says otherwise",
+  "build_profile": "release, lto = true, codegen-units = 1 (same as root Cargo.toml:158-160); target x86_64 baseline (no target-cpu)"
+ },
+ "rounds": 7,
+ "sessions": 1,
+ "aa_start": {
+  "sum_rust@1000000": {
+   "median_ratio": 1.0118395852813187,
+   "min": 0.9570116579969774,
+   "max": 1.16459128712054,
+   "ci95": [
+    0.9751167724335664,
+    1.093745351297853
+   ],
+   "deterministic_output": true
+  },
+  "matmul_cjc@128": {
+   "median_ratio": 0.9449743867865924,
+   "min": 0.868638478422475,
+   "max": 1.0719752975829782,
+   "ci95": [
+    0.9032721574661354,
+    1.024297922545822
+   ],
+   "deterministic_output": true
+  }
+ },
+ "aa_starts": [
+  {
+   "sum_rust@1000000": {
+    "median_ratio": 1.0118395852813187,
+    "min": 0.9570116579969774,
+    "max": 1.16459128712054,
+    "ci95": [
+     0.9751167724335664,
+     1.093745351297853
+    ],
+    "deterministic_output": true
+   },
+   "matmul_cjc@128": {
+    "median_ratio": 0.9449743867865924,
+    "min": 0.868638478422475,
+    "max": 1.0719752975829782,
+    "ci95": [
+     0.9032721574661354,
+     1.024297922545822
+    ],
+    "deterministic_output": true
+   }
+  }
+ ],
+ "aa_end": {
+  "sum_rust@1000000": {
+   "median_ratio": 0.9980535776898589,
+   "min": 0.8996529613397227,
+   "max": 1.0810334880928314,
+   "ci95": [
+    0.9303710266299171,
+    1.0760536498745727
+   ],
+   "deterministic_output": true
+  },
+  "matmul_cjc@128": {
+   "median_ratio": 1.0690782028353252,
+   "min": 0.8671833957645226,
+   "max": 1.1045027009015909,
+   "ci95": [
+    0.9241537685844664,
+    1.0927654030653706
+   ],
+   "deterministic_output": true
+  }
+ },
+ "noise_floor": 0.16459128712053994,
+ "results": [
+  {
+   "family": "chain a*b+c-d",
+   "n": 1000,
+   "threads": 1,
+   "cjc_case": "chain_cjc",
+   "teacher": "rust",
+   "teacher_case": "chain_rust",
+   "cjc_med_s": 2.697789e-06,
+   "teacher_med_s": 5.327734e-07,
+   "ratio_med": 5.580084134247675,
+   "ratio_min": 4.243015030160041,
+   "ratio_max": 6.165858272333462,
+   "ratio_ci95": [
+    4.509002931695862,
+    5.86108905172725
+   ],
+   "cjc_allocs_per_call": "19",
+   "teacher_allocs_per_call": "1",
+   "cjc_output_stable": true,
+   "bits_equal_teacher": true,
+   "same_algorithm": true,
+   "verdict": "CJC slower"
+  },
+  {
+   "family": "chain a*b+c-d",
+   "n": 1000,
+   "threads": 1,
+   "cjc_case": "chain_cjc",
+   "teacher": "julia",
+   "teacher_case": "chain_julia",
+   "cjc_med_s": 3.41827e-06,
+   "teacher_med_s": 5.9313166868331315e-06,
+   "ratio_med": 0.6171487165048362,
+   "ratio_min": 0.4279875731617401,
+   "ratio_max": 0.8027474970022533,
+   "ratio_ci95": [
+    0.4498268795480145,
+    0.6990857904232515
+   ],
+   "cjc_allocs_per_call": "19",
+   "teacher_allocs_per_call": "na",
+   "cjc_output_stable": true,
+   "bits_equal_teacher": true,
+   "same_algorithm": false,
+   "verdict": "CJC faster"
+  },
+  {
+   "family": "chain a*b+c-d",
+   "n": 1000000,
+   "threads": 1,
+   "cjc_case": "chain_cjc",
+   "teacher": "rust",
+   "teacher_case": "chain_rust",
+   "cjc_med_s": 0.01287602,
+   "teacher_med_s": 0.005122964,
+   "ratio_med": 2.7318384954641295,
+   "ratio_min": 2.4141454048867024,
+   "ratio_max": 3.0330457618477347,
+   "ratio_ci95": [
+    2.644239992597001,
+    2.945550125790046
+   ],
+   "cjc_allocs_per_call": "19",
+   "teacher_allocs_per_call": "1",
+   "cjc_output_stable": true,
+   "bits_equal_teacher": true,
+   "same_algorithm": true,
+   "verdict": "CJC slower"
+  },
+  {
+   "family": "chain a*b+c-d",
+   "n": 1000000,
+   "threads": 1,
+   "cjc_case": "chain_cjc",
+   "teacher": "julia",
+   "teacher_case": "chain_julia",
+   "cjc_med_s": 0.01124876,
+   "teacher_med_s": 0.0041154,
+   "ratio_med": 2.9286144724692615,
+   "ratio_min": 2.6433343526064585,
+   "ratio_max": 3.19527767961315,
+   "ratio_ci95": [
+    2.6920132795564147,
+    3.168819682007341
+   ],
+   "cjc_allocs_per_call": "19",
+   "teacher_allocs_per_call": "na",
+   "cjc_output_stable": true,
+   "bits_equal_teacher": true,
+   "same_algorithm": false,
+   "verdict": "CJC slower"
+  }
+ ],
+ "memory": [
+  {
+   "case": "arrw_lang_mir",
+   "n": 1000,
+   "allocs": 4286,
+   "bytes": 72365847,
+   "peak": 177403
+  },
+  {
+   "case": "arrw_lang_mir",
+   "n": 2000,
+   "allocs": 8287,
+   "bytes": 288698303,
+   "peak": 323131
+  },
+  {
+   "case": "arrw_lang_mir",
+   "n": 4000,
+   "allocs": 16288,
+   "bytes": 1153363215,
+   "peak": 614587
+  },
+  {
+   "case": "arrw_lang_eval",
+   "n": 4000,
+   "allocs": 32140,
+   "bytes": 1153363950,
+   "peak": 601335
+  },
+  {
+   "case": "arrw_rust",
+   "n": 4000,
+   "allocs": 12,
+   "bytes": 65512,
+   "peak": 32776
+  },
+  {
+   "case": "tset_lang_mir",
+   "n": 1000,
+   "allocs": 18310,
+   "bytes": 8625238,
+   "peak": 54177
+  },
+  {
+   "case": "tset_lang_mir",
+   "n": 2000,
+   "allocs": 36310,
+   "bytes": 33217238,
+   "peak": 78177
+  },
+  {
+   "case": "tset_lang_mir",
+   "n": 4000,
+   "allocs": 72310,
+   "bytes": 130401238,
+   "peak": 126177
+  },
+  {
+   "case": "tset_lang_eval",
+   "n": 4000,
+   "allocs": 80146,
+   "bytes": 130393365,
+   "peak": 111755
+  },
+  {
+   "case": "chain_cjc",
+   "n": 1000000,
+   "allocs": 19,
+   "bytes": 24000248,
+   "peak": 24000192
+  },
+  {
+   "case": "chain_rust",
+   "n": 1000000,
+   "allocs": 1,
+   "bytes": 8000000,
+   "peak": 8000000
+  },
+  {
+   "case": "tape_cjc",
+   "n": 100000,
+   "allocs": 1859,
+   "bytes": 163274558,
+   "peak": 83236942
+  },
+  {
+   "case": "loop_lang_mir",
+   "n": 100000,
+   "allocs": 148,
+   "bytes": 12751,
+   "peak": 10712
+  },
+  {
+   "case": "loop_lang_eval",
+   "n": 100000,
+   "allocs": 300090,
+   "bytes": 313578,
+   "peak": 13547
+  },
+  {
+   "case": "fib_lang_mir",
+   "n": 18,
+   "allocs": 8518,
+   "bytes": 620253,
+   "peak": 14162
+  },
+  {
+   "case": "fib_lang_eval",
+   "n": 18,
+   "allocs": 242526,
+   "bytes": 29950945,
+   "peak": 73190
+  },
+  {
+   "case": "sum_cjc",
+   "n": 1000000,
+   "allocs": 2,
+   "bytes": 16,
+   "peak": 16
+  },
+  {
+   "case": "dot_cjc",
+   "n": 1000000,
+   "allocs": 5,
+   "bytes": 16000024,
+   "peak": 16000000
+  },
+  {
+   "case": "matmul_cjc",
+   "n": 256,
+   "allocs": 109,
+   "bytes": 1110894,
+   "peak": 1110040
+  }
+ ]
+}

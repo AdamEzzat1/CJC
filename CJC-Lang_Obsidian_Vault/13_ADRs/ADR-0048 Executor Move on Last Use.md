@@ -88,25 +88,23 @@ anything* and the ordinary path runs unchanged.
 
 When it matches:
 
-1. Evaluate every **other** argument left to right, exactly as `eval_call`
-   would.
-2. **Move** `x` out of its binding with `mem::replace(binding, Value::Void)`
-   into its argument slot. The binding's reference is gone, so the
-   argument vector holds the only one (unless the value is aliased
-   elsewhere).
+1. Evaluate every argument left to right, exactly as `eval_call` would.
+   (Changed 2026-12-23, see "Amendment" at the end.)
+2. If the binding still holds the array in `x`'s argument slot (the same
+   allocation), set the binding to `Value::Void`. The binding's reference is
+   gone, so the argument vector holds the only one (unless the value is
+   aliased elsewhere). Otherwise leave the binding alone.
 3. (MIR only) Run the same CANA trace accounting that `dispatch_call`
    runs, now factored into `trace_builtin_call`, so traces are the same
    on both paths.
 4. Call `cjc_runtime::builtins::dispatch_builtin_owned(f, &mut args)`.
 5. On `Ok(Some(v))`: write `v` into the binding.
-   On `Err(msg)`: **restore** the argument into the binding, then return
+   On `Err(msg)`: **restore** the argument into the binding if step 2 took it, then return
    the same `Runtime(msg)` error the ordinary path would.
 
 #### Why the move happens after the sibling arguments are evaluated
 
-Reading a bare variable has no side effects. Taking `x` at the end is
-therefore indistinguishable from reading it in its argument position, and
-it has one important benefit: sibling expressions that also mention `x`
+It has one important benefit: sibling expressions that also mention `x`
 (`a = array_push(a, len(a))`) run against the intact binding. So C5 only
 needs to restrict *bare* occurrences, and nested reads need no scan.
 "Exactly once as a bare argument" is the precise rule.
@@ -289,3 +287,28 @@ The gate therefore uses **thread CPU time**: Windows
 at the 15.6 ms tick) and `clock_gettime(CLOCK_THREAD_CPUTIME_ID)` on
 Linux and macOS. It measures the two sizes interleaved and serializes
 the four scaling tests. Wall time is printed alongside.
+
+## Amendment (2026-12-23): an argument that changes `x`
+
+The first version evaluated the other arguments and then took `x` from its binding. It argued that reading a bare
+variable has no side effects, so reading it last changes nothing. That is wrong when a later argument changes `x`:
+
+| Program, `a = [1, 2]` | Before | After |
+|---|---|---|
+| `a = array_push(a, { a = [9]; 3 })` | `[9, 3]` | `[1, 2, 3]` |
+| `let c = array_push(a, { a = [9]; 3 })` | `[1, 2, 3]` | `[1, 2, 3]` |
+
+**Owner decision (2026-12-23):** "Fix, then commit". `x` is now read in its argument position, as in any call. The handle
+it leaves in the argument vector also makes any write to `x` by a later argument copy, so comparing the two pointers
+is enough to know whether `x` changed. Only programs where a later argument changes `x` give a different result.
+
+Push loops run at the same speed within noise (after/before 1.02 in MIR and 0.95 in eval; the old build against itself
+0.94 and 0.98, `bench_results/phase5_step2/push.md`), and the scaling gates still pass. Tests:
+`parity_sibling_arg_that_changes_x` and `error_after_sibling_arg_changes_x_keeps_the_new_value`; both fail on the old code.
+
+## Amendment (2026-12-24): `push` too
+
+`push(a, x)` does the same as `array_push(a, x)` with other error messages, but was not in `OWNED_ARG_BUILTINS`, so
+`a = push(a, x)` copied the array at every step. It is in the list now and both names share the code. The MLP benchmark, which fills
+its arrays this way, allocates 11 MB, was 104 MB (journal 0066, with other changes in the same step). Every program in
+`tests/test_move_on_last_use.rs` now also runs with `push`.

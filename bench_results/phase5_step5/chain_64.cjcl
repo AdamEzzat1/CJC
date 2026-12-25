@@ -1,0 +1,9 @@
+fn main() {
+    let a: Any = Tensor.ones([64]) * 1.5; let b: Any = Tensor.ones([64]) * 0.3; let c: Any = Tensor.ones([64]) * 2.5; let d: Any = Tensor.ones([64]) * 0.7;
+    let mut r: Any = a;
+    let mut i = 0;
+    while i < 50000 { r = a * b + c - d; i = i + 1; }
+    print(r.sum());
+    print(d.sum());
+}
+

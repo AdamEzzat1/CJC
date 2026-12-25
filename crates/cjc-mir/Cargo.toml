@@ -15,3 +15,5 @@ cjc-diag.workspace = true
 # Constant folding must compute `**` bit-identically to the executors, which
 # use `cjc_repro::dmath` (zero-dependency crate, so no cycle).
 cjc-repro.workspace = true
+# Phase 4 e-graph pass (ADR-0062); zero-dependency crate.
+cjc-egraph.workspace = true

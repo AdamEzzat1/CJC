@@ -27,6 +27,8 @@
 pub mod dmath;
 pub mod philox;
 pub mod kahan;
+pub mod nan;
+pub use nan::{f64_from_bits_quiet, quiet_nan};
 pub use kahan::{
     KahanAccumulatorF32, KahanAccumulatorF64, KahanAccumulatorF64x4, KahanAccumulatorF64x8,
 };

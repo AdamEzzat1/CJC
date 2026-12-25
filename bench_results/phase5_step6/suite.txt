@@ -1,0 +1,1 @@
+Full suite on the frozen copy, 2026-12-24: 12,971 passed, 0 failed, 125 ignored; three lanes, exit 0

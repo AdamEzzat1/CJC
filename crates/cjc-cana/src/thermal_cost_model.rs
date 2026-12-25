@@ -31,8 +31,9 @@ use cjc_mir::MirProgram;
 
 use crate::cost_model::{CostEstimate, CostModel, CostQuery};
 use crate::features::CanaFeatures;
-use crate::legality::{pass_safety_tier, PassSafetyTier};
-use crate::pressure::PressurePredictor;
+use crate::legality::{pass_safety_tier, PassSafetyTier, PerPassLegalityGate};
+use crate::pass_ranker::{PassRanker, RankingReport};
+use crate::pressure::{PredictOnce, PressurePredictor};
 
 // ---------------------------------------------------------------------------
 // Tuning constants
@@ -142,9 +143,8 @@ impl<M: CostModel, P: PressurePredictor> CostModel for ThermalAwareCostModel<M, 
                 {
                     return base;
                 }
-                let thermal_map = self.pressure.predict_thermal(program, features);
                 let predicted_thermal =
-                    thermal_map.get(*function_name).copied().unwrap_or(0.0);
+                    self.pressure.thermal_for(program, features, function_name);
                 if predicted_thermal < self.thermal_threshold {
                     return base;
                 }
@@ -175,6 +175,20 @@ impl<M: CostModel, P: PressurePredictor> CostModel for ThermalAwareCostModel<M, 
         // 2: the penalty applies only to `Universal` passes (Phase 1 step 3).
         2
     }
+}
+
+/// Rank the passes of `program` with a thermal-aware model over `base_model`. The pressure is
+/// predicted once, however many functions there are. `cjcl run --mir-opt` plans with this.
+pub fn rank_thermal_aware<M: CostModel, P: PressurePredictor>(
+    base_model: M,
+    pressure: P,
+    program: &MirProgram,
+    features: &CanaFeatures,
+) -> RankingReport {
+    let model =
+        ThermalAwareCostModel::new(base_model, PredictOnce::new(pressure, program, features));
+    // The gate of `default_ranker` and `trained_ranker`, so that all paths agree on legality.
+    PassRanker::new(model, PerPassLegalityGate::new()).rank(program, features)
 }
 
 // ---------------------------------------------------------------------------

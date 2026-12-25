@@ -1,0 +1,5 @@
+Fuzzer on 9b27049, 20,000 programs, five executors as in earlier steps:
+5000 programs, profile mixed, seeds 300000..305000: 4087 ran to a value in eval, 0 schedules, 9142 rewrites, 0 distinct disagreements, 53.2 s
+5000 programs, profile mixed, seeds 310000..315000: 4119 ran to a value in eval, 0 schedules, 9186 rewrites, 0 distinct disagreements, 53.3 s
+5000 programs, profile mixed, seeds 320000..325000: 4038 ran to a value in eval, 0 schedules, 8993 rewrites, 0 distinct disagreements, 52.8 s
+5000 programs, profile mixed, seeds 330000..335000: 4070 ran to a value in eval, 0 schedules, 9205 rewrites, 0 distinct disagreements, 53.4 s

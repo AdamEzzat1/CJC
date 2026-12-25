@@ -115,7 +115,14 @@ impl DensityTracker {
             let n_f = n as f64;
             for k in 0..dz {
                 let delta = row[k] - mean[k];
-                mean[k] += delta / n_f;
+                if delta.is_finite() {
+                    mean[k] += delta / n_f;
+                } else {
+                    // `row - mean` can overflow for finite values of opposite sign.
+                    // Divide first, so the mean stays finite; `m2` saturates to +inf.
+                    // Only on this path, so ordinary states stay bit-identical.
+                    mean[k] += row[k] / n_f - mean[k] / n_f;
+                }
                 let delta2 = row[k] - mean[k];
                 m2[k] += delta * delta2;
             }
@@ -161,7 +168,10 @@ impl DensityTracker {
                 // the variance to +inf (`inf / inf = NaN`). Rescale only on
                 // this path so ordinary scores stay bit-identical.
                 let z = diff / v.sqrt();
-                term = z * z;
+                // NaN again only if `diff` itself overflowed. Samples lie within
+                // ±f64::MAX, so their variance is at most n/(n-1)·MAX², and the true
+                // term is at least (n-1)/n: far, never near. Saturate.
+                term = if z.is_nan() { f64::INFINITY } else { z * z };
             }
             if term.is_infinite() {
                 // Saturated: the distance is unbounded. Return directly —
@@ -273,6 +283,33 @@ mod tests {
         let mut u = DensityTracker::new(1);
         u.observe_batch(&[0.0, 1.0, 2.0, 3.0, 4.0]).unwrap();
         assert_eq!(u.mahalanobis_squared(&[5.0]).unwrap(), 9.0 / 2.5);
+    }
+
+    /// Regression (CI run 50687988402, macOS; random input of
+    /// `fuzz_abng_numerical_scores_bounded`): `phi - mean` itself overflows, so rescaling
+    /// by the overflowed variance was `inf / inf` again.
+    #[test]
+    fn density_score_finite_when_the_difference_overflows() {
+        let mut t = DensityTracker::new(2);
+        t.observe_batch(&[0.0, -1.337475160032045e-42, 1.4414906206025215e308, 1.431689979229596e-110]).unwrap();
+        let s = t.density_score(&[-1.5493817938504193e308, 0.0]).unwrap();
+        assert!((0.0..=1.0).contains(&s), "density {s}");
+    }
+
+    /// Finite observations must leave a finite mean: `x - mean` can overflow, and an
+    /// infinite mean becomes NaN at the next observation, for good.
+    #[test]
+    fn finite_observations_never_poison_the_mean() {
+        let mut t = DensityTracker::new(1);
+        for x in [f64::MAX, f64::MIN, f64::MAX, f64::MIN, 0.0] {
+            t.observe_batch(&[x]).unwrap();
+            let (mean, m2) = (t.mean.to_vec()[0], t.m2.to_vec()[0]);
+            assert!(mean.is_finite() && m2 >= 0.0, "after {x:e}: mean {mean}, m2 {m2}");
+            for q in [f64::MAX, f64::MIN, 0.0] {
+                let s = t.density_score(&[q]).unwrap();
+                assert!((0.0..=1.0).contains(&s), "density {s} for {q:e}");
+            }
+        }
     }
 
     #[test]

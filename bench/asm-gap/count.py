@@ -6,9 +6,10 @@ Counts are static (instructions in the function body), not dynamic.
 import re, sys, json, collections
 
 FUNCS = ["cjc_binned_sum", "cjc_binned_add_one", "teacher_sum", "cjc_kahan_sum",
-         "cjc_dot", "fused_dot_binned", "teacher_dot",
+         "cjc_dot", "cjc_dot_now", "fused_dot_binned", "teacher_dot",
          "cjc_matmul_tiled", "cjc_axpy", "teacher_matmul_ikj",
-         "cjc_exp_map", "teacher_exp_map"]
+         "cjc_exp_map", "teacher_exp_map",
+         "cjc_chain", "teacher_chain"]
 
 def classify(op, args):
     o = op.lower()

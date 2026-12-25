@@ -1,0 +1,8 @@
+chunks of 4096: a plain loop at k = 4096 | caught ['a_plain_loop_exceeds_the_bound_of_the_tree', 'the_formula_counts_the_roundings_of_the_tree'] 
+dot adds in a plain loop | caught ['dot_and_sum_round_once'] 
+sum adds in a plain loop | caught ['dot_and_sum_round_once'] 
+exp: P1 wrong in digit 11 | caught ['exp_is_within_its_bound']  | script: normal results: 1347.3241 ulp; subnormal results: 674.1621 ulp
+exp: LN2_LO wrong in digit 6 | caught ['exp_is_within_its_bound']  | script: AssertionError
+exp: last additions in another order | caught ['exp_is_within_its_bound']  | script: normal results: 1.0255 ulp; subnormal results: 1.0127 ulp
+exp: lo left out of the result | caught ['exp_is_within_its_bound']  | script: normal results: 1.0255 ulp; subnormal results: 1.0127 ulp
+exp: overflow threshold too low | caught ['exp_beyond_its_range', 'exp_is_within_its_bound']  | script: normal results: 1.0255 ulp; subnormal results: 1.0127 ulp

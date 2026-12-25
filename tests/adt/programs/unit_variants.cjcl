@@ -1,0 +1,14 @@
+// F1: a bare unit variant in a pattern is the variant, not a new binding.
+enum Color { Red, Green, Blue }
+fn code(c: Color) -> i64 {
+    match c {
+        Red => 1,
+        Green => 2,
+        Blue => 3,
+    }
+}
+print(code(Red));
+print(code(Green));
+print(code(Blue));
+print(match Blue { Red => 1, _ => 9 });
+print(match Green { Red => 1, Green => 2, Blue => 3 });

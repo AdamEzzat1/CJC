@@ -534,6 +534,7 @@ dependencies = [
  "cjc-ast",
  "cjc-detcheck",
  "cjc-eval",
+ "cjc-mir",
  "cjc-mir-exec",
  "cjc-parser",
  "cjc-runtime",
@@ -547,6 +548,10 @@ dependencies = [
  "cjc-diag",
  "cjc-types",
 ]
+
+[[package]]
+name = "cjc-egraph"
+version = "0.1.11"
 
 [[package]]
 name = "cjc-eval"
@@ -595,6 +600,7 @@ dependencies = [
  "cjc-detcheck",
  "cjc-diag",
  "cjc-dispatch",
+ "cjc-egraph",
  "cjc-eval",
  "cjc-hir",
  "cjc-lexer",
@@ -602,6 +608,7 @@ dependencies = [
  "cjc-mir",
  "cjc-mir-exec",
  "cjc-module",
+ "cjc-nss",
  "cjc-parser",
  "cjc-quantum",
  "cjc-regex",
@@ -641,6 +648,7 @@ version = "0.1.11"
 dependencies = [
  "cjc-ast",
  "cjc-diag",
+ "cjc-egraph",
  "cjc-hir",
  "cjc-repro",
  "cjc-types",
@@ -739,6 +747,7 @@ dependencies = [
 name = "cjc-snap"
 version = "0.1.11"
 dependencies = [
+ "cjc-repro",
  "cjc-runtime",
 ]
 

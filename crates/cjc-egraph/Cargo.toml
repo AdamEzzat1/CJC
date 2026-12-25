@@ -1,0 +1,10 @@
+[package]
+name = "cjc-egraph"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Deterministic e-graph: hash-consing, union-find, rebuild, bounded saturation, extraction, explanations"
+
+[dependencies]

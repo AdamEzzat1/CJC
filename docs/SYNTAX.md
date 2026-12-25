@@ -1279,6 +1279,16 @@ fn main() { factorial(5) }
 ```
 *(see: tests/test_eval.rs, test_recursive_function)*
 
+At most 10,000 calls can be active at once; the next one is error `E8003`. A call that is the function's result, or in
+`return f(..)`, is a tail call: it runs as a loop and does not count. `1 + f(n - 1)` is not one.
+
+```cjcl
+fn sum_to(n: i64, total: i64) -> i64 {
+    if n == 0 { total } else { sum_to(n - 1, total + n) }
+}
+print(sum_to(100000, 0));   // 5000050000
+```
+
 ### 11.3 Structs
 
 ```cjc

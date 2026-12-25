@@ -136,6 +136,8 @@ Evidence paths are relative to the repo root. Scholium ledger tips refer to
   `sin(1e22)`), 0.435 (`tanh`) against mpmath double-double. Not correctly rounded (`exp` 0.674
   where the teachers give 0.326). Only edge grids, not a sweep. Generated programs (journal 0011): `exp` 0.81 ulp over
   569 cases, `tanh` 1.58 ulp over 571.
+- **Update 2026-12-24:** for `exp`, 1.0216 ulp is proved and 0.895 ulp is the largest error found, so "≤ 1 ulp" is likely but not proved
+  (C-88). The other functions have measurements only.
 
 ### C-16 "`dot` is exact"
 - **Verdict:** QUALIFIED
@@ -143,6 +145,7 @@ Evidence paths are relative to the repo root. Scholium ledger tips refer to
   each product is rounded first, so it is not a correctly rounded dot product. The ill-conditioned
   oracle case passes (0.047 ulp) only because its products are exact in f64.
 - **Suggested wording:** "`dot` returns the correctly rounded sum of the f64-rounded products."
+- **Update 2026-12-24:** its bound against the exact products is in C-88.
 
 ### C-17 Documented literal syntax (`docs/SYNTAX.md:134-147`: `100i64`, `3.14f64`, … are valid)
 - **Verdict:** REFUTED
@@ -159,6 +162,7 @@ Evidence paths are relative to the repo root. Scholium ledger tips refer to
 - **As tested:** worst entry at 0.0094 of γ_K·Σ|a||b| (CJC Kahan path) vs 0.034-0.044 for
   Julia, NumPy, PyTorch, JAX (oracle case `matmul-8x40x16`). Scholium's tensor-sweep checks the
   same bound on more shapes.
+- **Update 2026-12-24:** `matmul` has used the fixed tree since Phase 1; the bound for it, tested on 80 hard inputs, is in C-88.
 
 ### C-20 "Gradients are accurate" (sigmoid/tanh tails; Scholium job 0001)
 - **Verdict:** REFUTED in the tails
@@ -213,6 +217,10 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
   0.70× (0.62-0.72), `dot` n = 1e3 unchanged (0.74-1.14); output bits identical in all
   cases; `dot` allocations 6 → 5. The ratios against Rust/Julia above were **not** re-measured;
   dividing them by these A/B ratios is an estimate, not a measurement.
+- **Update 2026-12-23 (Phase 5 step 1, journal 0059, `bench_results/baseline/2026-12-23_datawolf/`, floor 17.9%):** measured again against the
+  teachers. CJC / Rust: `sum` n = 1e6 **3.25x** (CI 3.08-3.92), n = 1e3 3.96x; `dot` 1e6 **7.32x** (7.01-7.37), 1e3
+  4.62x; `exp` **1.42x** (1.40-1.55). CJC / Julia: `sum` 13.4x, `dot` 11.6x, `exp` 1.48x. The `dot` builtin still copies
+  both inputs (16 MB for 1e6 elements). The suggested wording above is out of date: use "about 3x" and "about 13x".
 
 ### C-22 Tiled matmul vs naive Rust (no prior claim; recorded as a baseline)
 - **Verdict:** VERIFIED (n = 64, 128) · CHECKED
@@ -257,6 +265,9 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
   0.88; 128 1.13 / 1.07 / 0.91 (CI 0.78-1.08); 256 1.34 / 1.17 / 1.11; 512 1.49 / 1.09
   (CI 0.93-1.17) / 1.03 (CI 0.87-1.27). The earlier 4- and 8-thread Julia ratios were taken
   with a harness that threaded every size; the library threads only from m·n·k ≥ 2²⁴.
+- **Update 2026-12-23 (journal 0059, `bench_results/baseline/2026-12-23_datawolf/`):** 1 thread on both sides. CJC / naive Rust: 0.06x (n = 32), 0.12x
+  (64), 0.10x (128), 0.07x (256); bits equal to Rust at 32 and 64 only. CJC / Julia: 0.28x (32), 0.71x (64, noise),
+  1.05x (128, noise), 1.49x (256), 1.59x (512); 1.11x at 512 with 4 threads (noise).
 
 ### C-23 "MIR executor is faster than the tree-walk interpreter" (`docs/T0_INTERPRETER_PERF_HANDOFF.md`, memory notes)
 - **Verdict:** VERIFIED · CHECKED
@@ -264,6 +275,11 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
   70.9 ms, 300 090 allocations (3 per iteration). Same output hash in both and in Rust/Julia.
 - **Language-level gap:** MIR is 268× slower than compiled Rust (CI 241-295) and 266× slower
   than Julia; eval 511× slower than Rust. There is no native backend (ARCHITECTURE-NOTES §2).
+- **Update 2026-12-23 (journal 0059, `bench_results/baseline/2026-12-23_datawolf/`):** loop: MIR 317x Rust (CI 310-338) and 301x Julia; eval 638x Rust.
+  Recursive `fib(18)`: MIR 537x Rust and 208x Julia; eval 4,081x Rust. MIR stays faster than eval, 2x on the loop
+  and about 8x on calls. The loop ratios are above Phase 0's; the cause was not investigated.
+- **Update 2026-12-24 (end of Phase 5, `bench_results/baseline/2026-12-24_datawolf/`, floor 44.6%):** with register code (C-84) MIR takes 19x Rust on the loop (CI 19-21) and 42x on
+  `fib(18)` (CI 37-58). eval is unchanged within noise: 562x and 3,878x.
 
 ### C-24 ADR-0049 measured cost: "binned_sum n=1e6 3.06× slower, Tensor::mean 3.33×, dot 1.65×, n=8 0.11×" (`CJC-Lang_Obsidian_Vault/13_ADRs/ADR-0049*.md`)
 - **Verdict:** UNTESTED as stated
@@ -624,3 +640,161 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
   checks (owner decision 2026-12-21; attempt 1 `retry` with no failing check). Second-order records now include
   determinism and H·v symmetry. Journal 0052.
 - **Scope:** job 0003's "one copy" criterion holds per crate, not across `cjc-ad` and `cjc-runtime`. Kani not run.
+
+### C-70 "No CJC value is a signaling NaN, so `x * 1`, `x / 1` and `x - 0` keep every bit of every float a program holds"
+- **Verdict:** SUPPORTED on x86-64 (this machine); argued for AArch64 with `FPCR.DN = 0` from IEEE 754 §6.2.3, not
+  tested there
+- **As tested:** `tests/no_signaling_nan.rs` (5) and `cjc-repro` `nan::tests` (4). Before the change a map held a
+  decoded signaling NaN and `x * 1.0` as two keys (printed `2` in both executors); after, `1` in eval, MIR-exec and
+  optimized MIR-exec. Mutation (no `quiet_nan` in `Tensor::from_bytes`) fails 3 of 5. Journal 0053, ADR-0062.
+- **Scope:** decoders in `cjc-runtime` and `cjc-snap` (source scan). `cjc-abng`, `cjc-cana-compress` and
+  `cjc-locke` binary formats still decode raw bits. RISC-V and default-NaN modes are outside the claim.
+
+### C-71 "`cjc-egraph` restores congruence exactly and deterministically, and every equality it finds has a replayable explanation"
+- **Verdict:** SUPPORTED by tests (not proved; Kani not run, owner decision Q3)
+- **As tested:** `crates/cjc-egraph/tests/egraph.rs`, 16 tests: rebuild equals a naive congruence closure on 150
+  deterministic random cases; saturation independent of rule order on egg's division example; node-limited runs
+  repeat bit for bit; every explanation in the saturated example replays as rule instances and congruences.
+  Mutations of rebuild: 3 of 4 caught, the fourth shown equivalent. Journal 0054.
+- **Scope:** generic over any totally ordered operator type. No performance claim.
+- **On MIR (step 7):** the proof of every rewrite the `egraph` pass makes on 10,000 seeded random trees replays (773
+  trees changed, 811 rule steps); two mutations of the recorded reason are caught. Rule steps are checked up to
+  equalities already in the graph. Journal 0055, step 7 addendum.
+
+### C-72 "The `egraph` pass gives the same results as today's pipeline, bit for bit"
+- **Verdict:** SUPPORTED by tests (differential; not proved)
+- **As tested:** `tests/egraph_pass_parity.rs`: `tests/fixtures` and `fuzz/corpus` under the default sequence,
+  with `egraph` instead of and after `strength_reduce`, and `egraph` alone vs no passes; 12 targeted programs
+  (signed zeros, NaN, infinities, i64 extremes, printing calls, failing operands) also match the AST interpreter.
+  Differential fuzzer with a fifth executor `mir-egraph`: 10,000 programs, 0 disagreements. Whole tracked
+  corpus (184 files): 166 same, 0 differ, 16 non-deterministic (clock), 1 timeout, 1 parse-error fixture. Mutants of R1, R3, R8, R9 caught. Journal 0055.
+- **Scope:** owner decision Q4: the pass is not in the default sequence. Rules fire only where a kind is known
+  statically (literal trees), as in strength reduction. Cost: 19.3× strength reduction's cycles (journal 0055); not a speed claim.
+
+### C-73 "Every rule the `egraph` pass applies is exact for every input its condition admits"
+- **Verdict:** PROVED by Z3 against a model of the runtime, and by Lean for the ring and Bool forms; NaN
+  payloads by ADR-0062 D2 and a hardware test, not proved
+- **As tested:** Scholium job 0008: `specs/rewrite/r01-r15.json`, 31 records `unsat` (z3-solver 5.5.0);
+  3 known-bad rules refuted (`x+0.0` at `-0.0`, R8 hiding a failure, Int `x*1.0`); 4 spec mutations refuted.
+  `lean/ScholiumProofs/Rewrite.lean`. `tests/rewrite_certificates.rs` ties the records to `rules()`.
+  Journal 0056.
+- **Scope:** the model is transcribed from `binop_int`, `binop_float`, `eval_unary`; that the pass checks the
+  conditions correctly is tested (C-72), not proved.
+
+### C-74 "The e-graph keeps its union-find and hash-consing invariants, and a rule's condition says yes only when strength reduction's would"
+- **Verdict:** SUPPORTED by property tests (not proved; Kani not run, owner decision Q3)
+- **As tested:** `tests/egraph_properties.rs` (proptest, 3 properties x 512 cases); `egraph_pass.rs` module
+  `properties` (10,000 seeded MIR trees, 76,666 subtrees, every rule form accepted at least once). Mutations:
+  7 of 7 caught (3 in the e-graph, 4 in the conditions). Journal 0057.
+- **Scope:** random inputs, not all inputs. The matcher property is relative to `optimize::static_kind`,
+  `is_int_total` and `is_trivial_operand`; their link to the runtime is C-72 and C-73.
+
+### C-75 "`cjc-eval` and MIR agree on unit-variant patterns" (finding F1 fixed)
+- **Verdict:** SUPPORTED by tests
+- **As tested:** `tests/adt/` runs six ADT programs in eval, MIR and optimized MIR against hand-worked output;
+  with the old eval, 3 fail in eval only. AST scan of all 184 tracked programs: none uses a bare variant name as a
+  pattern, so no tracked output changes. Journal 0058.
+- **Scope:** changes eval's output for programs matching on unit variants other than `None`, or on `None`
+  against a non-enum value: they now print what MIR printed.
+
+### C-76 "`cjcl check` finds every missing case of a `match` and every unreachable arm"
+- **Verdict:** SUPPORTED by tests (Maranget's algorithm, JFP 2007; not proved for CJC's implementation)
+- **As tested:** `tests/adt/exhaustiveness.rs`, 11 tests with nested variants, tuples, structs, records,
+  booleans, integers, a recursive enum, `Any` scrutinees and signed-zero literals; 8 fail on the old flat check.
+  No new diagnostic on the 184 tracked programs. Journal 0058.
+- **Scope:** no guards in CJC. Types come from the checker or are inferred from patterns; a pattern on an
+  unknown struct is treated as a constructor of its own. The checker runs in `check`, `ci` and `doctor`, not
+  in `run`.
+
+### C-77 "Writing one element of an unshared array or tensor copies all of it, in both executors"
+- **Verdict:** SUPPORTED by exact byte counts (a defect, to be fixed in Phase 5 step 2)
+- **As tested:** n writes to an n-element array allocate 72.4, 288.7 and 1,153 MB at n = 1,000, 2,000 and 4,000:
+  n x n x 72 bytes, where 72 is the size of `Value`. eval allocates the same at 4,000. `t = t.set(..)` allocates 8.6,
+  33.2 and 130.4 MB: n x n x 8 bytes. `bench_results/baseline/2026-12-23_datawolf/`, journal 0059.
+- **Scope:** variables holding the array or tensor directly. Struct fields use the same code by reading; not measured.
+- **Update 2026-12-23:** FIXED in Phase 5 step 2 (C-79).
+
+### C-78 "Running `a * b + c - d` as three tensor operations gives the same bits as one fused loop"
+- **Verdict:** SUPPORTED by test, one input set per size
+- **As tested:** output hashes equal to Rust's fused loop at n = 1e3 and 1e6 (and Julia's at 1e3). Three operations
+  allocate 24 MB against 8 MB and take 2.88x as long (CI 2.80-3.04). Journal 0059.
+- **Scope:** finite inputs in [-1, 1), no FMA on either side. NaN payloads and infinities were not tested.
+
+### C-79 "An element write copies only when the value is shared"
+- **Verdict:** SUPPORTED by tests and exact byte counts
+- **As tested:** `tests/mosaic`: 4x the writes allocate less than 6x the bytes; a shared value is copied once. 4,000 array
+  writes: 1,153 MB to 1.2 MB, 0.013x the time in MIR and 0.022x in eval; 4,000 tensor writes about 0.5x.
+  `bench_results/phase5_step2/ab.md`, journal 0060.
+- **Scope:** `a[i] = v` and `t = t.set(..)` on a variable. `let u = t.set(..)` copies, as it must.
+
+### C-80 "Sharing is never observable: a write through one variable does not change another"
+- **Verdict:** SUPPORTED by a property test (256 random programs in eval, MIR and optimized MIR, against a model)
+- **As tested:** arrays, tensors and structs; assignment, element copies, calls that write their parameter, closures,
+  `array_push`. With copy-on-write switched off the test fails.
+- **Scope:** maps and sets are shared by design and are not covered. An exception in ADR-0048's `a = array_push(a, x)`, when
+  `x` assigns `a`, was fixed the same day (`tests/test_move_on_last_use.rs`).
+
+### C-81 "A CJC program cannot create a reference cycle through a map"
+- **Verdict:** SUPPORTED by tests (ten ways to close a cycle, each an error in all three executors) and by reading:
+  `Value::Map` is the only variant that holds values and is written through a shared handle
+- **Scope:** `cjc-snap` builds maps while decoding, from data that cannot contain a cycle. Cost: inserting a
+  1,000-element array takes 6.7x as long.
+
+### C-82 "`@memoize` and `memo_call` return what the function would return"
+- **Verdict:** WAS WRONG in both executors, fixed 2026-12-24 (journal 0061). SUPPORTED by tests since, for functions that
+  depend only on their arguments.
+- **As tested:** two functions with equal arguments, tail calls into and out of a memoized function, a map changed by the
+  call, arguments that cannot be hashed, redefinition, errors; eval, MIR and optimized MIR (`tests/test_decorators.rs`).
+- **Scope:** a function with side effects runs them on the first call only. **Not true for a function that returns a map or
+  set** which the caller then changes: later calls return the changed one.
+
+### C-83 "Deep recursion stops with an error, at the same call in every executor"
+- **Verdict:** WAS WRONG: the process aborted beyond about 105 calls. SUPPORTED by tests since 2026-12-24 (journal 0062,
+  ADR-0064)
+- **As tested:** 10,000 nested calls work and 10,001 give `E8003`, for five shapes of recursion in eval, MIR and optimized MIR
+  (`tests/recursion_limit.rs`, release). Tail calls of 30,000 work in all three.
+- **Scope:** release builds, on the stack that `cjcl` or `with_deep_stack` provides; measured on Windows. A recursive call
+  inside a very deeply nested expression can need more stack per call. Debug builds overflow at about 6,000 calls for the
+  worst shape.
+
+### C-84 "Register code gives what the interpreter gives: the same bits, errors and output"
+- **Verdict:** SUPPORTED by tests and fuzzing (journal 0063, ADR-0065)
+- **As tested:** every operator on edge values, control flow, calls, the recursion limit, and 22 kinds of function that must
+  not be compiled, against the tree interpreter on plain and optimized MIR (`tests/regcode.rs`). Fuzzer: 8,000 programs of numeric functions and 10,000 mixed programs, no disagreement. All 16,044
+  generated numeric functions were compiled.
+- **Speed:** inside the executor, 15x on integer and float loops, 13x on `fib(20)`, 8x on Collatz lengths, 1.1x when an
+  interpreted loop makes tiny calls.
+- **Scope:** MIR only. `cjcl run` without `--mir-opt` uses eval and gains nothing. A function that touches an array, a
+  tensor, a string or a builtin is not compiled.
+
+### C-85 "Planning the optimizer passes takes time in proportion to the program"
+- **Verdict:** WAS WRONG: 15 to 24 times the time for twice the functions. SUPPORTED by measurement since 2026-12-24
+  (journal 0064)
+- **As tested:** 10 to 2,400 small functions, 0.05 to 36 ms. The plans are byte-identical to the old ones in 1,720 comparisons.
+  A test counts one prediction per program (`tests/planner_scaling.rs`).
+- **Scope:** the planner of `--mir-opt`. The legality gate is still quadratic with a small constant.
+
+### C-86 "Writing a result into a temporary never changes a value"
+- **Verdict:** SUPPORTED by tests since 2026-12-24 (journal 0065, ADR-0066)
+- **As tested:** every operator, side and nine sizes with special values, by bits against scalar code; nine kinds of view against each
+  other; tensors held by variables, arrays, tuples, structs, closures and globals; forced schedules with 1, 3 and 16 workers
+  (`tests/tensor_in_place.rs`). 10,000 fuzzer programs. Ten planted mistakes caught.
+- **Speed:** `a * b + c - d` takes 2 allocations, was 26, and 0.23 to 0.64 of the time through `cjcl run --mir-opt`. Two of five real
+  programs gain nothing measurable.
+- **Scope:** NaN bits are not compared (ADR-0062). Compound assignment in the AST executor and methods still allocate.
+
+### C-87 "Broadcasting, method calls and `push` give the same results with fewer allocations"
+- **Verdict:** SUPPORTED by tests since 2026-12-24 (journal 0066, ADR-0048 amended)
+- **As tested:** broadcasting against views read index by index, for every pair of shapes up to rank 3 with sizes 0 to 3 and up to rank 4
+  with sizes 1 and 2, views, ranks 7 to 10 and errors (`tests/small_allocations.rs`); `push` against `array_push` in every program of
+  `tests/test_move_on_last_use.rs`. 9,000 fuzzer programs. Fourteen planted mistakes caught.
+- **Speed:** 0.69 of the time for the MLP benchmark and 0.87 to 0.94 for three other programs, through `cjcl run`. Three of seven gain
+  nothing measurable.
+- **Scope:** `push` is in place only for `a = push(a, x)`. Matrix products, transposes and the gradient tape still allocate as before.
+
+### C-88 "`matmul`, `dot`, `sum` and `exp` have stated error bounds that hold"
+- **Verdict:** DERIVED by hand (`exp`: by script) and SUPPORTED by tests since 2026-12-24 (journal 0067, `docs/spec/ACCURACY-BOUNDS.md`)
+- **Bounds:** `matmul` g(m) S with m = min(k, 64) + ceil(log2(ceil(k / 64))), 70 at k = 4,096; `sum` 0.5 ulp; `dot` 0.5 ulp + u S; `exp` 1.0216 ulp.
+- **As tested:** 80 inputs with exact references, among them cancellation, subnormal products and values that a plain loop loses
+  (`tests/accuracy_bounds.rs`). `exp`: 10^6 points against the bound of their slice, and a directed search. Eight planted mistakes: all caught.
+- **Scope:** no overflow, no NaN. Not checked by a proof assistant. `exp` below 1 ulp is not proved.

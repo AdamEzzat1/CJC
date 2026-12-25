@@ -1,0 +1,15 @@
+eval: old ms | new ms | new/old median [quartiles] | old/old median [quartiles] | rounds | same output
+01_mlp_xor.cjcl                      123      81  0.66 [0.57-0.78]  0.94 [0.83-1.07]  23 True
+02_rnn_sequence.cjcl                  22      24  1.07 [0.97-1.25]  1.03 [0.91-1.18]  30 True
+05_transformer_attention.cjcl         23      23  0.99 [0.88-1.13]  1.00 [0.89-1.12]  30 True
+06_reinforcement_learning.cjcl        97      93  0.99 [0.93-1.10]  1.04 [0.88-1.17]  27 True
+07_physics_informed_ml.cjcl           70      56  0.82 [0.70-0.93]  0.97 [0.85-1.16]  30 True
+bench_mini_t1.cjcl                   100      51  0.53 [0.44-0.55]  1.00 [0.87-1.15]  29 False
+bench_rnn_latency.cjcl               179     141  0.74 [0.68-0.83]  1.05 [0.92-1.13]  15 False
+tfim_ground_state.cjcl                80      67  0.84 [0.74-1.04]  0.93 [0.83-1.18]  30 True
+demo.cjcl                             79      74  1.05 [0.87-1.10]  1.04 [0.95-1.18]  30 True
+pinn_heat_1d_pure.cjcl               933     786  0.82 [0.80-0.89]  1.04 [0.85-1.27]   9 True
+loop_f64.cjcl                       1296    1244  0.98 [0.86-1.18]  1.00 [0.76-1.31]   9 True
+fib25.cjcl                           722     783  1.09 [0.91-1.18]  0.93 [0.77-1.04]   9 True
+array_writes.cjcl                    239      23  0.10 [0.09-0.11]  0.95 [0.87-1.01]  17 True
+chain_64.cjcl                        138      62  0.50 [0.42-0.51]  1.00 [0.95-1.07]  23 True

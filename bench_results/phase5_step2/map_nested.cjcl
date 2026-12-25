@@ -1,0 +1,10 @@
+fn f(n: i64) -> i64 {
+    let mut row = [];
+    let mut i = 0;
+    while i < 1000 { row = array_push(row, i); i = i + 1; }
+    let m = Map.new();
+    i = 0;
+    while i < n { m.insert(i % 100, row); i = i + 1; }
+    m.len()
+}
+print(f(300000));

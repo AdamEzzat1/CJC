@@ -1,0 +1,11 @@
+Reused argument lists (prototype.patch does not contain it) against the code of step 6. Not adopted.
+examples/01_mlp_xor.cjcl                   allocs   371453 ->   371392 (1.00)  MB   24.9 ->   24.9  time 1.04 noise 1.03 same True  
+examples/02_rnn_sequence.cjcl              allocs     3788 ->     3750 (0.99)  MB    0.3 ->    0.3  time 0.84 noise 0.89 same True  
+examples/05_transformer_attention.cjcl     allocs     4298 ->     4277 (1.00)  MB    0.3 ->    0.3  time 0.90 noise 1.11 same True  
+examples/06_reinforcement_learning.cjcl    allocs   134830 ->   127995 (0.95)  MB   21.5 ->   20.7  time 1.12 noise 0.97 same True  
+examples/07_physics_informed_ml.cjcl       allocs   167658 ->   147221 (0.88)  MB    9.5 ->    7.2  time 0.88 noise 0.90 same True  
+examples/physics_ml/pinn_heat_1d_pure.cjcl allocs  3660536 ->  3533137 (0.97)  MB  434.3 ->  409.0  time 0.95 noise 0.95 same True  
+bench/results/generated/bench_mini_t1.cjcl allocs    62959 ->    60525 (0.96)  MB   11.1 ->   10.8  time 1.15 noise 1.04 same False  
+bench/bench_rnn_latency.cjcl               allocs   425097 ->   425095 (1.00)  MB   74.4 ->   74.4  time 1.00 noise 1.06 same False  
+jupyter/examples/tfim_ground_state.cjcl    allocs    18873 ->    17240 (0.91)  MB   24.7 ->   24.4  time 0.95 noise 1.03 same True  
+demos/state_space_chess/demo.cjcl          allocs    66798 ->    55314 (0.83)  MB    6.0 ->    5.0  time 1.01 noise 0.94 same True  

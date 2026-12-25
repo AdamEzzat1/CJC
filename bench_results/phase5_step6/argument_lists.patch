@@ -1,0 +1,516 @@
+diff --git a/crates/cjc-eval/src/lib.rs b/crates/cjc-eval/src/lib.rs
+index 3d11015..d5f84fd 100644
+--- a/crates/cjc-eval/src/lib.rs
++++ b/crates/cjc-eval/src/lib.rs
+@@ -226,6 +226,9 @@ pub struct Interpreter {
+     /// Maps variant name → enum name for variant resolution.
+     variant_to_enum: BTreeMap<String, String>,
+ 
++    /// The buffer of [`Self::take_qualified`], kept between calls.
++    qualified: String,
++
+     /// Scope stack. The last entry is the innermost scope.
+     scopes: Vec<BTreeMap<String, Value>>,
+ 
+@@ -291,6 +294,7 @@ impl Interpreter {
+             functions: BTreeMap::new(),
+             struct_defs: BTreeMap::new(),
+             variant_to_enum,
++            qualified: String::new(),
+             scopes: vec![BTreeMap::new()],
+             gc_heap: GcHeap::new(1024),
+             rng: Rng::seeded(seed),
+@@ -2032,10 +2036,13 @@ impl Interpreter {
+                 // Try static dispatch first (object is an identifier that
+                 // names a type).
+                 if let ExprKind::Ident(obj_id) = &object.kind {
+-                    let qualified = format!("{}.{}", obj_id.name, name.name);
++                    let qualified = self.take_qualified(&obj_id.name, &name.name);
+                     if self.is_known_builtin(&qualified) || self.functions.contains_key(&qualified) {
+-                        return self.dispatch_call(&qualified, arg_vals);
++                        let result = self.dispatch_call(&qualified, arg_vals);
++                        self.qualified = qualified;
++                        return result;
+                     }
++                    self.qualified = qualified;
+                 }
+ 
+                 // Instance method: evaluate the object and call the method.
+@@ -2064,6 +2071,18 @@ impl Interpreter {
+         }
+     }
+ 
++    /// `owner.method`, to look up a function of that name. Give it back with
++    /// `self.qualified = name`, so that the next call allocates nothing. A nested call finds an
++    /// empty buffer.
++    fn take_qualified(&mut self, owner: &str, method: &str) -> String {
++        let mut name = std::mem::take(&mut self.qualified);
++        name.clear();
++        name.push_str(owner);
++        name.push('.');
++        name.push_str(method);
++        name
++    }
++
+     fn is_known_builtin(&self, name: &str) -> bool {
+         matches!(
+             name,
+@@ -4427,12 +4446,16 @@ impl Interpreter {
+ 
+             // Struct: try qualified method lookup
+             (Value::Struct { name: sname, .. }, _) => {
+-                let qualified = format!("{sname}.{method}");
+-                if self.functions.contains_key(&qualified) {
++                let qualified = self.take_qualified(sname, method);
++                let known = self.functions.contains_key(&qualified);
++                if known {
+                     let mut full_args = vec![receiver.clone()];
+                     full_args.extend(args);
+-                    self.call_function(&qualified, &full_args)
++                    let result = self.call_function(&qualified, &full_args);
++                    self.qualified = qualified;
++                    result
+                 } else {
++                    self.qualified = qualified;
+                     Err(EvalError::Runtime(format!(
+                         "no method `{method}` on struct `{sname}`"
+                     )))
+diff --git a/crates/cjc-mir-exec/src/lib.rs b/crates/cjc-mir-exec/src/lib.rs
+index 8327d55..3d7d9c5 100644
+--- a/crates/cjc-mir-exec/src/lib.rs
++++ b/crates/cjc-mir-exec/src/lib.rs
+@@ -335,6 +335,9 @@ pub struct MirExecutor {
+     /// statement; the uninstrumented fast path is a single predictable
+     /// branch.
+     trace_enabled: bool,
++    /// The buffer of [`Self::take_qualified`], kept between calls.
++    qualified: String,
++    lists: Vec<Vec<Value>>,
+     /// Option B: function name → NSS node index, in MIR program order
+     /// — the same deterministic assignment `NssPressurePredictor`
+     /// builds at predict time, so recorded `block_id`s line up with
+@@ -590,6 +593,8 @@ impl MirExecutor {
+             frame: Vec::new(),
+             frame_stack: Vec::new(),
+             trace_enabled: false,
++            qualified: String::new(),
++            lists: Vec::new(),
+             trace_node_ids: BTreeMap::new(),
+             trace_instr_count: 0,
+             trace_fp_ops: 0,
+@@ -2074,8 +2079,14 @@ impl MirExecutor {
+ 
+     // -- Call dispatch -------------------------------------------------------
+ 
++    fn recycle(&mut self, mut list: Vec<Value>) {
++        list.clear();
++        if self.lists.len() < 16 { self.lists.push(list); }
++    }
++
+     fn eval_call(&mut self, callee: &MirExpr, args: &[MirExpr]) -> MirExecResult {
+-        let mut arg_vals: Vec<Value> = Vec::with_capacity(args.len());
++        let mut arg_vals: Vec<Value> = if matches!(callee.kind, MirExprKind::Var(_)) { self.lists.pop().unwrap_or_default() } else { Vec::new() };
++        arg_vals.reserve_exact(args.len());
+         for arg in args {
+             arg_vals.push(self.eval_expr(arg)?);
+         }
+@@ -2155,11 +2166,14 @@ impl MirExecutor {
+                 if let MirExprKind::Var(obj_name) | MirExprKind::VarLocal { name: obj_name, .. } =
+                     &object.kind
+                 {
+-                    let qualified = format!("{obj_name}.{name}");
++                    let qualified = self.take_qualified(obj_name, name);
+                     if self.is_known_builtin(&qualified) || self.functions.contains_key(&qualified)
+                     {
+-                        return self.dispatch_call(&qualified, arg_vals);
++                        let result = self.dispatch_call(&qualified, arg_vals);
++                        self.qualified = qualified;
++                        return result;
+                     }
++                    self.qualified = qualified;
+                 }
+                 // Instance method
+                 let obj_val = self.eval_expr(object)?;
+@@ -2184,6 +2198,18 @@ impl MirExecutor {
+         }
+     }
+ 
++    /// `owner.method`, to look up a function of that name. Give it back with
++    /// `self.qualified = name`, so that the next call allocates nothing. A nested call finds an
++    /// empty buffer.
++    fn take_qualified(&mut self, owner: &str, method: &str) -> String {
++        let mut name = std::mem::take(&mut self.qualified);
++        name.clear();
++        name.push_str(owner);
++        name.push('.');
++        name.push_str(method);
++        name
++    }
++
+     fn is_known_builtin(&self, name: &str) -> bool {
+         matches!(
+             name,
+@@ -2538,7 +2564,9 @@ impl MirExecutor {
+         // User-defined functions always take priority over builtins
+         // (allows shadowing builtin names like "outer", "min", etc.)
+         if self.functions.contains_key(name) {
+-            return self.call_function(name, &args);
++            let result = self.call_function(name, &args);
++            self.recycle(args);
++            return result;
+         }
+         // If the name refers to a variable holding a Closure or Fn value,
+         // dispatch through it rather than looking for a named function.
+@@ -2582,7 +2610,7 @@ impl MirExecutor {
+         // builtins never shadow dynamic dispatch -- but BEFORE the stateful
+         // match below so we save the most work per hit.
+         if let Some(&kind) = self.call_cache.get(name) {
+-            return match kind {
++            let result = match kind {
+                 CallDispatch::Runtime => {
+                     match cjc_runtime::builtins::dispatch_builtin(name, &args) {
+                         Ok(Some(value)) => Ok(value),
+@@ -2628,6 +2656,8 @@ impl MirExecutor {
+                     Err(msg) => Err(MirExecError::Runtime(msg)),
+                 },
+             };
++            self.recycle(args);
++            return result;
+         }
+         // Stateful builtins that need interpreter state
+         match name {
+@@ -5883,12 +5913,16 @@ impl MirExecutor {
+             }
+ 
+             (Value::Struct { name: sname, .. }, _) => {
+-                let qualified = format!("{sname}.{method}");
+-                if self.functions.contains_key(&qualified) {
++                let qualified = self.take_qualified(sname, method);
++                let known = self.functions.contains_key(&qualified);
++                if known {
+                     let mut full_args = vec![receiver.clone()];
+                     full_args.extend(args);
+-                    self.call_function(&qualified, &full_args)
++                    let result = self.call_function(&qualified, &full_args);
++                    self.qualified = qualified;
++                    result
+                 } else {
++                    self.qualified = qualified;
+                     Err(MirExecError::Runtime(format!(
+                         "no method `{method}` on struct `{sname}`"
+                     )))
+diff --git a/crates/cjc-runtime/src/builtins.rs b/crates/cjc-runtime/src/builtins.rs
+index 389fec7..55011eb 100644
+--- a/crates/cjc-runtime/src/builtins.rs
++++ b/crates/cjc-runtime/src/builtins.rs
+@@ -203,7 +203,7 @@ pub fn categorical_sample_with_u(probs: &Tensor, u: f64) -> Result<i64, String>
+ ///    user code can run while the binding holds a placeholder.
+ /// 2. Its `dispatch_builtin_owned` arm leaves `args` untouched whenever it
+ ///    returns `Err`, so the executor can restore the binding on failure.
+-pub const OWNED_ARG_BUILTINS: &[&str] = &["array_push", "array_pop", "array_reverse"];
++pub const OWNED_ARG_BUILTINS: &[&str] = &["array_push", "array_pop", "array_reverse", "push"];
+ 
+ /// Whether `name` has an ownership-taking fast path. See [`OWNED_ARG_BUILTINS`].
+ pub fn is_owned_arg_builtin(name: &str) -> bool {
+@@ -240,6 +240,12 @@ pub fn dispatch_builtin_owned(name: &str, args: &mut [Value]) -> Result<Option<V
+             let val = std::mem::replace(&mut args[1], Value::Void);
+             Ok(Some(array_push_rc(arr, val)))
+         }
++        "push" => {
++            check_push(args)?;
++            let arr = take_array(&mut args[0]);
++            let val = std::mem::replace(&mut args[1], Value::Void);
++            Ok(Some(array_push_rc(arr, val)))
++        }
+         "array_pop" => {
+             check_array_pop(args)?;
+             Ok(Some(array_pop_rc(take_array(&mut args[0]))))
+@@ -265,6 +271,12 @@ fn check_array_push(args: &[Value]) -> Result<&Rc<Vec<Value>>, String> {
+     match &args[0] { Value::Array(a) => Ok(a), _ => Err("array_push: first arg must be Array".into()) }
+ }
+ 
++// `push` is `array_push` with other error messages.
++fn check_push(args: &[Value]) -> Result<&Rc<Vec<Value>>, String> {
++    if args.len() != 2 { return Err("push requires 2 arguments: array and value".into()); }
++    match &args[0] { Value::Array(a) => Ok(a), _ => Err("push requires an Array as first argument".into()) }
++}
++
+ fn check_array_pop(args: &[Value]) -> Result<&Rc<Vec<Value>>, String> {
+     if args.len() != 1 { return Err("array_pop requires 1 arg: array".into()); }
+     let arr = match &args[0] { Value::Array(a) => a, _ => return Err("array_pop: expected Array".into()) };
+@@ -357,6 +369,8 @@ mod owned_dispatch_tests {
+         let cases: Vec<(&str, Vec<Value>)> = vec![
+             ("array_push", vec![Value::Array(ints(&[1]))]),
+             ("array_push", vec![Value::Int(1), Value::Int(2)]),
++            ("push", vec![Value::Array(ints(&[1]))]),
++            ("push", vec![Value::Int(1), Value::Int(2)]),
+             ("array_pop", vec![Value::Array(ints(&[]))]),
+             ("array_pop", vec![Value::Array(ints(&[1])), Value::Int(0)]),
+             ("array_reverse", vec![Value::Float(1.0)]),
+@@ -375,7 +389,7 @@ mod owned_dispatch_tests {
+     fn owned_and_borrowed_results_agree() {
+         for name in OWNED_ARG_BUILTINS {
+             let mut owned_args = vec![Value::Array(ints(&[4, 5, 6]))];
+-            if *name == "array_push" {
++            if matches!(*name, "array_push" | "push") {
+                 owned_args.push(Value::Int(7));
+             }
+             let borrowed_args = owned_args.clone();
+@@ -836,17 +850,8 @@ pub fn dispatch_builtin(name: &str, args: &[Value]) -> Result<Option<Value>, Str
+             }
+         }
+         "push" => {
+-            if args.len() != 2 {
+-                return Err("push requires 2 arguments: array and value".into());
+-            }
+-            match (&args[0], &args[1]) {
+-                (Value::Array(a), val) => {
+-                    let mut new_arr = (**a).clone();
+-                    new_arr.push(val.clone());
+-                    Ok(Some(Value::Array(Rc::new(new_arr))))
+-                }
+-                _ => Err("push requires an Array as first argument".into()),
+-            }
++            let arr = check_push(args)?;
++            Ok(Some(array_push_rc(Rc::clone(arr), args[1].clone())))
+         }
+         "sort" => {
+             if args.len() != 1 {
+diff --git a/crates/cjc-runtime/src/scratchpad.rs b/crates/cjc-runtime/src/scratchpad.rs
+index 096626b..26c3d83 100644
+--- a/crates/cjc-runtime/src/scratchpad.rs
++++ b/crates/cjc-runtime/src/scratchpad.rs
+@@ -142,7 +142,7 @@ impl Scratchpad {
+         Tensor {
+             buffer: self.buffer.clone(), // Rc clone, not data copy
+             shape: shape.as_slice().into(),
+-            strides: Tensor::compute_strides(&shape).into(),
++            strides: Tensor::shared_strides(&shape),
+             offset: 0,
+         }
+     }
+diff --git a/crates/cjc-runtime/src/tensor.rs b/crates/cjc-runtime/src/tensor.rs
+index 771d568..0f065c9 100644
+--- a/crates/cjc-runtime/src/tensor.rs
++++ b/crates/cjc-runtime/src/tensor.rs
+@@ -87,6 +87,9 @@ pub struct Tensor {
+     pub(crate) offset: usize,
+ }
+ 
++/// Up to this rank, broadcasting keeps its indices and strides on the stack.
++const STACK_RANK: usize = 8;
++
+ impl Tensor {
+     // -- Construction -------------------------------------------------------
+ 
+@@ -99,13 +102,27 @@ impl Tensor {
+         strides
+     }
+ 
++    /// [`Self::compute_strides`] as a tensor stores them, in one allocation.
++    pub(crate) fn shared_strides(shape: &[usize]) -> Rc<[usize]> {
++        let mut strides: Rc<[usize]> = shape.into();
++        let sizes = Rc::get_mut(&mut strides).expect("just created");
++        let mut step = 1;
++        for (i, size) in sizes.iter_mut().enumerate().rev() {
++            // The first size is in no stride, so its product may overflow.
++            let next = if i > 0 { step * *size } else { 0 };
++            *size = step;
++            step = next;
++        }
++        strides
++    }
++
+     /// A contiguous tensor of the shape of `self` with other elements. Shares the shape, and the
+     /// strides if they fit.
+     fn with_data(&self, data: Vec<f64>) -> Tensor {
+         let strides = if self.is_contiguous() {
+             self.strides.clone()
+         } else {
+-            Self::compute_strides(&self.shape).into()
++            Self::shared_strides(&self.shape)
+         };
+         Tensor { buffer: Buffer::from_vec(data), shape: self.shape.clone(), strides, offset: 0 }
+     }
+@@ -142,7 +159,7 @@ impl Tensor {
+         Tensor {
+             buffer: Buffer::alloc(numel, 0.0),
+             shape: shape.into(),
+-            strides: Self::compute_strides(shape).into(),
++            strides: Self::shared_strides(shape),
+             offset: 0,
+         }
+     }
+@@ -153,7 +170,7 @@ impl Tensor {
+         Tensor {
+             buffer: Buffer::alloc(numel, 1.0),
+             shape: shape.into(),
+-            strides: Self::compute_strides(shape).into(),
++            strides: Self::shared_strides(shape),
+             offset: 0,
+         }
+     }
+@@ -166,7 +183,7 @@ impl Tensor {
+         Tensor {
+             buffer: Buffer::from_vec(data),
+             shape: shape.into(),
+-            strides: Self::compute_strides(shape).into(),
++            strides: Self::shared_strides(shape),
+             offset: 0,
+         }
+     }
+@@ -188,7 +205,7 @@ impl Tensor {
+         Ok(Tensor {
+             buffer: Buffer::from_vec(data),
+             shape: shape.into(),
+-            strides: Self::compute_strides(shape).into(),
++            strides: Self::shared_strides(shape),
+             offset: 0,
+         })
+     }
+@@ -409,7 +426,7 @@ impl Tensor {
+         Ok(Tensor {
+             buffer: tensor.buffer,
+             shape: new_shape.into(),
+-            strides: Self::compute_strides(new_shape).into(),
++            strides: Self::shared_strides(new_shape),
+             offset: 0,
+         })
+     }
+@@ -432,54 +449,63 @@ impl Tensor {
+             return Ok(self.with_data(data));
+         }
+ 
+-        // Broadcasting path: compute result shape
+-        let result_shape = Self::broadcast_result_shape(&self.shape, &other.shape)?;
+-        let a_broadcast = self.broadcast_to(&result_shape)?;
+-        let b_broadcast = other.broadcast_to(&result_shape)?;
++        // Both operands are read with the strides of a view of the result's shape, without
++        // building that view.
++        let shape = Self::broadcast_result_shape(&self.shape, &other.shape)?;
++        let ndim = shape.len();
++        let (mut stack, mut heap) = ([0usize; 3 * STACK_RANK], Vec::new());
++        let scratch = if ndim <= STACK_RANK {
++            &mut stack[..3 * ndim]
++        } else {
++            heap.resize(3 * ndim, 0usize);
++            &mut heap[..]
++        };
++        let (index, strides) = scratch.split_at_mut(ndim);
++        let (strides_a, strides_b) = strides.split_at_mut(ndim);
++        self.broadcast_strides(&shape, strides_a);
++        other.broadcast_strides(&shape, strides_b);
+ 
+-        let numel = Self::shape_numel(&result_shape);
+-        let ndim = result_shape.len();
++        let numel = Self::shape_numel(&shape);
+         let mut data = Vec::with_capacity(numel);
+-        let mut indices = vec![0usize; ndim];
+-
++        let (a, b) = (self.buffer.borrow_data(), other.buffer.borrow_data());
++        let (mut at_a, mut at_b) = (self.offset, other.offset);
++        let outside = |side: &str, at: usize, len: usize| {
++            RuntimeError::InvalidOperation(format!(
++                "broadcast binop: {side} operand index {at} out of bounds (buffer len {len})"
++            ))
++        };
+         for _ in 0..numel {
+-            let mut off_a = a_broadcast.offset;
+-            let mut off_b = b_broadcast.offset;
+-            for d in 0..ndim {
+-                off_a += indices[d] * a_broadcast.strides[d];
+-                off_b += indices[d] * b_broadcast.strides[d];
+-            }
+-            let va = a_broadcast.buffer.get(off_a).ok_or_else(|| {
+-                RuntimeError::InvalidOperation(format!(
+-                    "broadcast binop: left operand index {} out of bounds (buffer len {})",
+-                    off_a,
+-                    a_broadcast.buffer.len()
+-                ))
+-            })?;
+-            let vb = b_broadcast.buffer.get(off_b).ok_or_else(|| {
+-                RuntimeError::InvalidOperation(format!(
+-                    "broadcast binop: right operand index {} out of bounds (buffer len {})",
+-                    off_b,
+-                    b_broadcast.buffer.len()
+-                ))
+-            })?;
++            let va = *a.get(at_a).ok_or_else(|| outside("left", at_a, a.len()))?;
++            let vb = *b.get(at_b).ok_or_else(|| outside("right", at_b, b.len()))?;
+             data.push(op(va, vb));
+ 
++            // The next index, last dimension first.
+             for d in (0..ndim).rev() {
+-                indices[d] += 1;
+-                if indices[d] < result_shape[d] {
++                index[d] += 1;
++                at_a += strides_a[d];
++                at_b += strides_b[d];
++                if index[d] < shape[d] {
+                     break;
+                 }
+-                indices[d] = 0;
++                at_a -= strides_a[d] * index[d];
++                at_b -= strides_b[d] * index[d];
++                index[d] = 0;
+             }
+         }
+ 
+-        Ok(Tensor {
+-            buffer: Buffer::from_vec(data),
+-            shape: result_shape.clone().into(),
+-            strides: Self::compute_strides(&result_shape).into(),
+-            offset: 0,
+-        })
++        let strides = Self::shared_strides(&shape);
++        Ok(Tensor { buffer: Buffer::from_vec(data), shape: shape.into(), strides, offset: 0 })
++    }
++
++    /// The step in the buffer of `self` for each dimension of `shape`, a broadcast result of
++    /// `self`'s shape. A dimension that is repeated has step 0.
++    fn broadcast_strides(&self, shape: &[usize], out: &mut [usize]) {
++        // Shapes are aligned at their last dimension.
++        let missing = shape.len() - self.shape.len();
++        for (d, step) in out.iter_mut().enumerate() {
++            let repeated = d < missing || self.shape[d - missing] != shape[d];
++            *step = if repeated { 0 } else { self.strides[d - missing] };
++        }
+     }
+ 
+     /// Compute the broadcast result shape for two shapes (NumPy rules).
+@@ -1821,7 +1847,7 @@ impl Tensor {
+                 Ok(Tensor {
+                     buffer: Buffer::from_vec(data),
+                     shape: shape.into(),
+-                    strides: Self::compute_strides(shape).into(),
++                    strides: Self::shared_strides(shape),
+                     offset: 0,
+                 })
+             }
+@@ -1843,7 +1869,7 @@ impl Tensor {
+                 Ok(Tensor {
+                     buffer: Buffer::from_vec(data),
+                     shape: shape.into(),
+-                    strides: Self::compute_strides(shape).into(),
++                    strides: Self::shared_strides(shape),
+                     offset: 0,
+                 })
+             }
+@@ -1885,7 +1911,7 @@ impl Tensor {
+         let reshaped = Tensor {
+             buffer: tensor.buffer.clone(),
+             shape: [batch, seq, num_heads, head_dim].into(),
+-            strides: Self::compute_strides(&[batch, seq, num_heads, head_dim]).into(),
++            strides: Self::shared_strides(&[batch, seq, num_heads, head_dim]),
+             offset: 0,
+         };
+         // Transpose dims 1 and 2: [B, S, H, D] -> [B, H, S, D]
+@@ -1935,7 +1961,7 @@ impl Tensor {
+         Ok(Tensor {
+             buffer: contig.buffer,
+             shape: [batch, seq, model_dim].into(),
+-            strides: Self::compute_strides(&[batch, seq, model_dim]).into(),
++            strides: Self::shared_strides(&[batch, seq, model_dim]),
+             offset: 0,
+         })
+     }

@@ -43,6 +43,7 @@ members = [
     "crates/cjc-ad",
     "crates/cjc-data",
     "crates/cjc-repro",
+    "crates/cjc-egraph",
     "crates/cjc-cli",
     "crates/cjc-hir",
     "crates/cjc-mir",
@@ -128,6 +129,8 @@ cjc-locke.workspace = true
 cjc-detcheck = { path = "tools/cjc-detcheck" }
 bolero = "0.13.4"
 proptest = "1"
+# Phase 4 step 5: e-graph property tests (tests/egraph_properties.rs).
+cjc-egraph.workspace = true
 tempfile = "3"
 insta = "1"
 # CANA Phase 3.5a integration tests need to assert against the fusion
@@ -139,6 +142,7 @@ cjc-cana-compress = { workspace = true }
 # Phase A1 tensor FP accounting wiring tests
 # (tests/test_tensor_fp_accounting.rs) build the recorded predictor.
 cjc-cana-nss = { workspace = true }
+cjc-nss = { workspace = true }
 # Polytrace profiler (via the `horus` CJC-Lang binding) — executor parity tests
 # (tests/seshat/parity.rs) reset the per-thread trace sink between AST-eval and
 # MIR-exec runs.
@@ -165,6 +169,7 @@ lto = true
 codegen-units = 1
 
 [workspace.dependencies]
+cjc-egraph = { path = "crates/cjc-egraph", version = "0.1.11" }
 cjc-ast = { path = "crates/cjc-ast", version = "0.1.11" }
 cjc-diag = { path = "crates/cjc-diag", version = "0.1.11" }
 cjc-lexer = { path = "crates/cjc-lexer", version = "0.1.11" }
@@ -292,6 +297,14 @@ path = "tests/locke/mod.rs"
 [[test]]
 name = "state_space_tests"
 path = "tests/state_space_tests/mod.rs"
+
+[[test]]
+name = "adt"
+path = "tests/adt/mod.rs"
+
+[[test]]
+name = "mosaic"
+path = "tests/mosaic/mod.rs"
 
 [[test]]
 name = "final_phase_hardening_before_vm"
