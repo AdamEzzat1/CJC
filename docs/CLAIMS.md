@@ -804,3 +804,9 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **As tested:** eleven operators on 17 x 17 values, tensors in variables, arrays and structs, and fourteen top-level returns, in eval, MIR, MIR without register
   code and optimized MIR (`tests/executor_differences.rs`). Seven planted mistakes caught. 20,000 fuzzer programs, which now contain `op=`.
 - **Scope:** `a[f()] op= b` runs `f` twice in every executor.
+
+### C-90 "`mish(x)` is within 4 ulp for x >= -700"
+- **Verdict:** WAS WRONG for negative x: all digits lost below about x = -37. SUPPORTED by tests since 2026-12-24 (journal 0069)
+- **As tested:** 35 points against a 60-digit reference, 5,000 points of the tail against `x e^x` (`tests/mish_accuracy.rs`); 42,000 random points, worst 3.23 ulp
+  (`bench_results/mish_tail/compare.txt`). Four planted mistakes caught.
+- **Scope:** measured, not proved. Below x = -708 e^x is subnormal and digits are lost; below about -745 the result is -0.0. `mish(-inf)` is NaN.

@@ -1270,10 +1270,13 @@ impl Tensor {
     }
 
     /// Mish activation: x * tanh(softplus(x)) = x * tanh(ln(1 + exp(x))).
+    ///
+    /// `ln_1p`, because `1 + exp(x)` rounds to 1 below x = -37 and loses digits
+    /// before that (journal 0069).
     pub fn mish(&self) -> Tensor {
         let data = self.to_vec();
         let result: Vec<f64> = data.iter().map(|&x| {
-            let sp = (1.0 + x.det_exp()).det_ln();
+            let sp = x.det_exp().det_ln_1p();
             x * sp.det_tanh()
         }).collect();
         Tensor::from_vec(result, &self.shape).unwrap()

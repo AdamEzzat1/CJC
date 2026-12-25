@@ -1,0 +1,4 @@
+the old formula, ln(1 + e^x): mish_is_within_4_ulp_of_the_reference the_left_tail_is_x_times_exp_x
+no tanh: special_values mish_is_within_4_ulp_of_the_reference
+expm1 for exp: mish_is_within_4_ulp_of_the_reference special_values the_left_tail_is_x_times_exp_x
+zero below -500: mish_is_within_4_ulp_of_the_reference the_left_tail_is_x_times_exp_x

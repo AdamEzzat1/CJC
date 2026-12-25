@@ -1,0 +1,4 @@
+Scholium ce37d9f, on 09cd8bb + the executor fix (bf67004's code) + this fix. Own ledger files; Scholium's four ledgers unchanged.
+seed 20261117: gradient sweep 141 of 141, tensor sweep 408 of 409, ledger intact
+seed 42:       gradient sweep 141 of 141, tensor sweep 408 of 409, ledger intact
+The one failure is the known argmax of an empty tensor (job 0006). Scholium has no check of mish itself.
