@@ -10,6 +10,8 @@ env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
 
+# No job waits for another (`needs:`). A job that waits for `check` is skipped when any
+# one of its three systems fails to start, and then the tests run nowhere.
 jobs:
   check:
     name: Check & Clippy
@@ -38,7 +40,6 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
-    needs: check
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -54,12 +55,14 @@ jobs:
   determinism-gate:
     name: Determinism Parity Gate
     runs-on: ubuntu-latest
-    needs: check
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Run parity and determinism tests
+        # `shell: bash` turns on pipefail. Without it the step gets the exit code of
+        # `tee`, and passes when tests fail.
+        shell: bash
         run: |
           cargo test --workspace -- determinism parity 2>&1 | tee test_output.txt
           echo "=== Determinism/parity test results ==="
@@ -70,7 +73,6 @@ jobs:
   fuzz-smoke:
     name: Fuzz Smoke Test
     runs-on: ubuntu-latest
-    needs: check
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -83,7 +85,6 @@ jobs:
   proptest:
     name: Property Tests
     runs-on: ubuntu-latest
-    needs: check
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
