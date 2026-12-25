@@ -1,0 +1,25 @@
+no reduction, |x| <= ln2 / 2: 0.9171 ulp, for r in [-0.3466, -0.3459]
+    r from -0.3466: 0.9171
+    r from -0.2773: 0.7438
+    r from -0.2079: 0.6849
+    r from -0.1386: 0.6571
+    r from -0.0693: 0.5712
+    r from  0.0000: 0.5002
+    r from  0.0693: 0.5354
+    r from  0.1386: 0.5789
+    r from  0.2079: 0.5946
+    r from  0.2773: 0.6967
+with reduction: 1.0215 ulp, for r in [-0.3466, -0.3459]
+  below 1 ulp except for r in [-0.3466, -0.3438] (4 slices)
+    r from -0.3466: 1.0215
+    r from -0.2773: 0.8356
+    r from -0.2079: 0.7240
+    r from -0.1386: 0.6810
+    r from -0.0693: 0.5773
+    r from  0.0000: 0.5002
+    r from  0.0693: 0.5386
+    r from  0.1386: 0.5921
+    r from  0.2079: 0.6169
+    r from  0.2773: 0.7524
+normal results: 1.0215 ulp; subnormal results: 1.0108 ulp
+|x| <= 2^-28: 0.5625 ulp

@@ -136,6 +136,8 @@ Evidence paths are relative to the repo root. Scholium ledger tips refer to
   `sin(1e22)`), 0.435 (`tanh`) against mpmath double-double. Not correctly rounded (`exp` 0.674
   where the teachers give 0.326). Only edge grids, not a sweep. Generated programs (journal 0011): `exp` 0.81 ulp over
   569 cases, `tanh` 1.58 ulp over 571.
+- **Update 2026-12-24:** for `exp`, 1.0216 ulp is proved and 0.895 ulp is the largest error found, so "≤ 1 ulp" is likely but not proved
+  (C-88). The other functions have measurements only.
 
 ### C-16 "`dot` is exact"
 - **Verdict:** QUALIFIED
@@ -143,6 +145,7 @@ Evidence paths are relative to the repo root. Scholium ledger tips refer to
   each product is rounded first, so it is not a correctly rounded dot product. The ill-conditioned
   oracle case passes (0.047 ulp) only because its products are exact in f64.
 - **Suggested wording:** "`dot` returns the correctly rounded sum of the f64-rounded products."
+- **Update 2026-12-24:** its bound against the exact products is in C-88.
 
 ### C-17 Documented literal syntax (`docs/SYNTAX.md:134-147`: `100i64`, `3.14f64`, … are valid)
 - **Verdict:** REFUTED
@@ -159,6 +162,7 @@ Evidence paths are relative to the repo root. Scholium ledger tips refer to
 - **As tested:** worst entry at 0.0094 of γ_K·Σ|a||b| (CJC Kahan path) vs 0.034-0.044 for
   Julia, NumPy, PyTorch, JAX (oracle case `matmul-8x40x16`). Scholium's tensor-sweep checks the
   same bound on more shapes.
+- **Update 2026-12-24:** `matmul` has used the fixed tree since Phase 1; the bound for it, tested on 80 hard inputs, is in C-88.
 
 ### C-20 "Gradients are accurate" (sigmoid/tanh tails; Scholium job 0001)
 - **Verdict:** REFUTED in the tails
@@ -785,3 +789,10 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **Speed:** 0.69 of the time for the MLP benchmark and 0.87 to 0.94 for three other programs, through `cjcl run`. Three of seven gain
   nothing measurable.
 - **Scope:** `push` is in place only for `a = push(a, x)`. Matrix products, transposes and the gradient tape still allocate as before.
+
+### C-88 "`matmul`, `dot`, `sum` and `exp` have stated error bounds that hold"
+- **Verdict:** DERIVED by hand (`exp`: by script) and SUPPORTED by tests since 2026-12-24 (journal 0067, `docs/spec/ACCURACY-BOUNDS.md`)
+- **Bounds:** `matmul` g(m) S with m = min(k, 64) + ceil(log2(ceil(k / 64))), 70 at k = 4,096; `sum` 0.5 ulp; `dot` 0.5 ulp + u S; `exp` 1.0216 ulp.
+- **As tested:** 80 inputs with exact references, among them cancellation, subnormal products and values that a plain loop loses
+  (`tests/accuracy_bounds.rs`). `exp`: 10^6 points against the bound of their slice, and a directed search. Eight planted mistakes: all caught.
+- **Scope:** no overflow, no NaN. Not checked by a proof assistant. `exp` below 1 ulp is not proved.

@@ -28,7 +28,8 @@
 //! The right-hand column is not a transcription loss: `dmath` is
 //! bit-identical to musl's own C code on every tested input
 //! (`verification/musl_bitcompare/`). [`pow`] is fdlibm `e_pow.c` (0.81 ulp
-//! measured), not `exp(y · ln x)`. [`powi`] is exact repeated squaring (same
+//! measured), not `exp(y · ln x)`. For [`exp`] there is also a proved bound,
+//! 1.0216 ulp (`docs/spec/ACCURACY-BOUNDS.md`). [`powi`] is exact repeated squaring (same
 //! result as a multiply chain). `sqrt` needs nothing here: IEEE requires it
 //! to be correctly rounded.
 //!
@@ -716,7 +717,8 @@ const P3: f64 = 6.61375632143793436117e-05;
 const P4: f64 = -1.65339022054652515390e-06;
 const P5: f64 = 4.13813679705723846039e-08;
 
-/// Deterministic e^x (< 1 ulp).
+/// Deterministic e^x. Proved within 1.0216 ulp (`docs/spec/ACCURACY-BOUNDS.md`); the largest error
+/// found is 0.895 ulp.
 pub fn exp(x: f64) -> f64 {
     let hx_full = high_word(x);
     let negative = hx_full >> 31 == 1;

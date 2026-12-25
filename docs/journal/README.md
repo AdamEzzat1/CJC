@@ -73,3 +73,4 @@ not copied, and an interview version that serves as the answer key for the learn
 | [0064](0064-planner-scaling.md) | the optimizer's planner no longer grows with the fourth power of the program | 2026-12-24 | C-85 |
 | [0065](0065-cheap-tensor-operations.md) | a tensor operation allocates twice, not ten times | 2026-12-24 | C-86 |
 | [0066](0066-fewer-small-allocations.md) | fewer small allocations, and three memory ideas not built | 2026-12-24 | C-87 |
+| [0067](0067-accuracy-bounds.md) | how wrong can `matmul`, `dot`, `sum` and `exp` be? | 2026-12-24 | C-88 |
