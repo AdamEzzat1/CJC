@@ -1,0 +1,13 @@
+Rounds of search (rules of up to 5 nodes that save work) and Z3, each with the counterexamples of those before.
+# 62156 terms, 17945 groups, 9342 equalities, 1947 rules, 1761 samples
+{'proved': 1258, 'refuted': 52, 'unknown': 505}
+20:41:38
+# 62163 terms, 18100 groups, 9211 equalities, 1936 rules, 1813 samples
+{'proved': 1286, 'refuted': 3, 'unknown': 515}
+20:46:12
+# 62167 terms, 18108 groups, 9205 equalities, 1932 rules, 1816 samples
+{'proved': 1287, 'refuted': 2, 'unknown': 511}
+20:50:24
+# 62167 terms, 18112 groups, 9195 equalities, 1934 rules, 1818 samples
+{'proved': 1300, 'refuted': 0, 'unknown': 502}
+20:54:35

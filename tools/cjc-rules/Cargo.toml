@@ -1,0 +1,18 @@
+[package]
+name = "cjc-rules"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Searches for exact rewrite rules of scalar expressions (DAPP Phase 6 step 4). Dev-only; never a dependency of a shipped crate."
+
+[dependencies]
+cjc-ast = { path = "../../crates/cjc-ast" }
+cjc-egraph = { path = "../../crates/cjc-egraph" }
+cjc-parser = { path = "../../crates/cjc-parser" }
+cjc-repro = { path = "../../crates/cjc-repro" }
+
+[dev-dependencies]
+cjc-eval = { path = "../../crates/cjc-eval" }
+cjc-mir = { path = "../../crates/cjc-mir" }
+cjc-mir-exec = { path = "../../crates/cjc-mir-exec" }
+cjc-runtime = { path = "../../crates/cjc-runtime" }

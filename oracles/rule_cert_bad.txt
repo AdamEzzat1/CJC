@@ -1,0 +1,34 @@
+# Wrong rules. `rule_cert.py` must refute every one of them (a test of the checker, not of CJC).
+# -0.0 + 0.0 is 0.0
+(xf + 0.0) -> xf
+(xf + 0) -> xf
+(xf - (-0.0)) -> xf
+# NaN
+(xf == xf) -> true | pure xf
+(xf - xf) -> 0.0 | pure xf
+(xf * 0.0) -> 0.0 | pure xf
+(!(xf < yf)) -> (yf <= xf) | pure xf yf
+# rounding
+((xf + yf) - yf) -> xf | pure yf
+((xi + 0.0) == (yi + 0.0)) -> (xi == yi)
+(xi < yf) -> ((xi + 1) <= yf)
+# the wrong kind
+(xi * 1.0) -> xi
+# wrapping, and i64::MIN
+((xi + 1) > xi) -> true | pure xi
+((xi / yi) * yi) -> xi | pure yi
+((xi * 2) / 2) -> xi
+(xi / 2) -> (xi >> 1)
+(xi % 2) -> (xi & 1)
+# division by zero is an error
+(xi / xi) -> 1 | pure xi
+(0 / xi) -> 0 | pure xi
+((xi % yi) * 0) -> 0 | pure xi yi
+((xi / yi) * 0) -> 0 | pure xi yi
+((xi / yi) - (xi / yi)) -> ((xi % yi) - (xi % yi)) | pure xi yi
+# operands that fail or print: lost, repeated or in another order
+(xi * 0) -> 0
+(xi * 2) -> (xi + xi)
+(xi + yi) -> (yi + xi)
+(xb && yb) -> (yb && xb) | pure xb
+(xb && false) -> false

@@ -109,6 +109,7 @@ Each step ends with a stop, a journal entry and planted mistakes that its tests 
 - Enumerate terms, group them by behaviour, drop rules that follow from known ones (the e-graph does this), and certify the rest with Z3.
 - First test: delete the rules we have and see whether the search finds them again.
 - Expected result: a tested tool and few or no useful new rules, because of E-5.
+- **Done 2026-12-25 (journal 0074).** The search finds all our rules, with their conditions, and about 1,300 others that apply almost nowhere. None was added. What limits the pass is that MIR has no types.
 
 ### Step 5: schedule search (needs Q2)
 - Integers such as tile, band and thread thresholds. Few enough to try all combinations, so CMA-ES is not needed.

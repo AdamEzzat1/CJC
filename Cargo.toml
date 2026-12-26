@@ -87,6 +87,7 @@ members = [
     "tools/cjc-detcheck",
     "tools/cjc-evolve",
     "tools/cjc-formula",
+    "tools/cjc-rules",
     "fuzz/difffuzz",
 ]
 exclude = ["fuzz", "python"]

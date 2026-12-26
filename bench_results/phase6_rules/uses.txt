@@ -1,0 +1,33 @@
+Where rules could apply in the repository's .cjcl files, without the fuzzer's. Columns: places today, places if every kind were known (an upper bound).
+
+## The rules of the egraph pass
+# 196 files, 1 of them do not parse; 3326 operators
+# places where a rule applies: 2 today, at most 28 if all kinds were known
+    0    22  (xi * 2) -> (xi + xi) | pure xi
+    0    22  (xf * 2) -> (xf + xf) | pure xf
+    0     3  (xf * 1.0) -> xf
+    0     1  (xi + 0) -> xi
+    1     1  (0 + xi) -> xi
+    1     1  (xf - 0.0) -> xf
+
+## Proved rules of up to 5 nodes that save work
+# 196 files, 1 of them do not parse; 3326 operators
+# places where a rule applies: 23 today, at most 66 if all kinds were known
+   21    23  (0 - xi) -> (-xi)
+    0    22  (xi * 2) -> (xi + xi) | pure xi
+    0     4  (2 * xf) -> (xf + xf) | pure xf
+    1     4  (xf * 2.0) -> (xf + xf) | pure xf
+    0     4  (xi != xi) -> false | pure xi
+    0     4  (xb != xb) -> false | pure xb
+    0     3  (xi * 1.0) -> (xi + 0.0)
+    0     3  (xf * 1.0) -> xf
+    0     2  ((-1.0) + xi) -> (xi - 1.0)
+    0     1  (xi + 0) -> xi
+    1     1  (xf - 0.0) -> xf
+    0     1  (xi == xi) -> true | pure xi
+    0     1  (xb == xb) -> true | pure xb
+    0     1  (xb == false) -> (!xb)
+
+## The unproved ones
+# 196 files, 1 of them do not parse; 3326 operators
+# places where a rule applies: 0 today, at most 0 if all kinds were known

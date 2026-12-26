@@ -1,0 +1,40 @@
+35 mistakes planted one at a time in tools/cjc-rules (its tests run) and oracles/rule_cert.py (rule_cert_bad.txt and the proved rules run).
+The first run caught 29; the four marked (added) needed new checks.
+
+caught | term.rs | % on Int is Euclidean | every_operator_gives_the_value_of_both_executors, what_was_found_is_what_was_proved
+caught | term.rs | Int >> is logical | every_operator_gives_the_value_of_both_executors
+caught | term.rs | / by zero is 0 | operands_are_read_in_the_order_of_both_executors, every_operator_gives_the_value_of_both_executors, what_was_found_is_what_was_proved
+caught | term.rs | % by zero is the error of / | every_operator_gives_the_value_of_both_executors, what_was_found_is_what_was_proved
+caught | term.rs | a Float comparison is negated | every_operator_gives_the_value_of_both_executors, what_was_found_is_what_was_proved
+caught | term.rs | && reads both sides | a_rule_says_which_operands_must_be_pure, operands_are_read_in_the_order_of_both_executors, the_search_finds_every_rule_of_the_egraph_pass, what_was_found_is_what_was_proved
+caught | term.rs | || reads both sides | operands_are_read_in_the_order_of_both_executors, what_was_found_is_what_was_proved, the_search_finds_every_rule_of_the_egraph_pass
+caught | term.rs | the right side goes on after an error | operands_are_read_in_the_order_of_both_executors
+caught | term.rs | mixed operands give an Int | what_was_found_is_what_was_proved, the_search_finds_every_rule_of_the_egraph_pass
+caught | term.rs | % cannot fail | a_rule_follows_only_under_its_condition
+caught | term.rs | * costs as much as + | costs_are_those_of_the_egraph_pass (added)
+caught | search.rs | -0.0 is no sample | a_rule_says_which_operands_must_be_pure, what_was_found_is_what_was_proved
+harmless | search.rs | NaN is no sample | NaN still occurs among the samples, from other cases
+caught | search.rs | an Int never equals a Float | the_samples_have_the_values_where_rules_break (added)
+caught | search.rs | unary operators miss the largest operands | the_search_finds_every_rule_of_the_egraph_pass, what_was_found_is_what_was_proved
+caught | search.rs | the lost operand needs no condition | a_rule_says_which_operands_must_be_pure, what_was_found_is_what_was_proved
+caught | search.rs | the order of operands does not matter | a_rule_says_which_operands_must_be_pure, what_was_found_is_what_was_proved
+caught | search.rs | every class is pure | a_rule_follows_only_under_its_condition
+caught | search.rs | a variable is always pure | a_rule_follows_only_under_its_condition, what_was_found_is_what_was_proved
+caught | search.rs | an operator that fails is pure | a_rule_follows_only_under_its_condition
+caught | search.rs | the condition of a rule is ignored | a_rule_follows_only_under_its_condition, what_was_found_is_what_was_proved
+caught | search.rs | no arithmetic in derivations | a_rule_follows_only_under_its_condition
+caught | search.rs | a counterexample is read as zero | a_counterexample_becomes_a_sample
+harmless | search.rs | rules that follow are kept | a last pass drops them; it only takes longer
+caught | search.rs | every second candidate is lost | the_search_finds_every_rule_of_the_egraph_pass, what_was_found_is_what_was_proved
+caught | uses.rs | a call is pure | uses_are_counted_with_and_without_kinds (added)
+caught | uses.rs | an unknown kind counts as known | uses_are_counted_with_and_without_kinds
+caught | uses.rs | a wrong kind matches | uses_are_counted_with_and_without_kinds
+caught | uses.rs | different variables count as the same | uses_are_counted_with_and_without_kinds
+caught | rule_cert.py | a wrong rule passes: the reads are not compared | rule_cert_bad.txt
+caught | rule_cert.py | a wrong rule passes: kinds are not compared | rule_cert_bad.txt
+caught | rule_cert.py | a wrong rule passes: 0.0 equals -0.0 | certified.txt
+caught | rule_cert.py | a wrong rule passes: / by zero is no error | rule_cert_bad.txt (added)
+caught | rule_cert.py | a wrong rule passes: >= for <= | certified.txt
+caught | rule_cert.py | a wrong rule passes: unknown counts as proved | rule_cert_bad.txt
+
+33 of 35 caught, 2 harmless

@@ -148,6 +148,15 @@ op at a time at 27 fixed points against closed forms at 60 digits, ChainRules (`
 `julia_rules` in `teachers.lock.json`) and JAX (`py/rules_jax.py`); where there is no reference
 (infinities, NaN, kinks) it lists the conventions instead.
 
+Rewrite rules (Phase 6, needs `z3-solver` as pinned in `teachers.lock.json`):
+
+```
+cargo run --release -p cjc-rules -- search --nodes 3 > rules.txt
+python oracles/rule_cert.py rules.txt --out certified.txt           # proves or refutes each rule (journal 0074)
+cargo run --release -p cjc-rules -- search --nodes 3 --inputs certified.txt    # again, with the counterexamples
+python oracles/rule_cert.py oracles/rule_cert_bad.txt --out bad.txt  # every one of these must be refuted
+```
+
 ## Relationship to existing harnesses
 
 - `docs/julia_comparison/ACCURACY_HARNESS_PLAN.md` designs `bench/julia_compare/` (Rust runner,

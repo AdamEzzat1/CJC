@@ -747,6 +747,20 @@ name = "cjc-repro"
 version = "0.1.11"
 
 [[package]]
+name = "cjc-rules"
+version = "0.1.0"
+dependencies = [
+ "cjc-ast",
+ "cjc-egraph",
+ "cjc-eval",
+ "cjc-mir",
+ "cjc-mir-exec",
+ "cjc-parser",
+ "cjc-repro",
+ "cjc-runtime",
+]
+
+[[package]]
 name = "cjc-runtime"
 version = "0.1.11"
 dependencies = [

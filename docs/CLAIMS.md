@@ -839,3 +839,9 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **As measured:** 20 starts of at most 4,000 programs. `cse` in 20 starts against 4, `licm` in 10 against 0, `zero` in 12 against 19; seven unseen faults without a clear difference
   (`bench_results/phase6_fuzz/comparison.md`). With equal CPU time (6,400 generated programs) the generator finds `cse` in 4 and `licm` in 0.
 - **Scope:** choosing rare programs as parents is not shown to beat choosing any. 70,000 bred programs found no fault in today's compiler, which is no proof that there is none.
+
+### C-96 "`cjc-rules` finds every rule of the `egraph` pass by itself, with its conditions, and no other rule worth adding"
+- **Verdict:** SUPPORTED on 2026-12-25 (journal 0074), for terms of up to 5 nodes and the programs of this repository
+- **As measured:** all 21 forms follow from what the search finds with 3 nodes (`tools/cjc-rules/tests/rules.rs`). 1,300 rules of up to 5 nodes that save work are proved by Z3, 502 are open, none is refuted
+  (`bench_results/phase6_rules/rules_5_nodes.txt`). In 3,326 operators of real programs they apply at 23 places today, 21 of which constant folding does already, and at 66 at most if MIR knew all types (`uses.txt`).
+- **Scope:** Int, Float and Bool without `**`; one set of literals; two variables of a kind. The programs are mostly tests and demos.

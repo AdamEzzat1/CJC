@@ -1,0 +1,1803 @@
+# z3 5.5.0, 3 s per rule
+proved | (-(-xi)) -> xi
+proved | (-(-xf)) -> xf
+proved | (!(!xb)) -> xb
+proved | (~(~xi)) -> xi
+proved | (xi + 0) -> xi
+proved | (xi - 0) -> xi
+proved | (xf - 0) -> xf
+proved | (xf - 0.0) -> xf
+proved | (xi * 1) -> xi
+proved | (1 * xf) -> xf
+proved | (xf * 1.0) -> xf
+proved | (xi / 1) -> xi
+proved | (xf / 1) -> xf
+proved | (xf / 1.0) -> xf
+proved | (xb == true) -> xb
+proved | (xb != false) -> xb
+proved | (xb && true) -> xb
+proved | (false && xb) -> false
+proved | (true && xb) -> xb
+proved | (xb || false) -> xb
+proved | (false || xb) -> xb
+proved | (true || xb) -> true
+proved | (xi | 0) -> xi
+proved | (xi ^ 0) -> xi
+proved | (xi << 0) -> xi
+proved | (xi >> 0) -> xi
+proved | (xi - xi) -> 0 | pure xi
+proved | (xi * 0) -> 0 | pure xi
+proved | (xi % 1) -> 0 | pure xi
+proved | (xi == xi) -> true | pure xi
+proved | (xb == xb) -> true | pure xb
+proved | (xi != xi) -> false | pure xi
+proved | (xb != xb) -> false | pure xb
+proved | (xi < xi) -> false | pure xi
+proved | (xf < xf) -> false | pure xf
+proved | (xi <= xi) -> true | pure xi
+proved | (xb && xb) -> xb | pure xb
+proved | (xb || xb) -> xb | pure xb
+proved | (xi & xi) -> xi | pure xi
+proved | (xi & 0) -> 0 | pure xi
+proved | (xi | xi) -> xi | pure xi
+proved | (xi ^ xi) -> 0 | pure xi
+proved | (0 << xi) -> 0 | pure xi
+proved | (0 >> xi) -> 0 | pure xi
+proved | (0 - xi) -> (-xi)
+proved | (xb == false) -> (!xb)
+proved | (xb != true) -> (!xb)
+proved | (xi * 1.0) -> (xi + 0.0)
+proved | (1.0 * xi) -> (xi + 0.0)
+proved | (xi / 1.0) -> (xi + 0.0)
+proved | (xi * 2) -> (xi + xi) | pure xi
+proved | (2 * xf) -> (xf + xf) | pure xf
+proved | (xf * 2.0) -> (xf + xf) | pure xf
+proved | (xi & (-1)) -> xi
+proved | (xi == (~xi)) -> false | pure xi
+proved | (xi != (~xi)) -> true | pure xi
+proved | (xb && (!xb)) -> false | pure xb
+proved | (xb || (!xb)) -> true | pure xb
+proved | (xi & (~xi)) -> 0 | pure xi
+proved | ((-1) - xi) -> (~xi)
+proved | ((-0.0) - xf) -> (-xf)
+proved | (xi * (-1)) -> (-xi)
+proved | ((-1) * xf) -> (-xf)
+proved | (xf * (-1.0)) -> (-xf)
+proved | (xi / (-1)) -> (-xi)
+proved | (xf / (-1)) -> (-xf)
+proved | (xf / (-1.0)) -> (-xf)
+proved | (xi ^ (-1)) -> (~xi)
+proved | (xi + (~xi)) -> (-1) | pure xi
+proved | (xi | (-1)) -> (-1) | pure xi
+proved | (xi | (~xi)) -> (-1) | pure xi
+proved | (xi ^ (~xi)) -> (-1) | pure xi
+proved | ((-1) >> xi) -> (-1) | pure xi
+proved | (-(xi - 2)) -> (2 - xi)
+proved | (-(0 / xi)) -> (0 / xi)
+proved | (-(xi % xi)) -> (xi % xi)
+proved | (!(xi == yi)) -> (xi != yi)
+proved | (!(xi == xf)) -> (xi != xf)
+proved | (!(xf == yf)) -> (xf != yf)
+proved | (!(xb == yb)) -> (xb != yb)
+proved | (!(xi != yi)) -> (xi == yi)
+proved | (!(xi != xf)) -> (xi == xf)
+proved | (!(xf != yf)) -> (xf == yf)
+proved | (!(xb != yb)) -> (xb == yb)
+proved | (!(xi < 0)) -> (0 <= xi)
+proved | (!(xi < 1)) -> (0 < xi)
+proved | (!(xi < 2)) -> (1 < xi)
+proved | (!(xi <= 2)) -> (2 < xi)
+proved | (~(xi - 2)) -> (1 - xi)
+proved | (~(1 - xi)) -> (xi - 2)
+proved | (xi + (-yi)) -> (xi - yi)
+proved | (2 + (~xi)) -> (1 - xi)
+proved | (xi + (-xf)) -> (xi - xf)
+proved | ((-1) + xf) -> (xf - 1)
+proved | ((-2) + xf) -> (xf - 2)
+proved | ((-0.0) + xi) -> (xi + 0.0)
+proved | ((-1.0) + xi) -> (xi - 1.0)
+proved | ((-2.0) + xi) -> (xi - 2.0)
+proved | (xf + (-yf)) -> (xf - yf)
+proved | ((-xf) + xf) -> (xf - xf)
+proved | (xi - (-yi)) -> (xi + yi)
+proved | (1 - (~xi)) -> (xi + 2)
+proved | (xi - (-xf)) -> (xi + xf)
+proved | (xf - (-1)) -> (1 + xf)
+proved | (xf - (-2)) -> (2 + xf)
+proved | (xf - (-yf)) -> (xf + yf)
+proved | (0 / (-xi)) -> (0 / xi)
+unknown | (xi % (-yi)) -> (xi % yi)
+unknown | ((-xi) % xi) -> (xi % xi)
+unknown | (xi % (-xf)) -> (xi % xf)
+unknown | (xf % (-xi)) -> (xf % xi)
+unknown | (xf % (-yf)) -> (xf % yf)
+proved | (0 == (-xi)) -> (xi == 0)
+proved | (xi == (-0.0)) -> (xi == 0)
+proved | (0 == (-xf)) -> (0 == xf)
+proved | ((-0.0) == xi) -> (xi == 0)
+proved | (xf == (-0.0)) -> (0 == xf)
+proved | (xb == (!yb)) -> (xb != yb)
+proved | ((!xb) == yb) -> (xb != yb)
+proved | (0 != (-xi)) -> (xi != 0)
+proved | (xi != (-0.0)) -> (xi != 0)
+proved | (0 != (-xf)) -> (0 != xf)
+proved | ((-0.0) != xi) -> (xi != 0)
+proved | (xf != (-0.0)) -> (0 != xf)
+proved | (xb != (!yb)) -> (xb == yb)
+proved | ((!xb) != yb) -> (xb == yb)
+proved | ((-1) < xi) -> (0 <= xi)
+proved | ((~xi) < 0) -> (0 <= xi)
+proved | (xi < (-0.0)) -> (xi < 0)
+proved | (0 < (-xf)) -> (xf < 0)
+proved | ((-xf) < 0) -> (0 < xf)
+proved | ((-0.0) < xi) -> (0 < xi)
+proved | ((-1.0) < xi) -> (0 <= xi)
+proved | (xf < (-0.0)) -> (xf < 0)
+proved | ((-0.0) < xf) -> (0 < xf)
+proved | (xi > (-1)) -> (0 <= xi)
+proved | (xi > (-0.0)) -> (0 < xi)
+proved | (xi > (-1.0)) -> (0 <= xi)
+proved | ((-0.0) > xi) -> (xi < 0)
+proved | (xf > (-0.0)) -> (0 < xf)
+proved | (xi <= (-1)) -> (xi < 0)
+proved | (0 <= (~xi)) -> (xi < 0)
+proved | (xi <= (-0.0)) -> (xi < 1)
+proved | (xi <= (-1.0)) -> (xi < 0)
+proved | (0 <= (-xf)) -> (xf <= 0)
+proved | ((-xf) <= 0) -> (0 <= xf)
+proved | ((-0.0) <= xi) -> (0 <= xi)
+proved | (xf <= (-0.0)) -> (xf <= 0)
+proved | ((-0.0) <= xf) -> (0 <= xf)
+proved | (xi >= (-0.0)) -> (0 <= xi)
+proved | ((-0.0) >= xi) -> (xi < 1)
+proved | ((-1.0) >= xi) -> (xi < 0)
+proved | (xf >= (-0.0)) -> (0 <= xf)
+proved | (1 & (-xi)) -> (xi & 1)
+proved | (1 >> (-xi)) -> (1 >> xi)
+proved | (-(xi - yi)) -> (yi - xi) | pure xi
+proved | (!(xi < yi)) -> (yi <= xi) | pure xi
+proved | (!(xi <= yi)) -> (yi < xi) | pure xi
+proved | (xf == (-xf)) -> (0 == xf) | pure xf
+proved | (xf != (-xf)) -> (0 != xf) | pure xf
+proved | (xi < (~xi)) -> (xi < 0) | pure xi
+proved | ((-xi) < xi) -> (0 < xi) | pure xi
+proved | ((~xi) < xi) -> (0 <= xi) | pure xi
+proved | (xf < (-xf)) -> (xf < 0) | pure xf
+proved | ((-xf) < xf) -> (0 < xf) | pure xf
+proved | (xi <= (-xi)) -> (xi < 1) | pure xi
+proved | (xi <= (~xi)) -> (xi < 0) | pure xi
+proved | ((~xi) <= xi) -> (0 <= xi) | pure xi
+proved | (xf <= (-xf)) -> (xf <= 0) | pure xf
+proved | ((-xf) <= xf) -> (0 <= xf) | pure xf
+proved | (2 * (~xi)) -> ((~xi) << 1)
+proved | (xi * (-1.0)) -> (-(xi + 0.0))
+proved | ((-1.0) * xi) -> (-(xi + 0.0))
+proved | (xi / (-1.0)) -> (-(xi + 0.0))
+proved | (xi * (-2)) -> (-(xi + xi)) | pure xi
+proved | ((-2) * xf) -> (-(xf + xf)) | pure xf
+proved | (xf * (-2.0)) -> (-(xf + xf)) | pure xf
+proved | (xi + (yi - xi)) -> yi | pure xi
+proved | (xi + (0.0 - xi)) -> 0.0 | pure xi
+proved | (xi - (xi - yi)) -> yi | pure xi
+proved | ((-xi) - (~xi)) -> 1 | pure xi
+proved | ((xi + yi) - xi) -> yi | pure xi
+proved | (xi - (xi + 0.0)) -> 0.0 | pure xi
+proved | ((xi + 0.0) - xi) -> 0.0 | pure xi
+proved | ((xi & 1) * 0.0) -> 0.0 | pure xi
+proved | ((xi & 2) * 0.0) -> 0.0 | pure xi
+proved | (0 / (xi | 1)) -> 0 | pure xi
+proved | (0 / (xi | 2)) -> 0 | pure xi
+proved | (0 / (1 << xi)) -> 0 | pure xi
+proved | ((xi & 1) / 2) -> 0 | pure xi
+proved | ((1 >> xi) / 2) -> 0 | pure xi
+proved | (0 % (xi | 1)) -> 0 | pure xi
+proved | (0 % (xi | 2)) -> 0 | pure xi
+proved | (0 % (1 << xi)) -> 0 | pure xi
+proved | ((xi + xi) % 2) -> 0 | pure xi
+proved | ((xi & 2) % 2) -> 0 | pure xi
+proved | ((xi << xi) % 2) -> 0 | pure xi
+proved | ((xi << 2) % 2) -> 0 | pure xi
+proved | ((2 << xi) % 2) -> 0 | pure xi
+unknown | (0 % (1.0 / xi)) -> 0.0 | pure xi
+unknown | (0 % (2.0 / xi)) -> 0.0 | pure xi
+unknown | ((xi & 2) % 2.0) -> 0.0 | pure xi
+unknown | (0.0 % (xi | 1)) -> 0.0 | pure xi
+unknown | (0.0 % (xi | 2)) -> 0.0 | pure xi
+unknown | (0.0 % (1 << xi)) -> 0.0 | pure xi
+proved | (xi == (1 - xi)) -> false | pure xi
+proved | (xi == (1 << xi)) -> false | pure xi
+proved | (xi == (2 << xi)) -> false | pure xi
+proved | (xi == (1 >> xi)) -> false | pure xi
+proved | (0 == (xi | 1)) -> false | pure xi
+proved | (0 == (xi | 2)) -> false | pure xi
+proved | (0 == (1 << xi)) -> false | pure xi
+proved | (1 == (xi + xi)) -> false | pure xi
+proved | (1 == (xi & 2)) -> false | pure xi
+proved | (1 == (xi | 2)) -> false | pure xi
+proved | (1 == (xi << xi)) -> false | pure xi
+proved | (1 == (xi << 2)) -> false | pure xi
+proved | (1 == (2 << xi)) -> false | pure xi
+proved | (2 == (xi * xi)) -> false | pure xi
+proved | (2 == (xi % 2)) -> false | pure xi
+proved | (2 == (xi & 1)) -> false | pure xi
+proved | (2 == (xi | 1)) -> false | pure xi
+proved | (2 == (xi << 2)) -> false | pure xi
+proved | (2 == (1 >> xi)) -> false | pure xi
+proved | ((-xi) == (~xi)) -> false | pure xi
+proved | (xi == (xi + 0.0)) -> true | pure xi
+proved | (xi == (1.0 - xi)) -> false | pure xi
+proved | (xi == (1 / 2.0)) -> false | pure xi
+proved | (xi == (0.0 / xi)) -> false | pure xi
+unknown | (xi == (2.0 / xi)) -> false | pure xi
+unknown | (0 == (1.0 / xi)) -> false | pure xi
+proved | (0 == (2.0 / xi)) -> false | pure xi
+proved | (0 == (xf / xf)) -> false | pure xf
+proved | (1 == (xf - xf)) -> false | pure xf
+proved | (1 == (0 / xf)) -> false | pure xf
+proved | (1 == (0.0 / xi)) -> false | pure xi
+unknown | (1 == (0 % xf)) -> false | pure xf
+unknown | (1 == (2 % xf)) -> false | pure xf
+unknown | (1 == (0.0 % xi)) -> false | pure xi
+unknown | (1 == (2.0 % xi)) -> false | pure xi
+unknown | (1 == (xf % xf)) -> false | pure xf
+proved | (2 == (xf - xf)) -> false | pure xf
+unknown | (2 == (xf * xf)) -> false | pure xf
+proved | (2 == (0 / xf)) -> false | pure xf
+proved | (2 == (0.0 / xi)) -> false | pure xi
+proved | (2 == (1.0 / xi)) -> false | pure xi
+unknown | (2 == (xf / xf)) -> false | pure xf
+unknown | (2 == (0 % xf)) -> false | pure xf
+unknown | (2 == (1 % xf)) -> false | pure xf
+unknown | (2 == (xf % 1)) -> false | pure xf
+unknown | (2 == (0.0 % xi)) -> false | pure xi
+unknown | (2 == (1.0 % xi)) -> false | pure xi
+unknown | (2 == (xf % xf)) -> false | pure xf
+proved | (xf == (0 / xf)) -> false | pure xf
+proved | (xf == (0 / 0.0)) -> false | pure xf
+unknown | (xf == (2 / xf)) -> false | pure xf
+proved | (xb == (xb == yb)) -> yb | pure xb
+proved | (xi != (1 - xi)) -> true | pure xi
+proved | (xi != (1 << xi)) -> true | pure xi
+proved | (xi != (2 << xi)) -> true | pure xi
+proved | (xi != (1 >> xi)) -> true | pure xi
+proved | (0 != (xi | 1)) -> true | pure xi
+proved | (0 != (xi | 2)) -> true | pure xi
+proved | (0 != (1 << xi)) -> true | pure xi
+proved | (1 != (xi + xi)) -> true | pure xi
+proved | (1 != (xi & 2)) -> true | pure xi
+proved | (1 != (xi | 2)) -> true | pure xi
+proved | (1 != (xi << xi)) -> true | pure xi
+proved | (1 != (xi << 2)) -> true | pure xi
+proved | (1 != (2 << xi)) -> true | pure xi
+proved | (2 != (xi * xi)) -> true | pure xi
+proved | (2 != (xi % 2)) -> true | pure xi
+proved | (2 != (xi & 1)) -> true | pure xi
+proved | (2 != (xi | 1)) -> true | pure xi
+proved | (2 != (xi << 2)) -> true | pure xi
+proved | (2 != (1 >> xi)) -> true | pure xi
+proved | ((-xi) != (~xi)) -> true | pure xi
+proved | (xi != (xi + 0.0)) -> false | pure xi
+proved | (xi != (1.0 - xi)) -> true | pure xi
+proved | (xi != (1 / 2.0)) -> true | pure xi
+proved | (xi != (0.0 / xi)) -> true | pure xi
+unknown | (xi != (2.0 / xi)) -> true | pure xi
+unknown | (0 != (1.0 / xi)) -> true | pure xi
+unknown | (0 != (2.0 / xi)) -> true | pure xi
+proved | (0 != (xf / xf)) -> true | pure xf
+proved | (1 != (xf - xf)) -> true | pure xf
+proved | (1 != (0 / xf)) -> true | pure xf
+proved | (1 != (0.0 / xi)) -> true | pure xi
+unknown | (1 != (0 % xf)) -> true | pure xf
+unknown | (1 != (2 % xf)) -> true | pure xf
+unknown | (1 != (0.0 % xi)) -> true | pure xi
+unknown | (1 != (2.0 % xi)) -> true | pure xi
+unknown | (1 != (xf % xf)) -> true | pure xf
+proved | (2 != (xf - xf)) -> true | pure xf
+unknown | (2 != (xf * xf)) -> true | pure xf
+proved | (2 != (0 / xf)) -> true | pure xf
+proved | (2 != (0.0 / xi)) -> true | pure xi
+unknown | (2 != (1.0 / xi)) -> true | pure xi
+unknown | (2 != (xf / xf)) -> true | pure xf
+unknown | (2 != (0 % xf)) -> true | pure xf
+unknown | (2 != (1 % xf)) -> true | pure xf
+unknown | (2 != (xf % 1)) -> true | pure xf
+unknown | (2 != (0.0 % xi)) -> true | pure xi
+unknown | (2 != (1.0 % xi)) -> true | pure xi
+unknown | (2 != (xf % xf)) -> true | pure xf
+proved | (xf != (0 / xf)) -> true | pure xf
+proved | (xf != (0 / 0.0)) -> true | pure xf
+unknown | (xf != (2 / xf)) -> true | pure xf
+proved | (xb != (xb != yb)) -> yb | pure xb
+proved | (1 < (xi % 2)) -> false | pure xi
+proved | (1 < (xi & 1)) -> false | pure xi
+proved | (1 < (1 >> xi)) -> false | pure xi
+proved | (2 < (xi % 2)) -> false | pure xi
+proved | (2 < (xi & 1)) -> false | pure xi
+proved | (2 < (xi & 2)) -> false | pure xi
+proved | (2 < (1 >> xi)) -> false | pure xi
+proved | (2 < (2 >> xi)) -> false | pure xi
+proved | ((xi % 2) < 2) -> true | pure xi
+proved | ((xi & 1) < 0) -> false | pure xi
+proved | ((xi & 1) < 2) -> true | pure xi
+proved | ((xi & 2) < 0) -> false | pure xi
+proved | ((xi | 1) < xi) -> false | pure xi
+proved | ((xi | 2) < xi) -> false | pure xi
+proved | ((1 >> xi) < 2) -> true | pure xi
+proved | (xi < (xi + 0.0)) -> false | pure xi
+proved | (xi < (xi - 1.0)) -> false | pure xi
+proved | (xi < (xi - 2.0)) -> false | pure xi
+proved | (0 < (0 / xf)) -> false | pure xf
+proved | (0 < (0.0 / xi)) -> false | pure xi
+unknown | (0 < (0 % xf)) -> false | pure xf
+unknown | (0 < (0.0 % xi)) -> false | pure xi
+unknown | (0 < (xf % xf)) -> false | pure xf
+proved | (1 < (xf - xf)) -> false | pure xf
+proved | (1 < (0 / xf)) -> false | pure xf
+proved | (1 < (0.0 / xi)) -> false | pure xi
+unknown | (1 < (xf / xf)) -> false | pure xf
+unknown | (1 < (xi % 2.0)) -> false | pure xi
+unknown | (1 < (0 % xf)) -> false | pure xf
+unknown | (1 < (1 % xf)) -> false | pure xf
+unknown | (1 < (0.0 % xi)) -> false | pure xi
+unknown | (1 < (1.0 % xi)) -> false | pure xi
+unknown | (1 < (xf % xf)) -> false | pure xf
+proved | (2 < (xf - xf)) -> false | pure xf
+proved | (2 < (0 / xf)) -> false | pure xf
+proved | (2 < (0.0 / xi)) -> false | pure xi
+unknown | (2 < (xf / xf)) -> false | pure xf
+unknown | (2 < (0 % xf)) -> false | pure xf
+unknown | (2 < (1 % xf)) -> false | pure xf
+unknown | (2 < (2 % xf)) -> false | pure xf
+unknown | (2 < (xf % 1)) -> false | pure xf
+unknown | (2 < (0.0 % xi)) -> false | pure xi
+unknown | (2 < (1.0 % xi)) -> false | pure xi
+unknown | (2 < (2.0 % xi)) -> false | pure xi
+unknown | (2 < (xf % xf)) -> false | pure xf
+proved | ((xi + 0.0) < xi) -> false | pure xi
+proved | ((xi + 1.0) < xi) -> false | pure xi
+proved | ((xi + 2.0) < xi) -> false | pure xi
+proved | ((xf * xf) < 0) -> false | pure xf
+proved | ((0 / xf) < 0) -> false | pure xf
+proved | ((0.0 / xi) < 0) -> false | pure xi
+proved | ((xf / xf) < 0) -> false | pure xf
+proved | ((xf / xf) < 1) -> false | pure xf
+unknown | ((0 % xf) < 0) -> false | pure xf
+unknown | ((1 % xf) < 0) -> false | pure xf
+unknown | ((2 % xf) < 0) -> false | pure xf
+unknown | ((0.0 % xi) < 0) -> false | pure xi
+unknown | ((1.0 % xi) < 0) -> false | pure xi
+unknown | ((2.0 % xi) < 0) -> false | pure xi
+unknown | ((xf % xf) < 0) -> false | pure xf
+proved | (xf < (xf - 1)) -> false | pure xf
+proved | (xf < (xf - 2)) -> false | pure xf
+proved | (xf < (0 / 0.0)) -> false | pure xf
+proved | ((1 + xf) < xf) -> false | pure xf
+proved | ((2 + xf) < xf) -> false | pure xf
+proved | ((0 / 0.0) < xf) -> false | pure xf
+proved | ((1 / 0.0) < xf) -> false | pure xf
+proved | (xi <= (xi | 1)) -> true | pure xi
+proved | (xi <= (xi | 2)) -> true | pure xi
+proved | (0 <= (xi & 1)) -> true | pure xi
+proved | (0 <= (xi & 2)) -> true | pure xi
+proved | ((xi % 2) <= 2) -> true | pure xi
+proved | ((xi & 1) <= 2) -> true | pure xi
+proved | ((xi & 2) <= 2) -> true | pure xi
+proved | ((1 >> xi) <= 2) -> true | pure xi
+proved | ((2 >> xi) <= 2) -> true | pure xi
+proved | (xi <= (xi + 0.0)) -> true | pure xi
+proved | (xi <= (xi + 1.0)) -> true | pure xi
+proved | (xi <= (xi + 2.0)) -> true | pure xi
+proved | (1 <= (xf - xf)) -> false | pure xf
+proved | (1 <= (0 / xf)) -> false | pure xf
+proved | (1 <= (0.0 / xi)) -> false | pure xi
+unknown | (1 <= (0 % xf)) -> false | pure xf
+unknown | (1 <= (0.0 % xi)) -> false | pure xi
+unknown | (1 <= (xf % xf)) -> false | pure xf
+proved | (2 <= (xf - xf)) -> false | pure xf
+proved | (2 <= (0 / xf)) -> false | pure xf
+proved | (2 <= (0.0 / xi)) -> false | pure xi
+unknown | (2 <= (xf / xf)) -> false | pure xf
+unknown | (2 <= (0 % xf)) -> false | pure xf
+unknown | (2 <= (1 % xf)) -> false | pure xf
+unknown | (2 <= (xf % 1)) -> false | pure xf
+unknown | (2 <= (0.0 % xi)) -> false | pure xi
+unknown | (2 <= (1.0 % xi)) -> false | pure xi
+unknown | (2 <= (xf % xf)) -> false | pure xf
+proved | ((xi + 0.0) <= xi) -> true | pure xi
+proved | ((xi - 1.0) <= xi) -> true | pure xi
+proved | ((xi - 2.0) <= xi) -> true | pure xi
+proved | ((xf / xf) <= 0) -> false | pure xf
+unknown | ((xi % 2.0) <= 1) -> true | pure xi
+proved | (xf <= (0 / 0.0)) -> false | pure xf
+proved | ((0 / 0.0) <= xf) -> false | pure xf
+proved | (xb && (xb || yb)) -> xb | pure xb
+proved | (xb || (xb && yb)) -> xb | pure xb
+proved | (xi & (1 >> xi)) -> 0 | pure xi
+proved | (1 & (xi + xi)) -> 0 | pure xi
+proved | (1 & (xi & 2)) -> 0 | pure xi
+proved | (1 & (xi << xi)) -> 0 | pure xi
+proved | (1 & (xi << 2)) -> 0 | pure xi
+proved | (1 & (2 << xi)) -> 0 | pure xi
+proved | (2 & (xi * xi)) -> 0 | pure xi
+proved | (2 & (xi & 1)) -> 0 | pure xi
+proved | (2 & (xi << 2)) -> 0 | pure xi
+proved | (2 & (1 >> xi)) -> 0 | pure xi
+proved | (1 | (1 >> xi)) -> 1 | pure xi
+proved | (xi ^ (xi ^ yi)) -> yi | pure xi
+proved | (1 >> (xi | 1)) -> 0 | pure xi
+proved | (1 >> (xi | 2)) -> 0 | pure xi
+proved | (2 >> (xi | 2)) -> 0 | pure xi
+proved | ((xi & 1) >> xi) -> 0 | pure xi
+proved | ((xi & 1) >> 1) -> 0 | pure xi
+proved | ((xi & 1) >> 2) -> 0 | pure xi
+proved | ((xi & 2) >> xi) -> 0 | pure xi
+proved | ((xi & 2) >> 2) -> 0 | pure xi
+proved | ((1 >> xi) >> 1) -> 0 | pure xi
+proved | ((1 >> xi) >> 2) -> 0 | pure xi
+proved | ((2 >> xi) >> 2) -> 0 | pure xi
+proved | (xi == (yi / 0.0)) -> false | pure xi yi
+proved | (xi == (xf / 0)) -> false | pure xi xf
+unknown | (xi == (xf % xi)) -> false | pure xi xf
+unknown | (xf == (xi % xf)) -> false | pure xi xf
+unknown | (xf == (yf % xf)) -> false | pure xf yf
+proved | (xi != (yi / 0.0)) -> true | pure xi yi
+proved | (xi != (xf / 0)) -> true | pure xi xf
+unknown | (xi != (xf % xi)) -> true | pure xi xf
+unknown | (xf != (xi % xf)) -> true | pure xi xf
+unknown | (xf != (yf % xf)) -> true | pure xf yf
+proved | (xi & (xi | yi)) -> xi | pure xi yi
+proved | (xi | (xi & yi)) -> xi | pure xi yi
+proved | (1 - (xi + 2)) -> (~xi)
+proved | ((1 - xi) - 2) -> (~xi)
+proved | (xi - (xi + yi)) -> (-yi) | pure xi
+proved | ((xi - yi) - xi) -> (-yi) | pure xi
+proved | ((xi * 0.0) - 1) -> (-1.0) | pure xi
+proved | ((xi * 0.0) - 2) -> (-2.0) | pure xi
+proved | (xb == (xb != yb)) -> (!yb) | pure xb
+proved | (xb != (xb == yb)) -> (!yb) | pure xb
+proved | (~(-(xi + 2))) -> (-(~xi))
+unknown | (xi + (0 + xf)) -> (xi + xf)
+unknown | (xi + (0 - xf)) -> (xi - xf)
+proved | (0 + (xi + xf)) -> (xi + xf)
+proved | (0 + (xi - xf)) -> (xi - xf)
+proved | (0 + (xf - 1)) -> (xf - 1)
+proved | (0 + (xf - 2)) -> (xf - 2)
+proved | (0 + (0.0 - xi)) -> (0.0 - xi)
+proved | (0 + (1.0 - xi)) -> (1.0 - xi)
+proved | (0 + (2.0 - xi)) -> (2.0 - xi)
+proved | (0 + (xf - xf)) -> (xf - xf)
+proved | (0 + (xi * 2.0)) -> (xi * 2.0)
+unknown | (0 + (xf * xf)) -> (xf * xf)
+proved | (0 + (xi / 2.0)) -> (xi / 2.0)
+unknown | (0 + (0 / xf)) -> (0 % xf)
+unknown | (0 + (0.0 / xi)) -> (0.0 % xi)
+unknown | (0 + (1.0 / xi)) -> (1.0 / xi)
+unknown | (0 + (2.0 / xi)) -> (2.0 / xi)
+unknown | (0 + (xf / xf)) -> (xf / xf)
+unknown | (0 + (0 % xf)) -> (0 % xf)
+unknown | (0 + (1 % xf)) -> (1 % xf)
+unknown | (0 + (2 % xf)) -> (2 % xf)
+unknown | (0 + (0.0 % xi)) -> (0.0 % xi)
+unknown | (0 + (1.0 % xi)) -> (1.0 % xi)
+unknown | (0 + (2.0 % xi)) -> (2.0 % xi)
+proved | (1 + (0.0 - xi)) -> (1.0 - xi)
+unknown | (1 + (xf % xf)) -> (xf / xf)
+unknown | (2 + (0.0 - xi)) -> (2.0 - xi)
+proved | (xf + (0 - xf)) -> (xf - xf)
+unknown | ((xi + 0.0) + xf) -> (xi + xf)
+proved | ((0 - xf) + xf) -> (xf - xf)
+proved | (1 - (2 - xi)) -> (~(-xi))
+proved | (2 - (1 - xi)) -> (-(~xi))
+unknown | (2 - (xi / xi)) -> (xi / xi)
+proved | ((-2) - (~xi)) -> (~(-xi))
+proved | ((-(~xi)) - 2) -> (~(-xi))
+proved | ((~xi) - (~2)) -> (2 - xi)
+unknown | (xi - (0 + xf)) -> (xi - xf)
+unknown | (xi - (0 - xf)) -> (xi + xf)
+unknown | (0 - (xi - 1.0)) -> (1.0 - xi)
+proved | (0 - (xi - 2.0)) -> (2.0 - xi)
+proved | (0 - (1 - xf)) -> (xf - 1)
+unknown | (0 - (2 - xf)) -> (xf - 2)
+proved | (0 - (0.0 - xi)) -> (xi + 0.0)
+unknown | (0 - (1.0 - xi)) -> (xi - 1.0)
+unknown | (0 - (2.0 - xi)) -> (xi - 2.0)
+proved | (0 - (xf - xf)) -> (xf - xf)
+unknown | (0 - (0 / xf)) -> (0 % xf)
+unknown | (0 - (0.0 / xi)) -> (0.0 % xi)
+unknown | (0 - (0 % xf)) -> (0 % xf)
+unknown | (0 - (0.0 % xi)) -> (0.0 % xi)
+unknown | (1 - (0.0 - xi)) -> (xi + 1.0)
+unknown | (1 - (xf % xf)) -> (xf / xf)
+unknown | (2 - (0.0 - xi)) -> (xi + 2.0)
+unknown | (2 - (xf / xf)) -> (xf / xf)
+unknown | ((0 + xf) - 1) -> (xf - 1)
+unknown | ((0 + xf) - 2) -> (xf - 2)
+unknown | (xf - (xi + 0.0)) -> (xf - xi)
+proved | (xf - (0 - xf)) -> (xf + xf)
+unknown | ((xi + 0.0) - xf) -> (xi - xf)
+proved | ((0 + xf) - xf) -> (xf - xf)
+proved | (xi * (2 + 2)) -> (xi << 2)
+proved | (xi * (1 << yi)) -> (xi << yi)
+proved | ((-xi) * (-yi)) -> (xi * yi)
+proved | ((1 << xi) * xi) -> (xi << xi)
+proved | (xi * (1 / 0.0)) -> (xi / 0.0)
+proved | (xi * (1 / 2.0)) -> (xi / 2.0)
+proved | (0 * (xf - xf)) -> (xf - xf)
+proved | (0 * (xi * 2.0)) -> (xi * 0.0)
+proved | (0 * (0 * xf)) -> (0 * xf)
+proved | (0 * (xi / 2.0)) -> (xi * 0.0)
+proved | (0 * (0 / xf)) -> (0 / xf)
+proved | (0 * (xf / 2)) -> (0 * xf)
+proved | (0 * (0.0 / xi)) -> (0.0 / xi)
+unknown | (0 * (1.0 / xi)) -> (0.0 / xi)
+unknown | (0 * (2.0 / xi)) -> (0.0 / xi)
+unknown | (0 * (xi % 2.0)) -> (xi * 0.0)
+unknown | (0 * (0 % xf)) -> (0 % xf)
+unknown | (0 * (1 % xf)) -> (0 % xf)
+unknown | (0 * (2 % xf)) -> (0 % xf)
+unknown | (0 * (xf % 1)) -> (0 * xf)
+unknown | (0 * (xf % 2)) -> (0 * xf)
+unknown | (0 * (0.0 % xi)) -> (0.0 % xi)
+unknown | (0 * (1.0 % xi)) -> (0.0 % xi)
+unknown | (0 * (2.0 % xi)) -> (0.0 % xi)
+unknown | (0 * (xf % xf)) -> (xf % xf)
+proved | (2 * (xi + 0.0)) -> (xi * 2.0)
+proved | (2 * (xf - xf)) -> (xf - xf)
+proved | (2 * (0 * xf)) -> (0 * xf)
+proved | (2 * (xi / 0.0)) -> (xi / 0.0)
+proved | (2 * (xi / 2.0)) -> (xi + 0.0)
+proved | (2 * (0 / xf)) -> (0 / xf)
+unknown | (2 * (1 / xf)) -> (2 / xf)
+proved | (2 * (xf / 0)) -> (xf / 0)
+proved | (2 * (0.0 / xi)) -> (0.0 / xi)
+unknown | (2 * (1.0 / xi)) -> (2.0 / xi)
+unknown | (2 * (0 % xf)) -> (0 % xf)
+unknown | (2 * (0.0 % xi)) -> (0.0 % xi)
+unknown | (2 * (xf % xf)) -> (xf % xf)
+proved | ((~xi) * (-0.0)) -> (xi * 0.0)
+proved | ((xi | 1) * 0.0) -> (xi * 0.0)
+proved | ((xi | 2) * 0.0) -> (xi * 0.0)
+proved | ((xi ^ 1) * 0.0) -> (xi * 0.0)
+proved | ((xi ^ 2) * 0.0) -> (xi * 0.0)
+proved | ((-0.0) * (~xi)) -> (xi * 0.0)
+proved | ((1 / 0.0) * xi) -> (xi / 0.0)
+proved | ((1 / 2.0) * xi) -> (xi / 2.0)
+proved | (xf * (0 * xf)) -> (xf - xf)
+proved | (xf * (1 / 0.0)) -> (xf / 0)
+proved | (xf * (1 / 2.0)) -> (xf / 2)
+unknown | (xf * (0 % xf)) -> (xf % xf)
+proved | (2.0 * (xf - xf)) -> (xf - xf)
+proved | (2.0 * (xi * 0.0)) -> (xi * 0.0)
+proved | (2.0 * (0 * xf)) -> (0 * xf)
+proved | (2.0 * (xi / 0.0)) -> (xi / 0.0)
+proved | (2.0 * (xi / 2.0)) -> (xi + 0.0)
+proved | (2.0 * (0 / xf)) -> (0 / xf)
+unknown | (2.0 * (1 / xf)) -> (2 / xf)
+proved | (2.0 * (xf / 0)) -> (xf / 0)
+proved | (2.0 * (0.0 / xi)) -> (0.0 / xi)
+unknown | (2.0 * (1.0 / xi)) -> (2.0 / xi)
+unknown | (2.0 * (0 % xf)) -> (0 % xf)
+unknown | (2.0 * (0.0 % xi)) -> (0.0 % xi)
+unknown | (2.0 * (xf % xf)) -> (xf % xf)
+proved | ((-xf) * (-yf)) -> (xf * yf)
+unknown | ((xi + 0.0) * xf) -> (xi * xf)
+proved | ((0 * xf) * xf) -> (xf - xf)
+unknown | ((0 % xf) * xf) -> (xf % xf)
+unknown | (1 / (xi / xi)) -> (xi / xi)
+proved | (1 / (1 << xi)) -> (1 >> xi)
+proved | (2 / (1 << xi)) -> (2 >> xi)
+unknown | ((-xi) / (-xi)) -> (xi / xi)
+proved | ((-1) / (-xi)) -> (1 / xi)
+proved | ((-2) / (-xi)) -> (2 / xi)
+proved | ((0 / xi) / 2) -> (0 / xi)
+proved | ((1 / xi) / 2) -> (0 / xi)
+proved | ((2 / xi) / 2) -> (1 / xi)
+proved | ((xi % xi) / 2) -> (xi % xi)
+proved | ((2 >> xi) / 2) -> (1 >> xi)
+proved | (xi / (1 / 0.0)) -> (xi * 0.0)
+proved | (xi / (1 / 2.0)) -> (xi * 2.0)
+proved | (0 / (0 + xf)) -> (0 / xf)
+proved | (0 / (xi * 2.0)) -> (0.0 / xi)
+proved | (0 / (xi / 0.0)) -> (0.0 / xi)
+proved | (0 / (xi / 2.0)) -> (0.0 / xi)
+unknown | (0 / (1 / xf)) -> (0 * xf)
+unknown | (0 / (2 / xf)) -> (0 * xf)
+proved | (0 / (xf / 0)) -> (0 / xf)
+unknown | (0 / (1.0 / xi)) -> (xi * 0.0)
+proved | (0 / (2.0 / xi)) -> (xi * 0.0)
+proved | (1 / (xi / 0.0)) -> (0.0 / xi)
+unknown | (1 / (xi / 2.0)) -> (2.0 / xi)
+proved | (1 / (0 / xf)) -> (xf / 0)
+proved | (1 / (xf / 0)) -> (0 / xf)
+unknown | (1 / (xf / 2)) -> (2 / xf)
+proved | (1 / (0.0 / xi)) -> (xi / 0.0)
+unknown | (2 / (xi * 2.0)) -> (1.0 / xi)
+proved | (2 / (xi / 0.0)) -> (0.0 / xi)
+proved | (2 / (0 / xf)) -> (xf / 0)
+proved | (2 / (xf / 0)) -> (0 / xf)
+proved | (2 / (0.0 / xi)) -> (xi / 0.0)
+unknown | ((-1) / (-xf)) -> (1 / xf)
+unknown | ((-2) / (-xf)) -> (2 / xf)
+proved | (0.0 / (xi | 1)) -> (xi * 0.0)
+proved | (0.0 / (xi | 2)) -> (xi * 0.0)
+proved | ((-xf) / (-2)) -> (xf / 2)
+proved | ((0 + xf) / 0) -> (xf / 0)
+proved | ((xf - xf) / 2) -> (xf - xf)
+proved | ((xi * 0.0) / 2) -> (xi * 0.0)
+proved | ((xi * 2.0) / 0) -> (xi / 0.0)
+proved | ((xi * 2.0) / 2) -> (xi + 0.0)
+proved | ((0 * xf) / 2) -> (0 * xf)
+proved | ((xi / 0.0) / 0) -> (xi / 0.0)
+proved | ((xi / 0.0) / 2) -> (xi / 0.0)
+proved | ((xi / 2.0) / 0) -> (xi / 0.0)
+proved | ((0 / xf) / 2) -> (0 / xf)
+unknown | ((2 / xf) / 2) -> (1 / xf)
+proved | ((xf / 0) / 0) -> (xf / 0)
+proved | ((xf / 0) / 2) -> (xf / 0)
+proved | ((0.0 / xi) / 2) -> (0.0 / xi)
+unknown | ((2.0 / xi) / 2) -> (1.0 / xi)
+unknown | ((0 % xf) / 2) -> (0 % xf)
+unknown | ((0.0 % xi) / 2) -> (0.0 % xi)
+unknown | ((xf % xf) / 2) -> (xf % xf)
+unknown | (xf / (xi + 0.0)) -> (xf / xi)
+unknown | (xf / (0 + xf)) -> (xf / xf)
+proved | (xf / (1 / 0.0)) -> (0 * xf)
+unknown | ((-xf) / (-yf)) -> (xf / yf)
+unknown | ((xi + 0.0) / xf) -> (xi / xf)
+unknown | ((0 + xf) / xf) -> (xf / xf)
+unknown | (0 % (xi << xi)) -> (xi % xi)
+proved | ((xi / xi) % 2) -> (xi / xi)
+proved | ((0 / xi) % 2) -> (0 / xi)
+proved | ((1 / xi) % 2) -> (1 / xi)
+proved | ((xi % xi) % 1) -> (xi % xi)
+unknown | ((xi % xi) % 2) -> (xi % xi)
+proved | ((1 % xi) % 2) -> (1 % xi)
+proved | ((xi & 1) % 2) -> (xi & 1)
+proved | ((xi | 2) % 2) -> (xi % 2)
+proved | ((xi ^ 2) % 2) -> (xi % 2)
+proved | ((1 << xi) % 2) -> (1 >> xi)
+proved | ((1 >> xi) % 2) -> (1 >> xi)
+unknown | (xi % (0 + xf)) -> (xi % xf)
+unknown | (xi % (0 - xf)) -> (xi % xf)
+unknown | (xi % (1 / 2.0)) -> (xi * 0.0)
+unknown | (0 % (xi * 2.0)) -> (0.0 % xi)
+unknown | ((xi | 2) % 2.0) -> (xi % 2.0)
+unknown | ((xi ^ 2) % 2.0) -> (xi % 2.0)
+unknown | ((xf - xf) % 1) -> (xf - xf)
+unknown | ((xf - xf) % 2) -> (xf - xf)
+unknown | ((xi * 0.0) % 2) -> (xi * 0.0)
+unknown | ((xi * 2.0) % 1) -> (xi * 0.0)
+unknown | ((xi * 2.0) % 2) -> (xi * 0.0)
+unknown | ((0 * xf) % 1) -> (0 * xf)
+unknown | ((0 * xf) % 2) -> (0 * xf)
+unknown | ((0 / xf) % 1) -> (0 / xf)
+unknown | ((0 / xf) % 2) -> (0 / xf)
+unknown | ((0.0 / xi) % 1) -> (0.0 / xi)
+unknown | ((0.0 / xi) % 2) -> (0.0 / xi)
+unknown | ((xf / xf) % 2) -> (xf / xf)
+unknown | ((xi % 2.0) % 1) -> (xi * 0.0)
+unknown | ((0 % xf) % 1) -> (0 % xf)
+unknown | ((0 % xf) % 2) -> (0 % xf)
+unknown | ((1 % xf) % 2) -> (1 % xf)
+unknown | ((xf % 1) % 2) -> (xf % 1)
+unknown | ((xf % 2) % 1) -> (xf % 1)
+unknown | ((0.0 % xi) % 1) -> (0.0 % xi)
+unknown | ((0.0 % xi) % 2) -> (0.0 % xi)
+unknown | ((1.0 % xi) % 1) -> (0.0 % xi)
+unknown | ((1.0 % xi) % 2) -> (1.0 % xi)
+unknown | ((2.0 % xi) % 1) -> (0.0 % xi)
+unknown | ((2.0 % xi) % 2) -> (0.0 % xi)
+unknown | ((xf % xf) % 1) -> (xf % xf)
+unknown | ((xf % xf) % 2) -> (xf % xf)
+unknown | (xf % (xi + 0.0)) -> (xf % xi)
+unknown | (xf % (0 + yf)) -> (xf % yf)
+unknown | (xf % (0 - yf)) -> (xf % yf)
+unknown | (xf % (0.0 - xi)) -> (xf % xi)
+unknown | ((xi + 0.0) % xf) -> (xi % xf)
+unknown | ((0 + xf) % xf) -> (xf % xf)
+unknown | ((0 * xf) % xf) -> (xf % xf)
+proved | (0 == (xi - yi)) -> (xi == yi)
+proved | (0 == (xi ^ yi)) -> (xi == yi)
+proved | (1 == (~(-xi))) -> (xi == 2)
+proved | (1 == (2 - xi)) -> (xi == 1)
+proved | (2 == (-(~xi))) -> (xi == 1)
+proved | ((-xi) == (-yi)) -> (xi == yi)
+proved | ((-1) == (~xi)) -> (xi == 0)
+proved | ((-2) == (~xi)) -> (xi == 1)
+proved | ((~xi) == (~yi)) -> (xi == yi)
+proved | (xi == (0 + xf)) -> (xi == xf)
+unknown | (0 == (xi - xf)) -> (xi == xf)
+proved | (0 == (1.0 - xi)) -> (xi == 1)
+proved | (0 == (2.0 - xi)) -> (xi == 2)
+proved | (0 == (xi * 2.0)) -> (xi == 0)
+proved | (0 == (0.0 / xi)) -> (xi != 0)
+unknown | (0 == (0.0 % xi)) -> (xi != 0)
+proved | (1 == (xi + 1.0)) -> (xi == 0)
+proved | (1 == (xi - 1.0)) -> (xi == 2)
+proved | (1 == (xf - 1)) -> (2 == xf)
+proved | (1 == (1.0 - xi)) -> (xi == 0)
+proved | (1 == (2.0 - xi)) -> (xi == 1)
+unknown | (1 == (1 / xf)) -> (1 == xf)
+unknown | (1 == (2 / xf)) -> (2 == xf)
+proved | (1 == (xf / 2)) -> (2 == xf)
+unknown | (1 == (1.0 / xi)) -> (xi == 1)
+unknown | (1 == (2.0 / xi)) -> (xi == 2)
+proved | (2 == (xi + 1.0)) -> (xi == 1)
+proved | (2 == (xi + 2.0)) -> (xi == 0)
+proved | (2 == (2.0 - xi)) -> (xi == 0)
+proved | (2 == (xi * 2.0)) -> (xi == 1)
+unknown | (2 == (2 / xf)) -> (1 == xf)
+unknown | (2 == (2.0 / xi)) -> (xi == 1)
+proved | ((-xi) == (-1.0)) -> (xi == 1)
+proved | ((-xi) == (-2.0)) -> (xi == 2)
+proved | ((-1) == (-xf)) -> (1 == xf)
+proved | ((-2) == (-xf)) -> (2 == xf)
+proved | ((~xi) == (-1.0)) -> (xi == 0)
+proved | ((~xi) == (-2.0)) -> (xi == 1)
+proved | ((-1.0) == (-xi)) -> (xi == 1)
+proved | ((-1.0) == (~xi)) -> (xi == 0)
+proved | ((-2.0) == (-xi)) -> (xi == 2)
+proved | ((-2.0) == (~xi)) -> (xi == 1)
+proved | (xf == (0 + yf)) -> (xf == yf)
+proved | ((-xf) == (-yf)) -> (xf == yf)
+proved | ((xi + 0.0) == xf) -> (xi == xf)
+proved | ((0 + xf) == yf) -> (xf == yf)
+proved | (0 != (xi - yi)) -> (xi != yi)
+proved | (0 != (xi ^ yi)) -> (xi != yi)
+proved | (1 != (~(-xi))) -> (xi != 2)
+proved | (1 != (2 - xi)) -> (xi != 1)
+proved | (2 != (-(~xi))) -> (xi != 1)
+proved | ((-xi) != (-yi)) -> (xi != yi)
+proved | ((-1) != (~xi)) -> (xi != 0)
+proved | ((-2) != (~xi)) -> (xi != 1)
+proved | ((~xi) != (~yi)) -> (xi != yi)
+proved | (xi != (0 + xf)) -> (xi != xf)
+proved | (0 != (xi - xf)) -> (xi != xf)
+proved | (0 != (1.0 - xi)) -> (xi != 1)
+proved | (0 != (2.0 - xi)) -> (xi != 2)
+proved | (0 != (xi * 2.0)) -> (xi != 0)
+proved | (0 != (0.0 / xi)) -> (xi == 0)
+unknown | (0 != (0.0 % xi)) -> (xi == 0)
+proved | (1 != (xi + 1.0)) -> (xi != 0)
+proved | (1 != (xi - 1.0)) -> (xi != 2)
+proved | (1 != (xf - 1)) -> (2 != xf)
+proved | (1 != (1.0 - xi)) -> (xi != 0)
+proved | (1 != (2.0 - xi)) -> (xi != 1)
+unknown | (1 != (1 / xf)) -> (1 != xf)
+unknown | (1 != (2 / xf)) -> (2 != xf)
+proved | (1 != (xf / 2)) -> (2 != xf)
+unknown | (1 != (1.0 / xi)) -> (xi != 1)
+unknown | (1 != (2.0 / xi)) -> (xi != 2)
+proved | (2 != (xi + 1.0)) -> (xi != 1)
+proved | (2 != (xi + 2.0)) -> (xi != 0)
+proved | (2 != (2.0 - xi)) -> (xi != 0)
+proved | (2 != (xi * 2.0)) -> (xi != 1)
+unknown | (2 != (2 / xf)) -> (1 != xf)
+unknown | (2 != (2.0 / xi)) -> (xi != 1)
+proved | ((-xi) != (-1.0)) -> (xi != 1)
+proved | ((-xi) != (-2.0)) -> (xi != 2)
+proved | ((-1) != (-xf)) -> (1 != xf)
+proved | ((-2) != (-xf)) -> (2 != xf)
+proved | ((~xi) != (-1.0)) -> (xi != 0)
+proved | ((~xi) != (-2.0)) -> (xi != 1)
+proved | ((-1.0) != (-xi)) -> (xi != 1)
+proved | ((-1.0) != (~xi)) -> (xi != 0)
+proved | ((-2.0) != (-xi)) -> (xi != 2)
+proved | ((-2.0) != (~xi)) -> (xi != 1)
+proved | (xf != (0 + yf)) -> (xf != yf)
+proved | ((-xf) != (-yf)) -> (xf != yf)
+proved | ((xi + 0.0) != xf) -> (xi != xf)
+proved | ((0 + xf) != yf) -> (xf != yf)
+proved | (xi < (-(~2))) -> (xi <= 2)
+proved | (0 < (xi / 2)) -> (1 < xi)
+proved | (0 < (xi | 1)) -> (0 <= xi)
+proved | (0 < (xi | 2)) -> (0 <= xi)
+proved | (0 < (xi >> 1)) -> (1 < xi)
+proved | (1 < (xi | 1)) -> (1 < xi)
+proved | (1 < (xi | 2)) -> (0 <= xi)
+proved | (1 < (xi ^ 1)) -> (1 < xi)
+proved | (2 < (xi | 1)) -> (1 < xi)
+proved | ((-2) < (~xi)) -> (xi < 1)
+proved | ((~xi) < (-1)) -> (0 < xi)
+proved | ((~xi) < (-2)) -> (1 < xi)
+proved | ((xi / 2) < 1) -> (xi < 2)
+proved | ((xi | 1) < 0) -> (xi < 0)
+proved | ((xi | 1) < 1) -> (xi < 0)
+proved | ((xi | 1) < 2) -> (xi < 2)
+proved | ((xi | 2) < 0) -> (xi < 0)
+proved | ((xi | 2) < 1) -> (xi < 0)
+proved | ((xi | 2) < 2) -> (xi < 0)
+proved | ((xi ^ 1) < 0) -> (xi < 0)
+proved | ((xi ^ 1) < 2) -> (xi < 2)
+proved | ((xi ^ 2) < 0) -> (xi < 0)
+proved | ((xi >> 1) < 1) -> (xi < 2)
+proved | (xi < (0 + xf)) -> (xi < xf)
+proved | (xi < (1 + 2.0)) -> (xi <= 2)
+proved | (xi < (1 / 2.0)) -> (xi < 1)
+proved | (0 < (xi + 1.0)) -> (0 <= xi)
+proved | (0 < (xi - 1.0)) -> (1 < xi)
+proved | (0 < (xi - 2.0)) -> (2 < xi)
+proved | (0 < (1.0 - xi)) -> (xi < 1)
+proved | (0 < (2.0 - xi)) -> (xi < 2)
+proved | (0 < (xi * 2.0)) -> (0 < xi)
+unknown | (0 < (1.0 / xi)) -> (0 <= xi)
+unknown | (0 < (2.0 / xi)) -> (0 <= xi)
+proved | (1 < (xi + 1.0)) -> (0 < xi)
+proved | (1 < (xi + 2.0)) -> (0 <= xi)
+proved | (1 < (xi - 1.0)) -> (2 < xi)
+proved | (1 < (xf - 1)) -> (2 < xf)
+proved | (1 < (1.0 - xi)) -> (xi < 0)
+proved | (1 < (2.0 - xi)) -> (xi < 1)
+proved | (1 < (xi * 2.0)) -> (0 < xi)
+proved | (1 < (xf / 2)) -> (2 < xf)
+unknown | (1 < (1.0 / xi)) -> (xi == 0)
+proved | (2 < (xi + 1.0)) -> (1 < xi)
+proved | (2 < (xi + 2.0)) -> (0 < xi)
+proved | (2 < (2.0 - xi)) -> (xi < 0)
+proved | (2 < (xi * 2.0)) -> (1 < xi)
+unknown | (2 < (1.0 / xi)) -> (xi == 0)
+unknown | (2 < (2.0 / xi)) -> (xi == 0)
+proved | ((-1) < (-xf)) -> (xf < 1)
+proved | ((-2) < (-xf)) -> (xf < 2)
+proved | ((~xi) < (-1.0)) -> (0 < xi)
+proved | ((~xi) < (-2.0)) -> (1 < xi)
+proved | ((-xf) < (-1)) -> (1 < xf)
+proved | ((-xf) < (-2)) -> (2 < xf)
+proved | ((-2.0) < (~xi)) -> (xi < 1)
+proved | ((xi + 1.0) < 1) -> (xi < 0)
+proved | ((xi + 1.0) < 2) -> (xi < 1)
+proved | ((xi + 2.0) < 2) -> (xi < 0)
+proved | ((0 + xf) < xi) -> (xf < xi)
+unknown | ((xi - xf) < 0) -> (xi < xf)
+proved | ((xi - 1.0) < 1) -> (xi < 2)
+proved | ((xi - 1.0) < 2) -> (xi <= 2)
+proved | ((xi - 2.0) < 1) -> (xi <= 2)
+proved | ((2 - xf) < 1) -> (1 < xf)
+proved | ((xf - xi) < 0) -> (xf < xi)
+proved | ((xf - 1) < 1) -> (xf < 2)
+proved | ((1.0 - xi) < 1) -> (0 < xi)
+proved | ((1.0 - xi) < 2) -> (0 <= xi)
+proved | ((2.0 - xi) < 1) -> (1 < xi)
+proved | ((2.0 - xi) < 2) -> (0 < xi)
+proved | ((xf - yf) < 0) -> (xf < yf)
+proved | ((xi * 2.0) < 0) -> (xi < 0)
+proved | ((xi * 2.0) < 1) -> (xi < 1)
+proved | ((xi * 2.0) < 2) -> (xi < 1)
+proved | ((1 / 2.0) < xi) -> (0 < xi)
+proved | ((xf / 2) < 1) -> (xf < 2)
+proved | ((0.0 / xi) < 1) -> (xi != 0)
+proved | ((0.0 / xi) < 2) -> (xi != 0)
+unknown | ((1.0 / xi) < 0) -> (xi < 0)
+unknown | ((1.0 / xi) < 2) -> (xi != 0)
+unknown | ((2.0 / xi) < 0) -> (xi < 0)
+unknown | ((0.0 % xi) < 1) -> (xi != 0)
+unknown | ((0.0 % xi) < 2) -> (xi != 0)
+unknown | ((1.0 % xi) < 2) -> (xi != 0)
+proved | (xf < (xi + 0.0)) -> (xf < xi)
+proved | (xf < (0 + yf)) -> (xf < yf)
+proved | ((xi + 0.0) < xf) -> (xi < xf)
+proved | ((0 + xf) < yf) -> (xf < yf)
+proved | ((~xi) > (-2)) -> (xi < 1)
+proved | ((~xi) > (~yi)) -> (xi < yi)
+proved | (xi > (1 / 2.0)) -> (0 < xi)
+proved | ((~xi) > (-2.0)) -> (xi < 1)
+proved | ((-1.0) > (~xi)) -> (0 < xi)
+proved | ((-2.0) > (~xi)) -> (1 < xi)
+proved | ((1 + 2.0) > xi) -> (xi <= 2)
+proved | ((1 / 2.0) > xi) -> (xi < 1)
+proved | ((-xf) > (-yf)) -> (xf < yf)
+proved | (0 <= (xi | 1)) -> (0 <= xi)
+proved | (0 <= (xi | 2)) -> (0 <= xi)
+proved | (0 <= (xi ^ 1)) -> (0 <= xi)
+proved | (0 <= (xi ^ 2)) -> (0 <= xi)
+proved | ((-1) <= (~xi)) -> (xi < 1)
+proved | ((-2) <= (~xi)) -> (xi < 2)
+proved | ((-(~2)) <= xi) -> (2 < xi)
+proved | ((~xi) <= (-2)) -> (0 < xi)
+proved | ((xi | 1) <= 2) -> (xi < 2)
+proved | (xi <= (0 + xf)) -> (xi <= xf)
+proved | (xi <= (1 / 2.0)) -> (xi < 1)
+proved | (0 <= (xi - 1.0)) -> (0 < xi)
+proved | (0 <= (xi - 2.0)) -> (1 < xi)
+proved | (0 <= (1.0 - xi)) -> (xi < 2)
+proved | (0 <= (2.0 - xi)) -> (xi <= 2)
+proved | (0 <= (xi * 2.0)) -> (0 <= xi)
+proved | (0 <= (xf * xf)) -> (xf == xf)
+proved | (0 <= (0.0 / xi)) -> (xi != 0)
+unknown | (0 <= (1.0 / xi)) -> (0 <= xi)
+unknown | (0 <= (2.0 / xi)) -> (0 <= xi)
+unknown | (0 <= (0.0 % xi)) -> (xi != 0)
+unknown | (0 <= (1.0 % xi)) -> (xi != 0)
+unknown | (0 <= (2.0 % xi)) -> (xi != 0)
+proved | (1 <= (xi + 1.0)) -> (0 <= xi)
+proved | (1 <= (xi - 1.0)) -> (1 < xi)
+proved | (1 <= (xi - 2.0)) -> (2 < xi)
+proved | (1 <= (2 - xf)) -> (xf <= 1)
+proved | (1 <= (xf - 1)) -> (2 <= xf)
+proved | (1 <= (1.0 - xi)) -> (xi < 1)
+proved | (1 <= (2.0 - xi)) -> (xi < 2)
+proved | (1 <= (xi * 2.0)) -> (0 < xi)
+proved | (1 <= (xf / 2)) -> (2 <= xf)
+proved | (2 <= (xi + 1.0)) -> (0 < xi)
+proved | (2 <= (xi + 2.0)) -> (0 <= xi)
+proved | (2 <= (xi - 1.0)) -> (2 < xi)
+proved | (2 <= (1.0 - xi)) -> (xi < 0)
+proved | (2 <= (2.0 - xi)) -> (xi < 1)
+proved | (2 <= (xi * 2.0)) -> (0 < xi)
+unknown | (2 <= (1.0 / xi)) -> (xi == 0)
+proved | ((-1) <= (-xf)) -> (xf <= 1)
+proved | ((-2) <= (-xf)) -> (xf <= 2)
+proved | ((~xi) <= (-2.0)) -> (0 < xi)
+proved | ((-xf) <= (-1)) -> (1 <= xf)
+proved | ((-xf) <= (-2)) -> (2 <= xf)
+proved | ((-1.0) <= (~xi)) -> (xi < 1)
+proved | ((-2.0) <= (~xi)) -> (xi < 2)
+proved | ((xi + 1.0) <= 1) -> (xi < 1)
+proved | ((xi + 1.0) <= 2) -> (xi < 2)
+proved | ((xi + 2.0) <= 1) -> (xi < 0)
+proved | ((xi + 2.0) <= 2) -> (xi < 1)
+proved | ((0 + xf) <= xi) -> (xf <= xi)
+proved | ((1 + 2.0) <= xi) -> (2 < xi)
+unknown | ((xi - xf) <= 0) -> (xi <= xf)
+proved | ((xi - 1.0) <= 1) -> (xi <= 2)
+unknown | ((xf - xi) <= 0) -> (xf <= xi)
+proved | ((xf - 1) <= 1) -> (xf <= 2)
+proved | ((1.0 - xi) <= 1) -> (0 <= xi)
+proved | ((2.0 - xi) <= 1) -> (0 < xi)
+proved | ((2.0 - xi) <= 2) -> (0 <= xi)
+proved | ((xi * 2.0) <= 0) -> (xi < 1)
+proved | ((xi * 2.0) <= 1) -> (xi < 1)
+proved | ((xi * 2.0) <= 2) -> (xi < 2)
+proved | ((1 / 2.0) <= xi) -> (0 < xi)
+proved | ((xf / 2) <= 1) -> (xf <= 2)
+proved | ((0.0 / xi) <= 0) -> (xi != 0)
+proved | ((0.0 / xi) <= 1) -> (xi != 0)
+proved | ((0.0 / xi) <= 2) -> (xi != 0)
+unknown | ((1.0 / xi) <= 0) -> (xi < 0)
+unknown | ((1.0 / xi) <= 1) -> (xi != 0)
+unknown | ((1.0 / xi) <= 2) -> (xi != 0)
+unknown | ((2.0 / xi) <= 0) -> (xi < 0)
+unknown | ((2.0 / xi) <= 2) -> (xi != 0)
+unknown | ((0.0 % xi) <= 0) -> (xi != 0)
+unknown | ((0.0 % xi) <= 1) -> (xi != 0)
+unknown | ((0.0 % xi) <= 2) -> (xi != 0)
+unknown | ((1.0 % xi) <= 1) -> (xi != 0)
+unknown | ((1.0 % xi) <= 2) -> (xi != 0)
+unknown | ((2.0 % xi) <= 2) -> (xi != 0)
+proved | (xf <= (xi + 0.0)) -> (xf <= xi)
+proved | (xf <= (0 + yf)) -> (xf <= yf)
+proved | (xf <= (1 + xf)) -> (xf == xf)
+proved | (xf <= (2 + xf)) -> (xf == xf)
+proved | ((xi + 0.0) <= xf) -> (xi <= xf)
+proved | ((0 + xf) <= yf) -> (xf <= yf)
+proved | ((xf - 1) <= xf) -> (xf == xf)
+proved | ((xf - 2) <= xf) -> (xf == xf)
+proved | (xi >= (-(~2))) -> (2 < xi)
+proved | ((~xi) >= (-1)) -> (xi < 1)
+proved | ((~xi) >= (-2)) -> (xi < 2)
+proved | ((~xi) >= (~yi)) -> (xi <= yi)
+proved | (xi >= (1 + 2.0)) -> (2 < xi)
+proved | (xi >= (1 / 2.0)) -> (0 < xi)
+proved | ((~xi) >= (-1.0)) -> (xi < 1)
+proved | ((~xi) >= (-2.0)) -> (xi < 2)
+proved | ((-2.0) >= (~xi)) -> (0 < xi)
+proved | ((1 / 2.0) >= xi) -> (xi < 1)
+proved | (xf >= (0 + xf)) -> (xf == xf)
+proved | (xf >= (xf - 1)) -> (xf == xf)
+proved | (xf >= (xf - 2)) -> (xf == xf)
+proved | ((-xf) >= (-yf)) -> (xf <= yf)
+proved | ((0 + xf) >= xf) -> (xf == xf)
+proved | ((1 + xf) >= xf) -> (xf == xf)
+proved | ((2 + xf) >= xf) -> (xf == xf)
+proved | (1 & (xi + 2)) -> (xi & 1)
+proved | (1 & (xi - 2)) -> (xi & 1)
+proved | (1 & (2 - xi)) -> (xi & 1)
+proved | (1 & (xi / xi)) -> (xi / xi)
+proved | (1 & (xi % 2)) -> (xi & 1)
+proved | (1 & (1 % xi)) -> (1 % xi)
+proved | (1 & (xi | 2)) -> (xi & 1)
+proved | (1 & (xi ^ 2)) -> (xi & 1)
+proved | (1 & (1 << xi)) -> (1 >> xi)
+proved | (1 & (1 >> xi)) -> (1 >> xi)
+proved | (2 & (1 - xi)) -> (xi & 2)
+proved | (2 & (2 % xi)) -> (2 % xi)
+proved | (2 & (xi | 1)) -> (xi & 2)
+proved | (2 & (xi ^ 1)) -> (xi & 2)
+proved | (1 | (xi / xi)) -> (xi / xi)
+proved | ((-2) ^ (~xi)) -> (xi ^ 1)
+proved | ((~xi) ^ (~yi)) -> (xi ^ yi)
+proved | (0 << (xi % xi)) -> (xi % xi)
+proved | ((1 << xi) << 1) -> (2 << xi)
+proved | (0 >> (xi % xi)) -> (xi % xi)
+proved | (2 >> (xi / xi)) -> (xi / xi)
+proved | ((xi | 1) >> 1) -> (xi >> 1)
+proved | ((xi | 1) >> 2) -> (xi >> 2)
+proved | ((xi | 2) >> 2) -> (xi >> 2)
+proved | ((xi ^ 1) >> 1) -> (xi >> 1)
+proved | ((xi ^ 1) >> 2) -> (xi >> 2)
+proved | ((xi ^ 2) >> 2) -> (xi >> 2)
+proved | ((xi >> 1) >> 1) -> (xi >> 2)
+proved | ((2 >> xi) >> 1) -> (1 >> xi)
+unknown | (~(-(xi / xi))) -> (0 / xi) | pure xi
+unknown | (1 + (0 / xi)) -> (xi / xi) | pure xi
+proved | (xi + (xi + 0.0)) -> (xi * 2.0) | pure xi
+proved | (xi + (yi * 0.0)) -> (xi + 0.0) | pure yi
+proved | (xi + (yi / 0.0)) -> (yi / 0.0) | pure xi
+proved | (xi + (xf / 0)) -> (xf / 0) | pure xi
+proved | ((xi * 0.0) + yi) -> (yi + 0.0) | pure xi
+proved | (xf + (0 / 0.0)) -> (0 / 0.0) | pure xf
+proved | (xf + (xf / 0)) -> (xf / 0) | pure xf
+unknown | (1 - (xi / xi)) -> (0 / xi) | pure xi
+unknown | (1 - (0 / xi)) -> (xi / xi) | pure xi
+proved | ((~xi) - (~yi)) -> (yi - xi) | pure xi
+proved | (xi - (0.0 - xi)) -> (xi * 2.0) | pure xi
+proved | (xi - (xi * 2.0)) -> (0.0 - xi) | pure xi
+proved | (xi - (yi * 0.0)) -> (xi + 0.0) | pure yi
+unknown | (xi - (xi / 2.0)) -> (xi / 2.0) | pure xi
+unknown | (0 - (xf - xi)) -> (xi - xf) | pure xi
+proved | ((xi * 0.0) - xi) -> (0.0 - xi) | pure xi
+proved | ((xi * 2.0) - xi) -> (xi + 0.0) | pure xi
+proved | ((xi / 0.0) - yi) -> (xi / 0.0) | pure yi
+proved | ((xf / 0) - xi) -> (xf / 0) | pure xi
+proved | (xf - (0 / 0.0)) -> (0 / 0.0) | pure xf
+proved | ((0 / 0.0) - xf) -> (0 / 0.0) | pure xf
+proved | (xi * (0 / yi)) -> (0 / yi) | pure xi
+unknown | (xi * (yi % yi)) -> (yi % yi) | pure xi
+proved | (0 * (xi / yi)) -> (0 / yi) | pure xi
+unknown | (xi * (0.0 / xi)) -> (0.0 % xi) | pure xi
+unknown | (xi * (0.0 % xi)) -> (0.0 / xi) | pure xi
+proved | (0 * (xi / 0.0)) -> (0 / 0.0) | pure xi
+proved | (0 * (xf / 0)) -> (0 / 0.0) | pure xf
+proved | ((xi >> yi) * 0.0) -> (xi * 0.0) | pure yi
+proved | (xf * (xf - xf)) -> (0 * xf) | pure xf
+proved | (xf * (0 / 0.0)) -> (0 / 0.0) | pure xf
+proved | (0 / (xi << xi)) -> (0 / xi) | pure xi
+proved | (1 / (xi << xi)) -> (0 / xi) | pure xi
+unknown | ((xi / xi) / xi) -> (1 / xi) | pure xi
+proved | ((xi / xi) / 2) -> (0 / xi) | pure xi
+unknown | ((xi / 2) / xi) -> (0 / xi) | pure xi
+proved | ((0 / xi) / xi) -> (0 / xi) | pure xi
+unknown | ((1 % xi) / 2) -> (xi % xi) | pure xi
+proved | ((xi & 1) / xi) -> (1 / xi) | pure xi
+proved | ((1 >> xi) / xi) -> (0 / xi) | pure xi
+unknown | (xi / (xi / 0.0)) -> (0.0 % xi) | pure xi
+unknown | (xi / (0.0 % xi)) -> (xi / 0.0) | pure xi
+proved | (0 / (xf + xf)) -> (0 / xf) | pure xf
+proved | (0 / (xf - xf)) -> (0 / 0.0) | pure xf
+proved | (0 / (xi * 0.0)) -> (0 / 0.0) | pure xi
+proved | (0 / (0 * xf)) -> (0 / 0.0) | pure xf
+proved | (0 / (0 / xf)) -> (0 / 0.0) | pure xf
+proved | (0 / (0.0 / xi)) -> (0 / 0.0) | pure xi
+unknown | (0 / (0 % xf)) -> (0 / 0.0) | pure xf
+unknown | (0 / (0.0 % xi)) -> (0 / 0.0) | pure xi
+unknown | (0 / (xf % xf)) -> (0 / 0.0) | pure xf
+proved | ((xf + xf) / 0) -> (xf / 0) | pure xf
+proved | ((xf - xf) / 0) -> (0 / 0.0) | pure xf
+unknown | ((xi * 0.0) / xi) -> (0.0 % xi) | pure xi
+proved | ((xi * 0.0) / 0) -> (0 / 0.0) | pure xi
+proved | ((0 * xf) / 0) -> (0 / 0.0) | pure xf
+proved | ((0 / xf) / 0) -> (0 / 0.0) | pure xf
+proved | ((0 / 0.0) / xi) -> (0 / 0.0) | pure xi
+unknown | ((0.0 / xi) / xi) -> (0.0 % xi) | pure xi
+proved | ((0.0 / xi) / 0) -> (0 / 0.0) | pure xi
+unknown | ((0 % xf) / 0) -> (0 / 0.0) | pure xf
+unknown | ((0.0 % xi) / xi) -> (0.0 / xi) | pure xi
+unknown | ((0.0 % xi) / 0) -> (0 / 0.0) | pure xi
+unknown | ((xf % xf) / 0) -> (0 / 0.0) | pure xf
+proved | (xf / (0 / 0.0)) -> (0 / 0.0) | pure xf
+proved | (xf / (1 / 2.0)) -> (xf + xf) | pure xf
+unknown | (xf / (0 % xf)) -> (xf / 0) | pure xf
+unknown | ((xf - xf) / xf) -> (xf % xf) | pure xf
+unknown | ((0 / xf) / xf) -> (0 % xf) | pure xf
+proved | ((0 / 0.0) / xf) -> (0 / 0.0) | pure xf
+unknown | ((0 % xf) / xf) -> (0 / xf) | pure xf
+proved | ((xi / yi) % 1) -> (0 / yi) | pure xi
+proved | ((0 / xi) % xi) -> (0 / xi) | pure xi
+unknown | ((1 / xi) % xi) -> (0 / xi) | pure xi
+unknown | ((xi % yi) % yi) -> (xi % yi) | pure yi
+unknown | ((2 % xi) % 2) -> (xi % xi) | pure xi
+unknown | (xi % (xi + 0.0)) -> (0.0 / xi) | pure xi
+unknown | (xi % (0.0 - xi)) -> (0.0 / xi) | pure xi
+unknown | (xi % (xi / 2.0)) -> (0.0 / xi) | pure xi
+unknown | (0 % (xf + xf)) -> (0 % xf) | pure xf
+unknown | ((xi / 2) % 0.0) -> (0 / 0.0) | pure xi
+unknown | ((xi % 2) % 0.0) -> (0 / 0.0) | pure xi
+unknown | (0.0 % (xi << xi)) -> (0.0 % xi) | pure xi
+unknown | ((xi + 0.0) % xi) -> (0.0 / xi) | pure xi
+unknown | ((xi * 0.0) % xi) -> (0.0 / xi) | pure xi
+unknown | ((xi * 2.0) % xi) -> (0.0 / xi) | pure xi
+unknown | ((0.0 / xi) % xi) -> (0.0 / xi) | pure xi
+unknown | ((xf % xi) % xi) -> (xf % xi) | pure xi
+unknown | ((0 / xf) % xf) -> (0 / xf) | pure xf
+unknown | ((xi % xf) % xf) -> (xi % xf) | pure xf
+unknown | ((xf % yf) % yf) -> (xf % yf) | pure yf
+proved | (xi == (xi + yi)) -> (yi == 0) | pure xi
+proved | (xi == (xi - yi)) -> (yi == 0) | pure xi
+proved | (xi == (xi / 2)) -> (xi == 0) | pure xi
+proved | (xi == (xi ^ yi)) -> (yi == 0) | pure xi
+proved | (xi == (xi << 2)) -> (xi == 0) | pure xi
+proved | (xi == (2 >> xi)) -> (xi == 1) | pure xi
+proved | (0 == (xi << xi)) -> (xi == 0) | pure xi
+proved | (xi == (0.0 - xi)) -> (xi == 0) | pure xi
+proved | (xi == (2.0 - xi)) -> (xi == 1) | pure xi
+proved | (xi == (xi * 2.0)) -> (xi == 0) | pure xi
+proved | (xi == (yi * 0.0)) -> (xi == 0) | pure yi
+proved | (xi == (xi / 2.0)) -> (xi == 0) | pure xi
+proved | (0 == (xf + xf)) -> (0 == xf) | pure xf
+proved | (0 == (xf - xi)) -> (xi == xf) | pure xi
+proved | (2 == (xf + xf)) -> (1 == xf) | pure xf
+proved | ((xi * 0.0) == yi) -> (yi == 0) | pure xi
+proved | (xf == (2 - xf)) -> (1 == xf) | pure xf
+proved | (xf == (xf - xf)) -> (0 == xf) | pure xf
+proved | (xf == (xi * 0.0)) -> (0 == xf) | pure xi
+unknown | (xf == (xf / xf)) -> (1 == xf) | pure xf
+proved | (xi != (xi + yi)) -> (yi != 0) | pure xi
+proved | (xi != (xi - yi)) -> (yi != 0) | pure xi
+proved | (xi != (xi / 2)) -> (xi != 0) | pure xi
+proved | (xi != (xi ^ yi)) -> (yi != 0) | pure xi
+proved | (xi != (xi << 2)) -> (xi != 0) | pure xi
+proved | (xi != (2 >> xi)) -> (xi != 1) | pure xi
+proved | (0 != (xi << xi)) -> (xi != 0) | pure xi
+proved | (xi != (0.0 - xi)) -> (xi != 0) | pure xi
+proved | (xi != (2.0 - xi)) -> (xi != 1) | pure xi
+proved | (xi != (xi * 2.0)) -> (xi != 0) | pure xi
+proved | (xi != (yi * 0.0)) -> (xi != 0) | pure yi
+proved | (xi != (xi / 2.0)) -> (xi != 0) | pure xi
+proved | (0 != (xf + xf)) -> (0 != xf) | pure xf
+proved | (0 != (xf - xi)) -> (xi != xf) | pure xi
+proved | (2 != (xf + xf)) -> (1 != xf) | pure xf
+proved | ((xi * 0.0) != yi) -> (yi != 0) | pure xi
+proved | (xf != (2 - xf)) -> (1 != xf) | pure xf
+proved | (xf != (xf - xf)) -> (0 != xf) | pure xf
+proved | (xf != (xi * 0.0)) -> (0 != xf) | pure xi
+unknown | (xf != (xf / xf)) -> (1 != xf) | pure xf
+proved | (xi < (xi / 2)) -> (xi < 0) | pure xi
+proved | (xi < (xi & 1)) -> (xi < 0) | pure xi
+proved | (xi < (xi & 2)) -> (xi < 0) | pure xi
+proved | (xi < (1 >> xi)) -> (xi < 1) | pure xi
+proved | (xi < (2 >> xi)) -> (xi < 1) | pure xi
+proved | ((~xi) < (~yi)) -> (yi < xi) | pure xi
+proved | ((xi / 2) < xi) -> (0 < xi) | pure xi
+proved | ((xi % 2) < xi) -> (1 < xi) | pure xi
+proved | ((xi & 1) < xi) -> (1 < xi) | pure xi
+proved | ((xi >> yi) < 0) -> (xi < 0) | pure yi
+proved | ((xi >> 1) < xi) -> (0 < xi) | pure xi
+proved | ((xi >> 2) < xi) -> (0 < xi) | pure xi
+proved | ((1 >> xi) < xi) -> (0 < xi) | pure xi
+proved | ((2 >> xi) < xi) -> (1 < xi) | pure xi
+proved | (xi < (0.0 - xi)) -> (xi < 0) | pure xi
+proved | (xi < (1.0 - xi)) -> (xi < 1) | pure xi
+proved | (xi < (2.0 - xi)) -> (xi < 1) | pure xi
+proved | (xi < (xi * 2.0)) -> (0 < xi) | pure xi
+proved | (xi < (yi * 0.0)) -> (xi < 0) | pure yi
+proved | (xi < (xi / 2.0)) -> (xi < 0) | pure xi
+proved | (xi < (yi / 0.0)) -> (0 < yi) | pure xi
+proved | (xi < (xf / 0)) -> (0 < xf) | pure xi
+proved | (xi < (0.0 / xi)) -> (xi < 0) | pure xi
+proved | (0 < (xi - xf)) -> (xf < xi) | pure xi
+proved | (0 < (xf - xi)) -> (xi < xf) | pure xi
+proved | (0 < (xf - yf)) -> (yf < xf) | pure xf
+proved | (2 < (xf + xf)) -> (1 < xf) | pure xf
+proved | ((xf + xf) < 2) -> (xf < 1) | pure xf
+proved | ((0.0 - xi) < xi) -> (0 < xi) | pure xi
+proved | ((1.0 - xi) < xi) -> (0 < xi) | pure xi
+proved | ((2.0 - xi) < xi) -> (1 < xi) | pure xi
+proved | ((xi * 0.0) < yi) -> (0 < yi) | pure xi
+proved | ((xi * 2.0) < xi) -> (xi < 0) | pure xi
+proved | ((xi / 0.0) < yi) -> (xi < 0) | pure yi
+proved | ((xi / 2.0) < xi) -> (0 < xi) | pure xi
+proved | ((xf / 0) < xi) -> (xf < 0) | pure xi
+proved | ((0.0 / xi) < xi) -> (0 < xi) | pure xi
+unknown | ((1.0 / xi) < xi) -> (1 < xi) | pure xi
+unknown | ((xi % 2.0) < xi) -> (1 < xi) | pure xi
+proved | (xf < (2 - xf)) -> (xf < 1) | pure xf
+proved | (xf < (xi * 0.0)) -> (xf < 0) | pure xi
+proved | (xf < (0 / xf)) -> (xf < 0) | pure xf
+proved | ((-xf) < (-yf)) -> (yf < xf) | pure xf
+proved | ((2 - xf) < xf) -> (1 < xf) | pure xf
+proved | ((xi * 0.0) < xf) -> (0 < xf) | pure xi
+proved | ((0 / xf) < xf) -> (0 < xf) | pure xf
+proved | ((xi / 2) > xi) -> (xi < 0) | pure xi
+proved | (xi > (yi * 0.0)) -> (0 < xi) | pure yi
+proved | ((xi * 0.0) > yi) -> (yi < 0) | pure xi
+proved | (xf > (xi + 0.0)) -> (xi < xf) | pure xi
+proved | (xf > (xi * 0.0)) -> (0 < xf) | pure xi
+proved | (xi <= (xi / 2)) -> (xi < 1) | pure xi
+proved | (xi <= (xi % 2)) -> (xi < 2) | pure xi
+proved | (xi <= (xi & 1)) -> (xi < 2) | pure xi
+proved | (xi <= (xi >> 1)) -> (xi < 1) | pure xi
+proved | (xi <= (xi >> 2)) -> (xi < 1) | pure xi
+proved | (xi <= (1 >> xi)) -> (xi < 1) | pure xi
+proved | (xi <= (2 >> xi)) -> (xi < 2) | pure xi
+proved | (0 <= (xi >> yi)) -> (0 <= xi) | pure yi
+proved | ((~xi) <= (~yi)) -> (yi <= xi) | pure xi
+proved | ((xi / 2) <= xi) -> (0 <= xi) | pure xi
+proved | ((xi & 1) <= xi) -> (0 <= xi) | pure xi
+proved | ((xi & 2) <= xi) -> (0 <= xi) | pure xi
+proved | ((1 >> xi) <= xi) -> (0 < xi) | pure xi
+proved | ((2 >> xi) <= xi) -> (0 < xi) | pure xi
+proved | (xi <= (0.0 - xi)) -> (xi < 1) | pure xi
+proved | (xi <= (1.0 - xi)) -> (xi < 1) | pure xi
+proved | (xi <= (2.0 - xi)) -> (xi < 2) | pure xi
+proved | (xi <= (xi * 2.0)) -> (0 <= xi) | pure xi
+proved | (xi <= (yi * 0.0)) -> (xi < 1) | pure yi
+proved | (xi <= (xi / 2.0)) -> (xi < 1) | pure xi
+proved | (xi <= (yi / 0.0)) -> (0 < yi) | pure xi
+proved | (xi <= (xf / 0)) -> (0 < xf) | pure xi
+proved | (xi <= (0.0 / xi)) -> (xi < 0) | pure xi
+unknown | (xi <= (1.0 / xi)) -> (xi < 2) | pure xi
+unknown | (xi <= (xi % 2.0)) -> (xi < 2) | pure xi
+proved | (0 <= (xf + xf)) -> (0 <= xf) | pure xf
+unknown | (0 <= (xi - xf)) -> (xf <= xi) | pure xi
+unknown | (0 <= (xf - xi)) -> (xi <= xf) | pure xi
+proved | (2 <= (xf + xf)) -> (1 <= xf) | pure xf
+proved | ((xf + xf) <= 0) -> (xf <= 0) | pure xf
+proved | ((xf + xf) <= 2) -> (xf <= 1) | pure xf
+proved | ((0.0 - xi) <= xi) -> (0 <= xi) | pure xi
+proved | ((1.0 - xi) <= xi) -> (0 < xi) | pure xi
+proved | ((2.0 - xi) <= xi) -> (0 < xi) | pure xi
+proved | ((xi * 0.0) <= yi) -> (0 <= yi) | pure xi
+proved | ((xi * 2.0) <= xi) -> (xi < 1) | pure xi
+proved | ((xi / 0.0) <= yi) -> (xi < 0) | pure yi
+proved | ((xi / 2.0) <= xi) -> (0 <= xi) | pure xi
+proved | ((xf / 0) <= xi) -> (xf < 0) | pure xi
+proved | ((0.0 / xi) <= xi) -> (0 < xi) | pure xi
+proved | (xf <= (2 - xf)) -> (xf <= 1) | pure xf
+proved | (xf <= (xi * 0.0)) -> (xf <= 0) | pure xi
+proved | (xf <= (0 / xf)) -> (xf < 0) | pure xf
+proved | (xf <= (1 / 0.0)) -> (xf == xf) | pure xf
+proved | ((-xf) <= (-yf)) -> (yf <= xf) | pure xf
+proved | ((2 - xf) <= xf) -> (1 <= xf) | pure xf
+proved | ((xi * 0.0) <= xf) -> (0 <= xf) | pure xi
+proved | ((0 / xf) <= xf) -> (0 < xf) | pure xf
+proved | ((xi / 2) >= xi) -> (xi < 1) | pure xi
+proved | ((xi % 2) >= xi) -> (xi < 2) | pure xi
+proved | (xi >= (yi * 0.0)) -> (0 <= xi) | pure yi
+proved | ((xi * 0.0) >= yi) -> (yi < 1) | pure xi
+proved | (xf >= (xi + 0.0)) -> (xi <= xf) | pure xi
+proved | (xf >= (xi * 0.0)) -> (0 <= xf) | pure xi
+proved | (xb && (xb == yb)) -> (xb && yb) | pure xb
+proved | (xb && (xb && yb)) -> (xb && yb) | pure xb
+proved | ((xb == yb) && yb) -> (xb && yb) | pure yb
+proved | ((xb && yb) && xb) -> (xb && yb) | pure xb
+proved | ((xb && yb) && yb) -> (xb && yb) | pure yb
+proved | (xb || (xb != yb)) -> (xb || yb) | pure xb
+proved | (xb || (xb || yb)) -> (xb || yb) | pure xb
+proved | ((xb != yb) || yb) -> (xb || yb) | pure yb
+proved | ((xb || yb) || xb) -> (xb || yb) | pure xb
+proved | ((xb || yb) || yb) -> (xb || yb) | pure yb
+proved | (xi & (0 / yi)) -> (0 / yi) | pure xi
+proved | (xi & (1 / xi)) -> (1 / xi) | pure xi
+proved | (xi & (yi % yi)) -> (yi % yi) | pure xi
+proved | (xi & (xi & yi)) -> (xi & yi) | pure xi
+proved | (0 & (xi / yi)) -> (0 / yi) | pure xi
+unknown | (1 & (2 % xi)) -> (xi % xi) | pure xi
+unknown | (2 & (xi / xi)) -> (0 / xi) | pure xi
+unknown | (2 & (1 % xi)) -> (xi % xi) | pure xi
+proved | (xi | (xi | yi)) -> (xi | yi) | pure xi
+proved | (xi | (xi ^ yi)) -> (xi | yi) | pure xi
+unknown | (1 | (0 / xi)) -> (xi / xi) | pure xi
+unknown | (1 ^ (xi / xi)) -> (0 / xi) | pure xi
+unknown | (1 ^ (0 / xi)) -> (xi / xi) | pure xi
+proved | (0 << (xi / yi)) -> (0 / yi) | pure xi
+unknown | (1 << (0 / xi)) -> (xi / xi) | pure xi
+proved | ((xi + xi) << 1) -> (xi << 2) | pure xi
+proved | ((0 / xi) << yi) -> (0 / xi) | pure yi
+proved | ((xi % xi) << yi) -> (xi % xi) | pure yi
+proved | ((1 >> xi) << xi) -> (1 >> xi) | pure xi
+proved | (0 >> (xi / yi)) -> (0 / yi) | pure xi
+unknown | (1 >> (xi / xi)) -> (0 / xi) | pure xi
+unknown | (1 >> (0 / xi)) -> (xi / xi) | pure xi
+unknown | ((xi / xi) >> 1) -> (0 / xi) | pure xi
+unknown | ((xi / xi) >> 2) -> (0 / xi) | pure xi
+proved | ((0 / xi) >> yi) -> (0 / xi) | pure yi
+proved | ((xi % xi) >> yi) -> (xi % xi) | pure yi
+unknown | ((1 % xi) >> 1) -> (xi % xi) | pure xi
+unknown | ((1 % xi) >> 2) -> (xi % xi) | pure xi
+unknown | ((2 % xi) >> 2) -> (xi % xi) | pure xi
+proved | ((1 >> xi) >> xi) -> (1 >> xi) | pure xi
+proved | (0 * (xi % yi)) -> (yi % yi) | pure xi yi
+unknown | ((xi % yi) / yi) -> (yi % yi) | pure xi yi
+unknown | (xi % (yi / yi)) -> (0 / yi) | pure xi yi
+proved | ((xi % yi) % 1) -> (yi % yi) | pure xi yi
+unknown | (xi % (xf - xf)) -> (0 / 0.0) | pure xi xf
+unknown | (xi % (yi * 0.0)) -> (0 / 0.0) | pure xi yi
+unknown | (xi % (0 * xf)) -> (0 / 0.0) | pure xi xf
+unknown | (xi % (0 / xf)) -> (0 / 0.0) | pure xi xf
+unknown | (xi % (0.0 / yi)) -> (0 / 0.0) | pure xi yi
+unknown | (xi % (0 % xf)) -> (0 / 0.0) | pure xi xf
+unknown | (xi % (0.0 % yi)) -> (0 / 0.0) | pure xi yi
+unknown | (xi % (xf % xf)) -> (0 / 0.0) | pure xi xf
+unknown | ((xi / 0.0) % yi) -> (0 / 0.0) | pure xi yi
+unknown | ((xf / 0) % xi) -> (0 / 0.0) | pure xi xf
+unknown | (xf % (yf - yf)) -> (0 / 0.0) | pure xf yf
+unknown | (xf % (xi * 0.0)) -> (0 / 0.0) | pure xi xf
+unknown | (xf % (0 * yf)) -> (0 / 0.0) | pure xf yf
+unknown | (xf % (0 / yf)) -> (0 / 0.0) | pure xf yf
+unknown | (xf % (0.0 / xi)) -> (0 / 0.0) | pure xi xf
+unknown | (xf % (0 % yf)) -> (0 / 0.0) | pure xf yf
+unknown | (xf % (0.0 % xi)) -> (0 / 0.0) | pure xi xf
+unknown | (xf % (yf % yf)) -> (0 / 0.0) | pure xf yf
+unknown | ((xi / 0.0) % xf) -> (0 / 0.0) | pure xi xf
+unknown | ((xf / 0) % yf) -> (0 / 0.0) | pure xf yf
+unknown | (xf < (xi % xf)) -> (xf < 0) | pure xi xf
+unknown | ((xi % xf) < xf) -> (0 < xf) | pure xi xf
+unknown | (xf <= (xi % xf)) -> (xf < 0) | pure xi xf
+unknown | ((xi % xf) <= xf) -> (0 < xf) | pure xi xf
+proved | (0 & (xi % yi)) -> (yi % yi) | pure xi yi
+unknown | (0 << (xi % yi)) -> (yi % yi) | pure xi yi
+unknown | (0 >> (xi % yi)) -> (yi % yi) | pure xi yi
+proved | (-(~(xi + yi))) -> (xi - (~yi))
+proved | (-(xi - (~yi))) -> (~(xi + yi))
+proved | (-(0 % (~xi))) -> (0 % (~xi))
+proved | (-(xi & (-xi))) -> (xi | (-xi))
+proved | (-(xi | (-xi))) -> (xi & (-xi))
+proved | (-(xi << (-1))) -> (xi << (-1))
+proved | (!(xi < (-1))) -> ((-2) < xi)
+proved | (!(xi < (-2))) -> ((~xi) < 2)
+proved | (!(xi < (~yi))) -> ((~xi) <= yi)
+proved | (!((-2) < xi)) -> (xi < (-1))
+proved | (!((~xi) < yi)) -> (xi <= (~yi))
+proved | (!(xi <= (~yi))) -> ((~xi) < yi)
+proved | (!((~xi) <= yi)) -> (xi < (~yi))
+proved | (~(xi & (-2))) -> (-(xi | 1))
+proved | (~(xi & (~2))) -> (2 | (~xi))
+proved | (~(xi | (-2))) -> (1 & (~xi))
+proved | (~(xi | (~2))) -> (2 & (~xi))
+proved | ((-xi) + (-yi)) -> (-(xi + yi))
+proved | ((-xi) + (~yi)) -> (~(xi + yi))
+proved | ((-1) + (~xi)) -> (-(xi + 2))
+proved | ((-(~xi)) + yi) -> (xi - (~yi))
+proved | ((~xi) + (-yi)) -> (~(xi + yi))
+proved | ((-(~2)) + xf) -> (xf - (~2))
+proved | (xf + (1 + 2.0)) -> (xf - (~2))
+proved | ((-xf) + (-xf)) -> (-(xf + xf))
+proved | ((-xf) + (-1.0)) -> ((-1) - xf)
+proved | ((-xf) + (-2.0)) -> ((-2) - xf)
+proved | (xi - (-(~2))) -> (~(2 - xi))
+proved | (1 - (xi | 2)) -> (2 | (~xi))
+proved | ((~xi) - (-yi)) -> (~(xi - yi))
+proved | ((~(-xi)) - 2) -> (~(2 - xi))
+unknown | ((xi / xi) - 2) -> (-(xi / xi))
+proved | ((xi & 1) - 2) -> (xi | (-2))
+unknown | (0 - (xi + 1.0)) -> ((-1.0) - xi)
+proved | (0 - (xi + 2.0)) -> ((-2.0) - xi)
+unknown | (0 - (1 + xf)) -> ((-1) - xf)
+unknown | (0 - (2 + xf)) -> ((-2) - xf)
+unknown | (0 - (1.0 / xi)) -> (-(1.0 / xi))
+unknown | (0 - (2.0 / xi)) -> (-(2.0 / xi))
+unknown | (0 - (xf / xf)) -> (-(xf / xf))
+proved | (xf - (-(~2))) -> ((~2) + xf)
+unknown | ((0 - xf) - 1) -> ((-1) - xf)
+unknown | ((0 - xf) - 2) -> ((-2) - xf)
+unknown | ((0.0 - xi) - 1) -> ((-1.0) - xi)
+unknown | ((0.0 - xi) - 2) -> ((-2.0) - xi)
+unknown | ((xf / xf) - 2) -> (-(xf / xf))
+unknown | ((xf % xf) - 1) -> (-(xf / xf))
+proved | (xf - (1 + 2.0)) -> ((~2) + xf)
+proved | (0 / (0 - xf)) -> (-(0 / xf))
+proved | (0 / (0.0 - xi)) -> (-(0.0 / xi))
+proved | ((0 - xf) / 0) -> (-(xf / 0))
+proved | ((0.0 - xi) / 0) -> (-(xi / 0.0))
+unknown | (xf / (0 - xf)) -> (-(xf / xf))
+unknown | ((0 - xf) / xf) -> (-(xf / xf))
+proved | ((-xi) % (-2)) -> (-(xi % 2))
+unknown | ((-1) % (-xi)) -> (-(1 % xi))
+unknown | ((-2) % (-xi)) -> (-(2 % xi))
+unknown | (0 % (xi + 1.0)) -> (0.0 % (~xi))
+unknown | (1 % (xi + 1.0)) -> (1.0 % (~xi))
+unknown | (2 % (xi + 1.0)) -> (2.0 % (~xi))
+unknown | ((-1) % (-xf)) -> (-(1 % xf))
+unknown | ((-2) % (-xf)) -> (-(2 % xf))
+unknown | ((~xi) % (-1.0)) -> (-(xi * 0.0))
+unknown | ((-xf) % (-xi)) -> (-(xf % xi))
+unknown | (xf % (1 + 2.0)) -> (xf % (~2))
+unknown | ((-xf) % (-yf)) -> (-(xf % yf))
+unknown | ((0 - xf) % xf) -> (-(xf % xf))
+proved | (0 == (xi + yi)) -> (xi == (-yi))
+proved | (1 == (xi + 2)) -> (xi == (-1))
+proved | (2 == (1 - xi)) -> (xi == (-1))
+proved | (xi == (0 - xf)) -> (xi == (-xf))
+proved | (0 == (xi + xf)) -> (xi == (-xf))
+proved | (0 == (xi + 1.0)) -> (xi == (-1))
+proved | (0 == (xi + 2.0)) -> (xi == (-2))
+proved | (1 == (xi + 2.0)) -> (xi == (-1))
+proved | (1 == (0.0 - xi)) -> (xi == (-1))
+proved | (2 == (0.0 - xi)) -> (xi == (-2))
+proved | (2 == (1.0 - xi)) -> (xi == (-1))
+proved | ((~xi) == (-0.0)) -> (xi == (-1))
+proved | ((-0.0) == (~xi)) -> (xi == (-1))
+proved | (xf == (0 - yf)) -> (xf == (-yf))
+proved | ((0 - xf) == yf) -> (xf == (-yf))
+proved | ((0.0 - xi) == xf) -> (xi == (-xf))
+proved | (0 != (xi + yi)) -> (xi != (-yi))
+proved | (1 != (xi + 2)) -> (xi != (-1))
+proved | (2 != (1 - xi)) -> (xi != (-1))
+proved | (xi != (0 - xf)) -> (xi != (-xf))
+proved | (0 != (xi + xf)) -> (xi != (-xf))
+proved | (0 != (xi + 1.0)) -> (xi != (-1))
+proved | (0 != (xi + 2.0)) -> (xi != (-2))
+proved | (1 != (xi + 2.0)) -> (xi != (-1))
+proved | (1 != (0.0 - xi)) -> (xi != (-1))
+proved | (2 != (0.0 - xi)) -> (xi != (-2))
+proved | (2 != (1.0 - xi)) -> (xi != (-1))
+proved | ((~xi) != (-0.0)) -> (xi != (-1))
+proved | ((-0.0) != (~xi)) -> (xi != (-1))
+proved | (xf != (0 - yf)) -> (xf != (-yf))
+proved | ((0 - xf) != yf) -> (xf != (-yf))
+proved | ((0.0 - xi) != xf) -> (xi != (-xf))
+proved | ((xi / 2) < 0) -> (xi < (-1))
+proved | (xi < (0 - xf)) -> (xi < (-xf))
+proved | (0 < (xi + 2.0)) -> ((-2) < xi)
+proved | (0 < (1 + xf)) -> ((-1) < xf)
+proved | (0 < (2 + xf)) -> ((-2) < xf)
+proved | (0 < (xf + yf)) -> ((-xf) < yf)
+proved | (1 < (0.0 - xi)) -> (xi < (-1))
+proved | (2 < (0.0 - xi)) -> (xi < (-2))
+proved | (2 < (1.0 - xi)) -> (xi < (-1))
+proved | ((-0.0) < (~xi)) -> (xi < (-1))
+proved | ((xi + xf) < 0) -> (xi < (-xf))
+proved | ((xi + 1.0) < 0) -> (xi < (-1))
+proved | ((xi + 2.0) < 0) -> (xi < (-2))
+proved | ((xi + 2.0) < 1) -> (xi < (-1))
+proved | ((2 + xf) < 1) -> (1 < (-xf))
+proved | ((xf + yf) < 0) -> (xf < (-yf))
+proved | ((0 - xf) < xi) -> ((-xf) < xi)
+proved | ((0 - xf) < 1) -> ((-1) < xf)
+proved | ((0 - xf) < 2) -> ((-2) < xf)
+proved | ((0.0 - xi) < 2) -> ((-2) < xi)
+proved | (xf < (0 - yf)) -> (xf < (-yf))
+proved | ((0 - xf) < yf) -> ((-xf) < yf)
+proved | ((~xi) > (-0.0)) -> (xi < (-1))
+proved | (xf > (0 - yf)) -> ((-xf) < yf)
+proved | (xf > (0.0 - xi)) -> ((-xf) < xi)
+proved | ((0 - xf) > yf) -> (xf < (-yf))
+proved | ((0.0 - xi) > xf) -> (xi < (-xf))
+proved | (0 <= (xi / 2)) -> ((-2) < xi)
+proved | (xi <= (0 - xf)) -> (xi <= (-xf))
+proved | (0 <= (xi + 1.0)) -> ((-2) < xi)
+proved | (0 <= (xi + 2.0)) -> ((~xi) < 2)
+proved | (0 <= (1 + xf)) -> ((-1) <= xf)
+proved | (0 <= (2 + xf)) -> ((-2) <= xf)
+proved | (1 <= (xi + 2.0)) -> ((-2) < xi)
+proved | (1 <= (2 + xf)) -> ((-1) <= xf)
+proved | (2 <= (0.0 - xi)) -> (xi < (-1))
+proved | ((~xi) <= (-0.0)) -> ((-2) < xi)
+proved | ((xi + xf) <= 0) -> (xi <= (-xf))
+proved | ((xi + 2.0) <= 0) -> (xi < (-1))
+proved | ((0 - xf) <= xi) -> ((-xf) <= xi)
+proved | ((0 - xf) <= 1) -> ((-1) <= xf)
+proved | ((0 - xf) <= 2) -> ((-2) <= xf)
+proved | ((0.0 - xi) <= 1) -> ((-2) < xi)
+proved | ((0.0 - xi) <= 2) -> ((~xi) < 2)
+proved | ((1.0 - xi) <= 2) -> ((-2) < xi)
+proved | (xf <= (0 - yf)) -> (xf <= (-yf))
+proved | ((0 - xf) <= yf) -> ((-xf) <= yf)
+proved | ((-0.0) >= (~xi)) -> ((-2) < xi)
+proved | (xf >= (0 - yf)) -> ((-xf) <= yf)
+proved | (xf >= (0.0 - xi)) -> ((-xf) <= xi)
+proved | ((0 - xf) >= yf) -> (xf <= (-yf))
+proved | ((0.0 - xi) >= xf) -> (xi <= (-xf))
+proved | ((!xb) && (!yb)) -> (!(xb || yb))
+proved | ((!xb) || (!yb)) -> (!(xb && yb))
+proved | (1 & (~(-xi))) -> (1 & (~xi))
+proved | (1 & (1 - xi)) -> (1 & (~xi))
+proved | (2 & (-(~xi))) -> (2 & (-xi))
+proved | (2 & (xi + 2)) -> (2 & (~xi))
+proved | (2 & (xi - 2)) -> (2 & (~xi))
+proved | ((-2) & (~xi)) -> (~(xi | 1))
+proved | ((~xi) & (~yi)) -> (~(xi | yi))
+proved | (1 | (xi + xi)) -> (xi - (~xi))
+proved | ((-xi) | (-2)) -> (xi | (-2))
+proved | ((-2) | (~xi)) -> (~(xi & 1))
+proved | ((~xi) | (~yi)) -> (~(xi & yi))
+proved | (1 ^ (xi + xi)) -> (xi - (~xi))
+proved | ((-xi) << (-1)) -> (xi << (-1))
+proved | ((xi >> 1) << 1) -> (xi & (-2))
+proved | (1 >> (xi % 2)) -> (1 & (~xi))
+proved | (1 >> (xi & 1)) -> (1 & (~xi))
+proved | (2 >> (xi & 2)) -> (2 & (~xi))
+proved | ((-2) >> (-xi)) -> (~(1 >> xi))
+proved | (!(xi < (-xi))) -> ((-xi) < 1) | pure xi
+proved | (!((-xi) < 1)) -> (xi < (-xi)) | pure xi
+proved | (~(xi - (~xi))) -> ((~xi) << 1) | pure xi
+proved | (~(xi & (~yi))) -> (yi | (~xi)) | pure xi
+proved | (~(xi | (~yi))) -> (yi & (~xi)) | pure xi
+proved | (~((~xi) << 1)) -> (xi - (~xi)) | pure xi
+proved | (xi - (-(~yi))) -> (~(yi - xi)) | pure xi
+proved | (xi - (xi & yi)) -> (xi & (~yi)) | pure xi
+proved | ((~(-xi)) - yi) -> (~(yi - xi)) | pure xi
+unknown | ((0 / xi) - 1) -> (-(xi / xi)) | pure xi
+unknown | ((0 / xi) - 2) -> (~(xi / xi)) | pure xi
+proved | ((xi | yi) - xi) -> (yi & (~xi)) | pure xi
+proved | (xi - (yi / 0.0)) -> (-(yi / 0.0)) | pure xi
+proved | (xi - (xf / 0)) -> (-(xf / 0)) | pure xi
+unknown | ((0.0 - xi) % xi) -> (-(0.0 / xi)) | pure xi
+proved | (xb == (yb && xb)) -> (yb || (!xb)) | pure xb
+proved | (xb == (xb || yb)) -> (xb || (!yb)) | pure xb
+proved | (xb != (xb && yb)) -> (xb && (!yb)) | pure xb
+proved | (xb != (yb || xb)) -> (yb && (!xb)) | pure xb
+proved | (xi < (xi % 2)) -> (xi < (-1)) | pure xi
+proved | (xi < (xi >> 1)) -> (xi < (-1)) | pure xi
+proved | (xi < (xi >> 2)) -> (xi < (-1)) | pure xi
+unknown | (xi < (xi % 2.0)) -> (xi < (-1)) | pure xi
+proved | (0 < (xi + xf)) -> ((-xf) < xi) | pure xi
+proved | ((-0.0) < (-xi)) -> (xi < (-xi)) | pure xi
+proved | (xf < (0 - yf)) -> (yf < (-xf)) | pure xf
+proved | ((0 - xf) < yf) -> ((-yf) < xf) | pure xf
+proved | ((0.0 - xi) < xf) -> ((-xf) < xi) | pure xi
+proved | ((xi % 2) > xi) -> (xi < (-1)) | pure xi
+proved | ((xi % 2) <= xi) -> ((-2) < xi) | pure xi
+proved | ((xi >> 1) <= xi) -> ((-2) < xi) | pure xi
+proved | ((xi >> 2) <= xi) -> ((-2) < xi) | pure xi
+unknown | (0 <= (xi + xf)) -> ((-xf) <= xi) | pure xi
+unknown | ((xi % 2.0) <= xi) -> ((-2) < xi) | pure xi
+proved | (xf <= (0 - yf)) -> (yf <= (-xf)) | pure xf
+proved | ((0 - xf) <= yf) -> ((-yf) <= xf) | pure xf
+proved | ((0.0 - xi) <= xf) -> ((-xf) <= xi) | pure xi
+proved | (xb && (xb != yb)) -> (xb && (!yb)) | pure xb
+proved | (xb || (xb == yb)) -> (xb || (!yb)) | pure xb
+proved | (xi & (xi ^ yi)) -> (xi & (~yi)) | pure xi
+proved | (xi ^ (xi & yi)) -> (xi & (~yi)) | pure xi
+proved | (xi ^ (xi | yi)) -> (yi & (~xi)) | pure xi
+proved | (!(xb && (!yb))) -> (yb || (!xb)) | pure xb yb
+proved | (!(xb || (!yb))) -> (yb && (!xb)) | pure xb yb
+proved | (xi * (2 << 2)) -> (xi << (-(~2)))
+proved | (2 * (-(~xi))) -> (-((~xi) << 1))
+proved | (2 * (xi + yi)) -> ((xi + yi) << 1)
+proved | (2 * (xi - yi)) -> ((xi - yi) << 1)
+proved | (2 * (xi / xi)) -> (-(~(xi / xi)))
+proved | (2 * (xi / yi)) -> ((xi / yi) << 1)
+proved | (2 * (xi % yi)) -> ((xi % yi) << 1)
+proved | (2 * (xi & yi)) -> ((xi & yi) << 1)
+proved | (2 * (xi | yi)) -> ((xi | yi) << 1)
+proved | (2 * (xi ^ yi)) -> ((xi ^ yi) << 1)
+proved | (2 * (xi << 2)) -> (xi << (-(~2)))
+proved | (2 * (xi >> yi)) -> ((xi >> yi) << 1)
+proved | (2 * (1 >> xi)) -> (2 & (2 << xi))
+proved | ((-2) * (~xi)) -> (-((~xi) << 1))
+proved | (xi * (yi * 0.0)) -> ((xi ^ yi) * 0.0)
+unknown | (xi * (xf / xf)) -> (xi + (xf % xf))
+proved | (2 * (xi * 2.0)) -> (xi * (2 + 2.0))
+unknown | (2 * (2.0 / xi)) -> ((2 + 2.0) / xi)
+unknown | (2 * (xf / xf)) -> (1 + (xf / xf))
+proved | ((xi / xi) * 2.0) -> ((xi / xi) + 1.0)
+proved | ((xi / 2) * 0.0) -> (0 * (xi + 1.0))
+proved | ((0 / xi) * 0.0) -> ((0 / xi) + 0.0)
+proved | ((0 / xi) * 2.0) -> ((0 / xi) + 0.0)
+unknown | ((xi % xi) * 0.0) -> ((xi % xi) + 0.0)
+proved | ((xi % xi) * 2.0) -> ((xi % xi) + 0.0)
+proved | ((xi * 0.0) * yi) -> ((xi ^ yi) * 0.0)
+unknown | (xf * (0 / xf)) -> (0 + (xf % xf))
+unknown | (xf * (xf / xf)) -> (xf + (xf % xf))
+proved | (2.0 * (xi * 2.0)) -> (xi * (2 + 2.0))
+unknown | (2.0 * (2.0 / xi)) -> ((2 + 2.0) / xi)
+unknown | (2.0 * (xf / xf)) -> (1 + (xf / xf))
+unknown | ((0 / xf) * xf) -> (0 + (xf % xf))
+unknown | ((xf / xf) * xf) -> (xf + (xf % xf))
+proved | (0 / (xi % 2)) -> (0 / (xi & 1))
+unknown | (2 / (xi / xi)) -> (-(~(xi / xi)))
+proved | ((xi + xi) / 2) -> ((xi + xi) >> 1)
+proved | ((xi / 2) / 2) -> (xi / (2 + 2))
+proved | ((2 % xi) / 2) -> ((2 % xi) >> 1)
+proved | ((xi & 2) / 2) -> (1 & (xi >> 1))
+proved | ((xi << xi) / 2) -> ((xi << xi) >> 1)
+proved | ((xi << 2) / 2) -> ((xi << 2) >> 1)
+proved | ((1 << xi) / 2) -> ((1 << xi) >> 1)
+proved | ((2 << xi) / 2) -> ((2 << xi) >> 1)
+unknown | (xi / (xf / xf)) -> (xi + (xf % xf))
+unknown | (1 / (xi * 0.0)) -> ((xi | 1) / 0.0)
+unknown | (1 / (xf % xf)) -> ((xf / 0) - xf)
+unknown | (2 / (xi * 0.0)) -> ((xi | 1) / 0.0)
+unknown | (2 / (xi / 2.0)) -> ((2 + 2.0) / xi)
+unknown | (2 / (xf / 2)) -> ((2 + 2) / xf)
+unknown | (2 / (xf / xf)) -> (1 + (xf / xf))
+unknown | (2 / (xf % xf)) -> ((xf / 0) - xf)
+proved | ((0 / xi) / 2.0) -> ((0 / xi) + 0.0)
+proved | ((xi % xi) / 2.0) -> ((xi % xi) + 0.0)
+unknown | (1.0 / (xi / xi)) -> ((xi / xi) + 0.0)
+unknown | (2.0 / (xi / xi)) -> ((xi / xi) + 1.0)
+proved | ((xi / 2.0) / 2) -> (xi / (2 + 2.0))
+proved | ((1 / 0.0) / xi) -> ((xi | 1) / 0.0)
+unknown | ((xf / 2) / 2) -> (xf / (2 + 2))
+unknown | ((1.0 / xi) / 0) -> ((xi | 1) / 0.0)
+unknown | ((2.0 / xi) / 0) -> ((xi | 1) / 0.0)
+unknown | (xf / (xf / 0)) -> (0 + (xf % xf))
+unknown | (xf / (xf / xf)) -> (xf + (xf % xf))
+unknown | ((0 * xf) / xf) -> (0 + (xf % xf))
+proved | (xi % (yi % 2)) -> (xi % (yi & 1))
+proved | (1 % (1 << xi)) -> (1 - (1 >> xi))
+unknown | (xi % (xi * 2.0)) -> (xi + (0.0 / xi))
+unknown | (xi % (yi / 0.0)) -> (xi + (0.0 / yi))
+unknown | (xi % (xf / 0)) -> (xi + (0 / xf))
+unknown | (0 % (xf / xf)) -> (0 + (xf % xf))
+unknown | (1 % (xi * 2.0)) -> (1 + (0.0 / xi))
+unknown | (1 % (xf / xf)) -> (0 + (xf % xf))
+unknown | (2 % (xf / xf)) -> (0 + (xf % xf))
+unknown | ((xi / xi) % 2.0) -> ((xi / xi) + 0.0)
+unknown | ((0 / xi) % 2.0) -> ((0 / xi) + 0.0)
+unknown | ((1 / xi) % 2.0) -> ((1 / xi) + 0.0)
+unknown | ((xi % xi) % 2.0) -> ((xi % xi) + 0.0)
+unknown | ((xi % 2) % 2.0) -> ((xi % 2) + 0.0)
+unknown | ((1 % xi) % 2.0) -> ((1 % xi) + 0.0)
+unknown | ((xi & 1) % 2.0) -> ((xi & 1) + 0.0)
+unknown | ((1 >> xi) % 2.0) -> ((1 >> xi) + 0.0)
+unknown | (xf % (xi % 2)) -> (xf % (xi & 1))
+unknown | (0.0 % (xi % 2)) -> (0.0 / (xi & 1))
+unknown | (1.0 % (xi % 2)) -> (0.0 / (xi & 1))
+unknown | (1.0 % (1 << xi)) -> (1.0 - (1 >> xi))
+unknown | (2.0 % (xi % 2)) -> (0.0 / (xi & 1))
+unknown | ((xf / xf) % 1) -> (0 + (xf % xf))
+proved | (0 == (xi % 2)) -> (0 == (xi & 1))
+proved | (1 == (xi / 2)) -> (1 == (xi >> 1))
+proved | (2 == (xi / 2)) -> (2 == (xi >> 1))
+proved | (2 == (xi / 2.0)) -> (xi == (2 + 2))
+proved | (2 == (xf / 2)) -> (2 == (xf - 2))
+proved | (1 != (xi / 2)) -> (1 != (xi >> 1))
+proved | (2 != (xi / 2)) -> (2 != (xi >> 1))
+proved | (2 != (xi / 2.0)) -> (xi != (2 + 2))
+proved | (2 != (xf / 2)) -> (2 != (xf - 2))
+proved | (1 < (xi / 2)) -> (0 < (xi >> 2))
+proved | (2 < (xi / 2)) -> (2 < (xi >> 1))
+proved | ((xi / 2) < 2) -> (xi < (2 + 2))
+proved | (2 < (xi / 2.0)) -> ((2 + 2) < xi)
+proved | (2 < (xf / 2)) -> (2 < (xf - 2))
+proved | ((xi / 2.0) < 2) -> (xi < (2 + 2))
+proved | ((xf / 2) < 2) -> (xf < (2 + 2))
+unknown | (xf < (xf % xf)) -> (xf < (xf - xf))
+unknown | ((xf % xf) < xf) -> (xf < (xf + xf))
+unknown | (xf > (xf % xf)) -> (xf < (xf + xf))
+unknown | ((xf % xf) > xf) -> (xf < (xf - xf))
+proved | ((xi / 2) <= 2) -> ((xi >> 1) <= 2)
+proved | (2 <= (xi / 2.0)) -> (0 < (xi >> 2))
+proved | (2 <= (xf / 2)) -> (2 <= (xf - 2))
+proved | ((xi / 2.0) <= 2) -> (xi <= (2 + 2))
+proved | ((xf / 2) <= 2) -> (xf <= (2 + 2))
+unknown | (xf <= (xf % xf)) -> (xf < (xf - xf))
+unknown | ((xf % xf) <= xf) -> (xf < (xf + xf))
+unknown | (xf >= (xf % xf)) -> (xf < (xf + xf))
+unknown | ((xf % xf) >= xf) -> (xf < (xf - xf))
+proved | (1 & (xi * yi)) -> (xi & (yi & 1))
+proved | (xi | (xi / 2)) -> (xi | (xi >> 1))
+proved | ((xi / 2) | xi) -> (xi | (xi >> 1))
+proved | (-(xi * (~2))) -> (xi + (xi + xi)) | pure xi
+unknown | (-((~2) * xf)) -> (xf + (xf + xf)) | pure xf
+proved | (xi + (0 * xf)) -> (xi + (xf - xf)) | pure xf
+proved | ((0 * xf) + xi) -> (xi + (xf - xf)) | pure xf
+proved | (xf + (0 * xf)) -> (xf - (xf - xf)) | pure xf
+proved | (xi - (0 * xf)) -> (xi + (xf - xf)) | pure xf
+proved | (0 - (xi * 2.0)) -> ((0.0 - xi) - xi) | pure xi
+proved | ((0 * xf) - 1) -> ((xf - xf) - 1) | pure xf
+proved | ((0 * xf) - 2) -> ((xf - xf) - 2) | pure xf
+proved | (xf - (0 * xf)) -> (xf + (xf - xf)) | pure xf
+proved | ((0 * xf) - xf) -> ((xf - xf) - xf) | pure xf
+proved | (xi * (-(~2))) -> (xi + (xi + xi)) | pure xi
+unknown | (xi * (yi / yi)) -> (xi + (0 / yi)) | pure yi
+proved | (xi * (1 / xi)) -> (1 & (1 / xi)) | pure xi
+proved | (xi * (2 << yi)) -> ((xi + xi) << yi) | pure xi
+proved | (2 * (~(-xi))) -> (xi + (xi - 2)) | pure xi
+proved | (2 * (1 - xi)) -> (2 - (xi + xi)) | pure xi
+proved | (2 * (xi * yi)) -> (xi * (yi + yi)) | pure yi
+proved | (2 * (xi / 2)) -> (xi - (xi % 2)) | pure xi
+proved | (2 * (xi & 1)) -> (2 & (xi + xi)) | pure xi
+proved | (2 * (xi | 1)) -> (2 | (xi + xi)) | pure xi
+proved | (2 * (xi ^ 1)) -> (2 ^ (xi + xi)) | pure xi
+proved | (2 * (xi << yi)) -> ((xi + xi) << yi) | pure xi
+proved | ((-xi) * (~2)) -> (xi + (xi + xi)) | pure xi
+proved | (2 * (0 + xf)) -> (0 + (xf + xf)) | pure xf
+unknown | (2 * (1 + xf)) -> (2 + (xf + xf)) | pure xf
+proved | (2 * (0 - xf)) -> (0 - (xf + xf)) | pure xf
+unknown | (2 * (1 - xf)) -> (2 - (xf + xf)) | pure xf
+unknown | (2 * (xf - 1)) -> ((xf + xf) - 2) | pure xf
+proved | (2 * (0.0 - xi)) -> ((0.0 - xi) - xi) | pure xi
+unknown | (2 * (1 % xf)) -> (2 % (xf + xf)) | pure xf
+unknown | ((-(~2)) * xf) -> (xf + (xf + xf)) | pure xf
+unknown | ((~2) * (-xf)) -> (xf + (xf + xf)) | pure xf
+unknown | ((xi / xi) * 0.0) -> ((0 / xi) + 0.0) | pure xi
+unknown | ((1 % xi) * 0.0) -> ((xi % xi) + 0.0) | pure xi
+unknown | ((2 % xi) * 0.0) -> ((xi % xi) + 0.0) | pure xi
+unknown | (xf * (xi / xi)) -> (xf - (0 / xi)) | pure xi
+unknown | (xf * (1 + 2.0)) -> (xf + (xf + xf)) | pure xf
+unknown | (xf * (xf % xf)) -> (0 + (xf % xf)) | pure xf
+proved | (2.0 * (0 + xf)) -> (0 + (xf + xf)) | pure xf
+unknown | (2.0 * (1 + xf)) -> (2 + (xf + xf)) | pure xf
+proved | (2.0 * (0 - xf)) -> (0 - (xf + xf)) | pure xf
+unknown | (2.0 * (1 - xf)) -> (2 - (xf + xf)) | pure xf
+unknown | (2.0 * (xf - 1)) -> ((xf + xf) - 2) | pure xf
+proved | (2.0 * (0.0 - xi)) -> ((0.0 - xi) - xi) | pure xi
+unknown | (2.0 * (1 % xf)) -> (2 % (xf + xf)) | pure xf
+unknown | (xi / (yi / yi)) -> (xi + (0 / yi)) | pure yi
+proved | ((1 / xi) / xi) -> (1 & (1 / xi)) | pure xi
+proved | ((xi % 2) / xi) -> (1 & (1 / xi)) | pure xi
+unknown | (xi / (xi / 2.0)) -> (2 + (0.0 / xi)) | pure xi
+unknown | (xf / (xi / xi)) -> (xf - (0 / xi)) | pure xi
+unknown | (0.0 / (xi / xi)) -> ((0 / xi) + 0.0) | pure xi
+unknown | ((xi * 2.0) / xi) -> (2 + (0.0 / xi)) | pure xi
+unknown | ((xf % xf) / xf) -> (0 + (xf % xf)) | pure xf
+unknown | ((xi / xi) % xi) -> (1 >> (1 / xi)) | pure xi
+proved | ((2 >> xi) % 2) -> (xi & (2 >> xi)) | pure xi
+unknown | (0 % (xi / xf)) -> ((xf - xf) % xi) | pure xf
+unknown | ((2 % xi) % 2.0) -> ((xi % xi) + 0.0) | pure xi
+unknown | (0.0 % (xi / xi)) -> ((0 / xi) + 0.0) | pure xi
+unknown | (1.0 % (xi / xi)) -> ((0 / xi) + 0.0) | pure xi
+unknown | (2.0 % (xi / xi)) -> ((0 / xi) + 0.0) | pure xi
+unknown | (xf % (1 / 0.0)) -> (xf - (xf - xf)) | pure xf
+unknown | (xf % (xf / 0)) -> (xf + (xf % xf)) | pure xf
+proved | (xi == (xi * xi)) -> (xi == (xi & 1)) | pure xi
+proved | (xi == (0 * xf)) -> (xi == (xf - xf)) | pure xf
+unknown | (2 == (1 / xf)) -> (1 == (xf + xf)) | pure xf
+proved | ((0 * xf) == xi) -> (xi == (xf - xf)) | pure xf
+proved | (xf == (xi * 2.0)) -> (xi == (xf - xi)) | pure xi
+proved | (xf == (0 * yf)) -> (xf == (yf - yf)) | pure yf
+proved | (xf == (xi / 2.0)) -> (xi == (xf + xf)) | pure xf
+proved | (xf == (xf / 2)) -> (xf == (xf + xf)) | pure xf
+proved | (xi != (xi * xi)) -> (xi != (xi & 1)) | pure xi
+proved | (0 != (xi % 2)) -> (xi == (xi | 1)) | pure xi
+proved | (xi != (0 * xf)) -> (xi != (xf - xf)) | pure xf
+unknown | (2 != (1 / xf)) -> (1 != (xf + xf)) | pure xf
+proved | ((0 * xf) != xi) -> (xi != (xf - xf)) | pure xf
+unknown | (xf != (xi * 2.0)) -> (xi != (xf - xi)) | pure xi
+proved | (xf != (0 * yf)) -> (xf != (yf - yf)) | pure yf
+proved | (xf != (xi / 2.0)) -> (xi != (xf + xf)) | pure xf
+proved | (xf != (xf / 2)) -> (xf != (xf + xf)) | pure xf
+proved | (xi < (0 * xf)) -> (xi < (xf - xf)) | pure xf
+unknown | (1 < (2.0 / xi)) -> (xi == (xi & 1)) | pure xi
+proved | ((0 * xf) < xi) -> ((xf - xf) < xi) | pure xf
+proved | ((0 * xf) < 1) -> (0 == (xf - xf)) | pure xf
+proved | ((0 * xf) < 2) -> (0 == (xf - xf)) | pure xf
+unknown | ((1.0 / xi) < 1) -> (xi != (xi & 1)) | pure xi
+unknown | ((2.0 / xi) < 2) -> (xi != (xi & 1)) | pure xi
+unknown | ((xf % 1) < 1) -> (0 == (xf - xf)) | pure xf
+unknown | ((xf % 1) < 2) -> (0 == (xf - xf)) | pure xf
+unknown | ((xf % 2) < 2) -> (0 == (xf - xf)) | pure xf
+unknown | (xf < (xi * 2.0)) -> ((xf - xi) < xi) | pure xi
+proved | (xf < (0 * yf)) -> (xf < (yf - yf)) | pure yf
+proved | (xf < (xi / 2.0)) -> ((xf + xf) < xi) | pure xf
+proved | (xf < (xf / 0)) -> (xf < (xf + xf)) | pure xf
+proved | (xf < (xf / 2)) -> (xf < (xf - xf)) | pure xf
+unknown | ((xi * 2.0) < xf) -> (xi < (xf - xi)) | pure xi
+proved | ((0 * xf) < xf) -> (xf < (xf + xf)) | pure xf
+proved | ((0 * xf) < yf) -> ((xf - xf) < yf) | pure xf
+proved | ((xi / 2.0) < xf) -> (xi < (xf + xf)) | pure xf
+proved | ((xf / 0) < xf) -> (xf < (xf - xf)) | pure xf
+proved | ((xf / 2) < xf) -> (xf < (xf + xf)) | pure xf
+proved | (xi > (0 * xf)) -> ((xf - xf) < xi) | pure xf
+proved | ((0 * xf) > xi) -> (xi < (xf - xf)) | pure xf
+unknown | (xf > (xi * 2.0)) -> (xi < (xf - xi)) | pure xi
+proved | (xf > (0 * yf)) -> ((yf - yf) < xf) | pure yf
+proved | ((xi / 2.0) > xf) -> ((xf + xf) < xi) | pure xf
+proved | (xi <= (0 * xf)) -> (xi <= (xf - xf)) | pure xf
+proved | (0 <= (0 * xf)) -> (0 == (xf - xf)) | pure xf
+unknown | (1 <= (1.0 / xi)) -> (xi == (xi & 1)) | pure xi
+unknown | (2 <= (2.0 / xi)) -> (xi == (xi & 1)) | pure xi
+proved | ((0 * xf) <= xi) -> ((xf - xf) <= xi) | pure xf
+proved | ((0 * xf) <= 0) -> (0 == (xf - xf)) | pure xf
+proved | ((0 * xf) <= 1) -> (0 == (xf - xf)) | pure xf
+proved | ((0 * xf) <= 2) -> (0 == (xf - xf)) | pure xf
+unknown | ((2.0 / xi) <= 1) -> (xi != (xi & 1)) | pure xi
+unknown | ((xf % 1) <= 1) -> (0 == (xf - xf)) | pure xf
+unknown | ((xf % 1) <= 2) -> (0 == (xf - xf)) | pure xf
+unknown | ((xf % 2) <= 2) -> (0 == (xf - xf)) | pure xf
+unknown | (xf <= (xi * 2.0)) -> ((xf - xi) <= xi) | pure xi
+proved | (xf <= (0 * yf)) -> (xf <= (yf - yf)) | pure yf
+proved | (xf <= (xi / 2.0)) -> ((xf + xf) <= xi) | pure xf
+proved | (xf <= (xf / 2)) -> ((xf + xf) <= xf) | pure xf
+unknown | ((xi * 2.0) <= xf) -> (xi <= (xf - xi)) | pure xi
+proved | ((0 * xf) <= yf) -> ((xf - xf) <= yf) | pure xf
+proved | ((xi / 2.0) <= xf) -> (xi <= (xf + xf)) | pure xf
+proved | ((xf / 2) <= xf) -> (xf <= (xf + xf)) | pure xf
+proved | (xi >= (0 * xf)) -> ((xf - xf) <= xi) | pure xf
+proved | ((0 * xf) >= xi) -> (xi <= (xf - xf)) | pure xf
+unknown | (xf >= (xi * 2.0)) -> (xi <= (xf - xi)) | pure xi
+proved | (xf >= (0 * yf)) -> ((yf - yf) <= xf) | pure yf
+proved | ((xi / 2.0) >= xf) -> ((xf + xf) <= xi) | pure xf
+unknown | ((xi / xi) * xf) -> (xf - (0 / xi)) | pure xi xf
+proved | (xi % (yi % 2)) -> (yi % (yi & 1)) | pure xi yi
+unknown | (xi < (xf % xi)) -> (xi < (xf - xf)) | pure xi xf
+unknown | ((xf % xi) < xi) -> ((xf - xf) < xi) | pure xi xf
+unknown | (xf < (yf % xf)) -> (xf < (yf - yf)) | pure xf yf
+unknown | ((xf % yf) < yf) -> ((xf - xf) < yf) | pure xf yf
+unknown | (xi <= (xf % xi)) -> (xi < (xf - xf)) | pure xi xf
+unknown | ((xf % xi) <= xi) -> ((xf - xf) < xi) | pure xi xf
+unknown | (xf <= (yf % xf)) -> (xf < (yf - yf)) | pure xf yf
+unknown | ((xf % yf) <= yf) -> ((xf - xf) < yf) | pure xf yf
