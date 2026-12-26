@@ -82,3 +82,4 @@ not copied, and an interview version that serves as the answer key for the learn
 | [0073](0073-breeding-programs.md) | breeding test programs, and what that did not improve | 2026-12-25 | C-95 |
 | [0074](0074-rule-search.md) | a search for rewrite rules, and why none was added | 2026-12-25 | C-96 |
 | [0075](0075-adopting-the-formulas.md) | adopting the formulas the search found: GELU, SiLU's slope, `mish` | 2026-12-25 | C-97 |
+| [0076](0076-the-label-that-blocked-register-code.md) | one line kept a function out of register code, and why no test saw it | 2026-12-26 | C-98 |

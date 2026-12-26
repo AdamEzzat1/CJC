@@ -1,0 +1,12 @@
+fn dot(W: Any, a: Any, nh: i64, reps: i64) -> f64 {
+    let mut z = 0.0;
+    let mut j = 0;
+    while j < reps {
+        let mut k = 0;
+        while k < nh { z = z + W[(j % nh) * nh + k] * a[k]; k = k + 1; }
+        j = j + 1;
+    }
+    z
+}
+fn fill(n: i64) -> Any { let mut d = []; let mut i = 0; while i < n { d = array_push(d, 0.001 * float(i)); i = i + 1; } d }
+print(dot(fill(400), fill(20), 20, 50000));

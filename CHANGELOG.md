@@ -8,6 +8,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Changed
 
+#### `--mir-opt`: more numeric functions run as register code (ADR-0065)
+- A computed local such as `let i = k * 3;` could keep a numeric function in the interpreter, about 17 times slower. It no longer does. Results do not change.
+
 #### GELU, SiLU's gradient and Mish: more accurate, faster, other bits (ADR-0067)
 - `gelu` was `-0.0` below about x = -7.2, and its gradient was 0 there and NaN beyond |x| = 1e154. Both keep their digits now.
 - The gradient of `silu` no longer loses digits for large x.

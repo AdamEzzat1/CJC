@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use cjc_ast::{BinOp, UnaryOp};
 
 use crate::regalloc::{linear_scan, Interval, Loc};
-use crate::{AllocHint, MirBody, MirExpr, MirExprKind, MirFunction, MirStmt};
+use crate::{MirBody, MirExpr, MirExprKind, MirFunction, MirStmt};
 
 /// Registers in one window. A `u8` cannot name another one, so the executor needs no check.
 pub const REGISTERS: usize = 256;
@@ -331,11 +331,9 @@ impl Lower<'_> {
 
     fn stmt(&mut self, stmt: &MirStmt, dest: Dest) -> Option<Out> {
         match stmt {
-            MirStmt::Let { init, slot, alloc_hint, .. } => {
-                // The interpreter counts arena-classified `let`s.
-                if matches!(alloc_hint, Some(AllocHint::Arena)) {
-                    return None;
-                }
+            // `alloc_hint` does not matter: a value that has a register is a number, also where
+            // escape analysis, which knows no types, takes it for something on the heap.
+            MirStmt::Let { init, slot, .. } => {
                 let slot = (*slot)?;
                 let ty = self.value(init, slot)?;
                 let known = self.types.get_mut(slot as usize)?;

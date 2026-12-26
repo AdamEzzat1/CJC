@@ -1,0 +1,3 @@
+fn g(x: i64) -> i64 { x }
+let y = g("hello");
+print(y);

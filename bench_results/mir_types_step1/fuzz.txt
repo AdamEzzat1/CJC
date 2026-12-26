@@ -1,0 +1,6 @@
+cjc-difffuzz, 2026-12-26
+seeds 0..2500: 15009 runs, 14365 to a value; 5003 of 5003 functions compiled, 47.7 s
+seeds 1000000..1002500: 15042 runs, 14358 to a value; 5014 of 5014 functions compiled, 48.1 s
+seeds 2000000..2002500: 14973 runs, 14305 to a value; 4991 of 4991 functions compiled, 46.9 s
+seeds 3000000..3002500: 14877 runs, 14203 to a value; 4959 of 4959 functions compiled, 46.2 s
+1500 programs, profile all, seeds 90700000..90701500: 1282 ran to a value in eval, 210 schedules, 1900 rewrites, 0 distinct disagreements, 28.9 s

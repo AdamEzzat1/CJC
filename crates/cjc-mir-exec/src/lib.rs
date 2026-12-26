@@ -276,7 +276,8 @@ pub struct MirExecutor {
     pub gc_collections: u64,
     /// Name of the currently-executing function (for TCO detection).
     current_fn: Option<String>,
-    /// Count of `AllocHint::Arena`-classified `Let` bindings executed.
+    /// Count of `AllocHint::Arena`-classified `Let` bindings executed by the tree interpreter.
+    /// Register code does not count; it is off while tracing, the only time the count is used.
     ///
     /// **Modeled-heap counter, not a real arena.** It is incremented at
     /// each `Arena`-hinted `Let` (see `exec_stmt`) and feeds the modeled

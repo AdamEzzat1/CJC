@@ -70,3 +70,12 @@ Release, Windows 11, 2026-12-24, 41 interleaved rounds. The interpreter against 
 - Fuzzer: 8,000 programs of numeric functions and 10,000 mixed programs, no disagreement. All 16,044
   generated numeric functions were compiled.
 - Full suite: 12,950 passed, 0 failed, 125 ignored.
+
+## Escape labels are ignored (2026-12-26)
+
+A function with an `Arena` label on a `let` was refused, though D1 does not say so. Escape analysis has no types and gives that label to a computed number, so
+`let i = k * 3;` cost a function its register code and a factor of 17. The refusal is removed: D1's rule, that every local is proved to be a number, is enough.
+
+- `MirExecutor::arena_alloc_count` counts only `let`s run by the tree interpreter. It matters only while tracing, when register code is off.
+- The tests and the fuzzer now add the labels, as `cjcl` does. Before, the fuzzer's count of compiled functions did not hold for `cjcl`.
+- Journal 0076, claim C-98.

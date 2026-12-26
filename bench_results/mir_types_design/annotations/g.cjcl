@@ -1,0 +1,5 @@
+struct P { x: f64 }
+let p = P { x: 1 };
+print(p.x);
+fn m(t: Tensor) -> f64 { 1.0 }
+print(m(3));

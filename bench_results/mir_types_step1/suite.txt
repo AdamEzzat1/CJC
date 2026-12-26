@@ -1,0 +1,5 @@
+Full suite, 2026-12-26, debug build, on the committed code
+lane H exit 0 03:58:02
+lane R exit 0 03:59:54
+lane doc exit 0 04:00:10
+13049 passed, 0 failed, 125 ignored

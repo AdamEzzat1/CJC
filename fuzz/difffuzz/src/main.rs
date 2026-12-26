@@ -35,7 +35,7 @@ cases  write what CJC computed, one operation per line, for oracles/fuzz.py
 grad   check random gradient graphs against themselves, and write them for
        oracles/grad.py
 numeric  check programs of numeric functions, also with register code; stop at
-       the first disagreement
+       the first disagreement. It also fails if a function is not compiled
 archive  count the kinds of programs a profile reaches, and write the
        smallest program of each kind
 --with-gaps  also generate programs that hit known gaps
@@ -138,7 +138,11 @@ fn numeric_functions(a: &Args) -> Result<bool, String> {
     if let Some(found) = &r.found {
         println!("seed {}\n{found}", seed - 1);
     }
-    Ok(r.found.is_some())
+    if r.compiled < r.functions {
+        // Agreement would mean little: those functions never ran as register code.
+        println!("not every function was compiled");
+    }
+    Ok(r.found.is_some() || r.compiled < r.functions)
 }
 
 fn probe(file: &Path) -> Result<bool, String> {

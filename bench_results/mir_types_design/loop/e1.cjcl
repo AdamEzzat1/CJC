@@ -1,0 +1,2 @@
+fn f(n: i64) -> i64 { let mut s = 0; let mut k = 0; while k < n { let i = k * 3; s = s + i; k = k + 1; } s }
+print(f(300000));

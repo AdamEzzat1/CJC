@@ -1,0 +1,12 @@
+fn dot(W: f64, a: f64, u: Any, nh: i64, reps: i64) -> f64 {
+    let mut z = 0.0;
+    let mut i = 0;
+    let mut j = 0;
+    while j < reps {
+        let mut k = 0;
+        while k < nh { i = (j % nh) * nh + k; z = z + W * a; k = k + 1; }
+        j = j + 1;
+    }
+    z
+}
+print(dot(0.5, 0.25, 1, 20, 50000));

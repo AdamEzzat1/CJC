@@ -1,0 +1,4 @@
+fn k(x: f64) -> f64 { let mut y: f64 = x; y = 3; y }
+print(k(1.0));
+let a: Any = 4;
+print(k(a));

@@ -763,6 +763,7 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **As tested:** every operator on edge values, control flow, calls, the recursion limit, and 22 kinds of function that must
   not be compiled, against the tree interpreter on plain and optimized MIR (`tests/regcode.rs`). Fuzzer: 8,000 programs of numeric functions and 10,000 mixed programs, no disagreement. All 16,044
   generated numeric functions were compiled.
+- **Correction 2026-12-26 (journal 0076):** the tests and the fuzzer left out the escape labels that `cjcl` adds, so that count was not true of `cjcl`: a computed `let` could keep a function out. Fixed, see C-98.
 - **Speed:** inside the executor, 15x on integer and float loops, 13x on `fib(20)`, 8x on Collatz lengths, 1.1x when an
   interpreted loop makes tiny calls.
 - **Scope:** MIR only. `cjcl run` without `--mir-opt` uses eval and gains nothing. A function that touches an array, a
@@ -852,3 +853,9 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **As tested:** 12,000 points in [-12, 12) against mpmath (`bench_results/phase6_adopt/compare.txt`): SiLU's slope 0.39 to 0.65 ulp on average away from its zero; GELU's value and slope below 0.6 ulp on average for x > -0.5,
   and up to 47 on average in the left tail, where the rounding of `k` counts (worst 330). Scholium's stability probes of GELU failed before and pass now. 13 planted mistakes caught.
 - **Scope:** measured, not proved. The tanh approximation of GELU. Near a zero of the slope the relative error is large, as for any formula. SiLU underflows below x = -745. Slopes at infinity and GELU's second derivative at 1e300 are NaN.
+
+### C-98 "A function of numbers is compiled to register code whatever its `let`s look like"
+- **Verdict:** WAS WRONG for a computed local without `mut`. SUPPORTED · ENFORCED since 2026-12-26 (journal 0076; `tests/regcode.rs`)
+- **As tested:** with the escape labels that `cjcl` adds: 19,967 of 19,967 generated functions compiled, 59,901 runs, no disagreement with the interpreters; `cjc-difffuzz numeric` fails if one is not compiled. 3 planted mistakes caught.
+- **Speed:** the function with `let i = k * 3` takes 4.3 instead of 74.3 ms, 17x (`bench_results/mir_types_step1/speed.txt`).
+- **Scope:** functions that qualify otherwise (ADR-0065). In this repository's programs it frees one more function.

@@ -1,0 +1,19 @@
+use cjc_mir_exec::ty::*;
+fn main() { std::thread::Builder::new().stack_size(1 << 30).spawn(go).unwrap().join().unwrap(); }
+fn go() {
+    let a: Vec<String> = std::env::args().collect(); // file mode table out
+    let src = std::fs::read_to_string(&a[1]).unwrap(); let mode: u8 = a[2].parse().unwrap();
+    let (p, d) = cjc_parser::parse_source(&src); if d.has_errors() { std::fs::write(&a[4], "PARSE\n").unwrap(); return }
+    S.with(|s| { let mut s = s.borrow_mut(); s.mode = mode; s.table = load(&a[3]); });
+    let t = std::time::Instant::now(); let r = cjc_mir_exec::run_program_with_executor(&p, 42); let t = t.elapsed().as_nanos();
+    S.with(|s| { let s = s.borrow(); let mut o = String::new(); use std::fmt::Write;
+        writeln!(o, "RESULT\t{}", match &r { Ok(_) => "ok".to_string(), Err(e) => format!("{e}").replace('\n', " ").chars().take(120).collect() }).unwrap();
+        writeln!(o, "TIME\t{t}\t{}\t{}", s.t_builtin, s.t_reg).unwrap();
+        writeln!(o, "WRONG\t{:?}\t{:?}", s.wrong, s.wrong_eg).unwrap(); writeln!(o, "GUARD\t{}\t{}", s.guard_miss, s.guard_all).unwrap();
+        writeln!(o, "FNS\t{}\t{}", s.static_fns.0, s.static_fns.1).unwrap(); let x = s.static_ops; writeln!(o, "SOPS\t{}\t{}\t{}\t{}", x[0], x[1], x[2], x[3]).unwrap();
+        for ((b, sc, k0, k1, k2), n) in &s.ops { writeln!(o, "OP\t{b}\t{}\t{}\t{}\t{}\t{n}", *sc as u8, *k0 as u8, *k1 as u8, *k2 as u8).unwrap() }
+        for (n, b) in &s.fnblock { writeln!(o, "FN\t{n}\t{b}").unwrap() }
+        for (f, n) in &s.hot { writeln!(o, "HOT\t{f}\t{n}").unwrap() } writeln!(o, "CHECKS\t{:?}", s.checks).unwrap();
+        for l in &s.seen { writeln!(o, "SEEN\t{l}").unwrap() }
+        std::fs::write(&a[4], o).unwrap(); });
+}

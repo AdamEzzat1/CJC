@@ -1,0 +1,186 @@
+//! THROWAWAY prototype (Phase 7 design): infer kinds, check them against real values, count.
+use cjc_ast::{BinOp, UnaryOp};
+use cjc_mir::*;
+use cjc_runtime::Value;
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, PartialOrd, Ord)]
+pub enum K { Bot, Int, Float, Bool, Str, Tensor, Array, Top }
+use K::*;
+impl K {
+    fn join(self, o: K) -> K { if self == Bot { o } else if o == Bot || self == o { self } else { Top } }
+    fn num(self) -> bool { matches!(self, Int | Float) }
+    pub fn scalar(self) -> bool { matches!(self, Int | Float | Bool) }
+    pub fn of(v: &Value) -> K { match v { Value::Int(_) => Int, Value::Float(_) => Float, Value::Bool(_) => Bool,
+        Value::String(_) => Str, Value::Tensor(_) => Tensor, Value::Array(_) => Array, _ => Top } }
+    fn ann(s: &str) -> K { match s { "i64" => Int, "f64" => Float, "bool" => Bool, "String" | "str" => Str,
+        _ if s.starts_with("Tensor") => Tensor, _ => Top } }
+    fn name(self) -> &'static str { match self { Bot=>"bot",Int=>"i",Float=>"f",Bool=>"b",Str=>"s",Tensor=>"T",Array=>"A",Top=>"?" } }
+    fn parse(s: &str) -> K { match s { "i"=>Int,"f"=>Float,"b"=>Bool,"s"=>Str,"T"=>Tensor,"A"=>Array,_=>Top } }
+}
+
+pub type Table = BTreeMap<String, Vec<(Vec<K>, K)>>;
+#[derive(Default)]
+pub struct St {
+    pub mode: u8, // 0 off, 1 check and count, 2 time only
+    pub table: Table,
+    pub kinds: [BTreeMap<usize, K>; 3],
+    pub expect: BTreeMap<String, Vec<K>>,
+    pub blockers: BTreeMap<String, String>,
+    pub guard: Vec<(bool, String)>,
+    pub ops: BTreeMap<(String, bool, bool, bool, bool), u64>, // (blockers, scalar, r1, r2, r3)
+    pub wrong: [u64; 3],
+    pub wrong_eg: Vec<String>,
+    pub hot: BTreeMap<String, u64>, pub checks: [u64; 3], pub guard_miss: u64, pub guard_all: u64,
+    pub seen: BTreeSet<String>,
+    pub t_builtin: u64, pub depth: u32, pub t_reg: u64,
+    pub static_fns: (usize, usize),
+    pub static_ops: [usize; 4],
+    pub fnblock: Vec<(String,String)>,
+}
+thread_local!(pub static S: RefCell<St> = RefCell::new(St::default()));
+pub fn mode() -> u8 { S.with(|s| s.borrow().mode) }
+fn at(e: &MirExpr) -> usize { e as *const _ as usize }
+
+thread_local!(pub static LAST: RefCell<Vec<(usize, usize, K, K)>> = RefCell::new(vec![]));
+pub fn tin() -> Option<std::time::Instant> { S.with(|s| { let mut s = s.borrow_mut(); s.depth += 1; (s.depth == 1).then(std::time::Instant::now) }) }
+pub fn tout(t: Option<std::time::Instant>) { S.with(|s| { let mut s = s.borrow_mut(); s.depth -= 1; if let Some(t) = t { s.t_builtin += t.elapsed().as_nanos() as u64 } }) }
+pub fn treg(t: std::time::Instant) { S.with(|s| { let mut s = s.borrow_mut(); if s.depth == 0 { s.t_reg += t.elapsed().as_nanos() as u64 } }) }
+pub fn check(e: &MirExpr, v: &Value) {
+    LAST.with(|l| if let Some(x) = l.borrow_mut().last_mut() { if x.0 == at(e) { x.2 = K::of(v) } if x.1 == at(e) { x.3 = K::of(v) } });
+    S.with(|s| { let mut s = s.borrow_mut(); let ok = s.guard.last().map_or(true, |g| g.0);
+        for r in 0..3 { if r > 0 && !ok { continue }
+            if let Some(&k) = s.kinds[r].get(&at(e)) { if k != Top && k != Bot { s.checks[r] += 1 } if k != Top && k != Bot && k != K::of(v) {
+                s.wrong[r] += 1; if s.wrong_eg.len() < 5 { let m = format!("r{r} {k:?} {:?} {}", K::of(v), format!("{:?}", e.kind).chars().take(100).collect::<String>()); s.wrong_eg.push(m) } } } } })
+}
+pub fn op(l: &MirExpr, r: &MirExpr, lv: K, rv: K) {
+    S.with(|s| { let mut s = s.borrow_mut(); let (ok, f) = s.guard.last().cloned().unwrap_or((true, "__main".into()));
+        let known = |s: &St, i: usize| (i == 0 || ok) && [l, r].iter().all(|e| s.kinds[i].get(&at(e)).map_or(false, |k| k.scalar()));
+        let b = s.blockers.get(&f).cloned().unwrap_or_else(|| "closure".into());
+        *s.hot.entry(f.clone()).or_default() += 1; let key = (b, lv.scalar() && rv.scalar(), known(&s,0), known(&s,1), known(&s,2));
+        *s.ops.entry(key).or_default() += 1; })
+}
+pub fn enter(f: &str, args: &[Value]) {
+    S.with(|s| { let mut s = s.borrow_mut(); let ok = s.expect.get(f).map_or(true, |e| e.iter().enumerate().all(|(i, k)| *k == Top || args.get(i).map_or(false, |a| K::of(a) == *k)));
+        s.guard_all += 1; if !ok { s.guard_miss += 1 } s.guard.push((ok, f.to_string())); })
+}
+pub fn leave() { S.with(|s| { s.borrow_mut().guard.pop(); }) }
+pub fn seen(name: &str, args: &[K], r: &Value) {
+    S.with(|s| { let mut s = s.borrow_mut(); let k = K::of(r);
+        let a: Vec<&str> = args.iter().map(|a| a.name()).collect(); s.seen.insert(format!("{name}\t{}\t{}", a.join(","), k.name())); })
+}
+
+fn bad() -> bool { std::env::var_os("TYBAD").is_some() }
+struct Inf<'a> { regime: usize, guarded: bool, fns: &'a BTreeMap<String, Rc<MirFunction>>, table: &'a Table,
+    names: BTreeMap<String, K>, slots: BTreeMap<(String, u32), K>, rets: BTreeMap<String, K>, rets_ung: &'a BTreeMap<String, K>,
+    globals: Option<&'a BTreeMap<String, K>>, changed: bool, cur: String, out: BTreeMap<usize, K> }
+impl Inf<'_> {
+    fn slot(&mut self, s: u32, k: K) { let e = self.slots.entry((self.cur.clone(), s)).or_insert(Bot); let j = e.join(k); if j != *e { *e = j; self.changed = true } }
+    fn nm(&mut self, n: &str, k: K) { let e = self.names.entry(n.into()).or_insert(Bot); let j = e.join(k); if j != *e { *e = j; self.changed = true } }
+    fn body(&mut self, b: &MirBody) -> K {
+        let mut last = Top; 
+        for s in &b.stmts { last = self.stmt(s) }
+        match &b.result { Some(e) => { let k = self.expr(e); if last == Bot && matches!(b.stmts.last(), Some(MirStmt::Return(_))) { Bot } else { k } } None => last }
+    }
+    fn stmt(&mut self, s: &MirStmt) -> K { match s {
+        MirStmt::Let { name, init, slot, .. } => { let k = self.expr(init); match slot { Some(s) => self.slot(*s, k), None => self.nm(name, k) } Top }
+        MirStmt::Expr(e) => { self.expr(e); Top }
+        MirStmt::If { cond, then_body, else_body } => { self.expr(cond); let a = self.body(then_body); let b = else_body.as_ref().map_or(Top, |b| self.body(b)); a.join(b) }
+        MirStmt::While { cond, body } => { self.expr(cond); self.body(body); Top }
+        MirStmt::Return(e) => { let k = e.as_ref().map_or(Top, |e| self.expr(e)); self.ret(k); Bot }
+        MirStmt::Break | MirStmt::Continue => Top,
+        MirStmt::NoGcBlock(b) => self.body(b) } }
+    fn ret(&mut self, k: K) { let c = self.cur.clone(); let e = self.rets.entry(c).or_insert(Bot); let j = e.join(k); if j != *e { *e = j; self.changed = true } }
+    fn pat(&mut self, p: &MirPattern) { match p {
+        MirPattern::Binding { name, slot } => match slot { Some(s) => self.slot(*s, Top), None => self.nm(name, Top) },
+        MirPattern::Tuple(v) => v.iter().for_each(|p| self.pat(p)),
+        MirPattern::Struct { fields, .. } => fields.iter().for_each(|(_, p)| self.pat(p)),
+        MirPattern::Variant { fields, .. } => fields.iter().for_each(|p| self.pat(p)), _ => {} } }
+    fn builtin(&self, n: &str, a: &[K]) -> K {
+        if self.regime < 2 { return Top } if a.contains(&Bot) { return Bot }
+        let Some(rows) = self.table.get(n) else { return Top };
+        let mut k = Bot; for (ks, r) in rows { if ks.len() == a.len() && ks.iter().zip(a).all(|(x, y)| *y == Top || x == y) { k = k.join(*r) } }
+        if k == Bot { Top } else { k } }
+    fn expr(&mut self, e: &MirExpr) -> K { let k = self.expr_(e); self.out.insert(at(e), k); k }
+    fn expr_(&mut self, e: &MirExpr) -> K { match &e.kind {
+        MirExprKind::IntLit(_) => Int, MirExprKind::FloatLit(_) => Float, MirExprKind::BoolLit(_) => Bool,
+        MirExprKind::StringLit(_) | MirExprKind::RawStringLit(_) => Str,
+        MirExprKind::TensorLit { rows } => { rows.iter().flatten().for_each(|e| { self.expr(e); }); Tensor }
+        MirExprKind::Var(n) => match self.globals { Some(g) => g.get(n).copied().unwrap_or(Top), None => self.names.get(n).copied().unwrap_or(if self.fns.contains_key(n) { Top } else { Bot }) },
+        MirExprKind::VarLocal { slot, .. } => self.slots.get(&(self.cur.clone(), *slot)).copied().unwrap_or(Bot),
+        MirExprKind::Unary { op, operand } => { let k = self.expr(operand); match (op, k) { (_, Bot) => Bot, (UnaryOp::Neg, Int | Float) => k, (UnaryOp::Not, Bool) => Bool, (UnaryOp::BitNot, Int) => Int, _ => Top } }
+        MirExprKind::Binary { op, left, right } => { let (l, r) = (self.expr(left), self.expr(right)); if l == Bot || r == Bot { return Bot }
+            use BinOp::*;
+            match op { Add | Sub | Mul | Div | Mod | Pow => match (l, r) { (K::Int, K::Int) => if *op == Div && bad() { Float } else { K::Int }, (a, b) if a.num() && b.num() => Float, (Tensor, b) if b == Tensor || b.num() => Tensor, (a, Tensor) if a.num() => Tensor, (Str, Str) if *op == Add => Str, _ => Top },
+                Eq | Ne | Lt | Le | Gt | Ge => if (l.num() && r.num()) || (l == r && matches!(l, Bool | Str)) { Bool } else { Top },
+                And | Or if l == Bool && r == Bool => Bool,
+                BitAnd | BitOr | BitXor | Shl | Shr if l == K::Int && r == K::Int => K::Int, _ => Top } }
+        MirExprKind::Call { callee, args } => { let a: Vec<K> = args.iter().map(|e| self.expr(e)).collect();
+            match &callee.kind {
+                MirExprKind::Var(n) => if let Some(f) = self.fns.get(n) {
+                    if self.regime == 0 { return Top } if a.contains(&Bot) { return Bot }
+                    let sure = f.params.len() == a.len() && f.params.iter().zip(&a).all(|(p, k)| !p.is_variadic && (K::ann(&p.ty_name) == Top || K::ann(&p.ty_name) == *k));
+                    if sure && self.guarded { self.rets.get(n).copied().unwrap_or(Bot) } else if self.guarded { self.rets_ung.get(n).copied().unwrap_or(Top) } else { self.rets.get(n).copied().unwrap_or(Bot) }
+                } else if self.names.contains_key(n) || self.globals.map_or(false, |g| g.contains_key(n)) { Top } else { self.builtin(n, &a) },
+                MirExprKind::Field { object, name } => { let st = matches!(&object.kind, MirExprKind::Var(v) if v.starts_with(|c: char| c.is_uppercase()) );
+                    if st { let MirExprKind::Var(v) = &object.kind else { unreachable!() }; self.builtin(&format!("{v}.{name}"), &a) }
+                    else { let o = self.expr(object); let mut b = vec![o]; b.extend(a); self.builtin(&format!(".{name}"), &b) } }
+                _ => { self.expr(callee); Top } } }
+        MirExprKind::Field { object, .. } => { self.expr(object); Top }
+        MirExprKind::Index { object, index } => { self.expr(object); self.expr(index); Top }
+        MirExprKind::MultiIndex { object, indices } => { let k = self.expr(object); indices.iter().for_each(|e| { self.expr(e); }); if k == Tensor { Float } else { Top } }
+        MirExprKind::Assign { target, value } => { let k = self.expr(value); match &target.kind {
+            MirExprKind::VarLocal { slot, .. } => self.slot(*slot, k), MirExprKind::Var(n) => { let n = n.clone(); self.nm(&n, k) }
+            MirExprKind::Index { object, index } => { self.expr(object); self.expr(index); }
+            MirExprKind::MultiIndex { object, indices } => { self.expr(object); indices.iter().for_each(|e| { self.expr(e); }); } _ => {} } Top }
+        MirExprKind::Block(b) => self.body(b),
+        MirExprKind::StructLit { fields, .. } => { fields.iter().for_each(|(_, e)| { self.expr(e); }); Top }
+        MirExprKind::ArrayLit(v) => { v.iter().for_each(|e| { self.expr(e); }); Array }
+        MirExprKind::TupleLit(v) | MirExprKind::MakeClosure { captures: v, .. } => { v.iter().for_each(|e| { self.expr(e); }); Top }
+        MirExprKind::VariantLit { fields, .. } => { fields.iter().for_each(|e| { self.expr(e); }); Top }
+        MirExprKind::Lambda { params, body } => { for p in params { self.nm(&p.name, Top) } self.expr(body); Top }
+        MirExprKind::If { cond, then_body, else_body } => { self.expr(cond); let a = self.body(then_body); let b = else_body.as_ref().map_or(Top, |b| self.body(b)); a.join(b) }
+        MirExprKind::Match { scrutinee, arms } => { self.expr(scrutinee); let mut k = Bot; for a in arms { self.pat(&a.pattern); k = k.join(self.body(&a.body)) } k }
+        _ => Top } }
+}
+
+fn blockers(f: &MirFunction, fns: &BTreeMap<String, Rc<MirFunction>>) -> String {
+    let mut b: BTreeSet<String> = BTreeSet::new();
+    if f.name == "__main" { b.insert("main".into()); } else {
+        match f.return_type.as_deref() { None => { b.insert("no-ret-type".into()); } Some(r) => { let k = K::ann(r); if !k.scalar() { b.insert(format!("agg:{}", r.split(['<','[']).next().unwrap())); } } }
+        for p in &f.params { if !K::ann(&p.ty_name).scalar() { b.insert(format!("agg:{}", p.ty_name.split(['<','[']).next().unwrap())); } if p.default.is_some() || p.is_variadic { b.insert("default/variadic".into()); } }
+        if !f.decorators.is_empty() { b.insert("decorator".into()); } if !f.type_params.is_empty() { b.insert("generic".into()); }
+    }
+    let s = format!("{:?}", f.body);
+    for (pat, n) in [("StringLit(","string"),("Index {","index"),("Field {","field/method"),("StructLit {","struct"),("ArrayLit(","array-lit"),("Match {","match"),("MakeClosure {","closure"),("TupleLit(","tuple"),("Lambda {","closure"),("TensorLit {","tensor-lit")] { if s.contains(pat) { b.insert(n.into()); } }
+    let mut rest = &s[..]; let p = "Call { callee: MirExpr { kind: Var(\"";
+    const M: &[&str] = &["sqrt","exp","ln","log","sin","cos","tan","tanh","abs","floor","ceil","round","float","int","pow","min","max","sigmoid","relu","sinh","cosh","atan2","atan","asin","acos","log2","log10","log1p","expm1","isnan","is_nan","to_float","to_int"];
+    while let Some(i) = rest.find(p) { rest = &rest[i + p.len()..]; let n = &rest[..rest.find('"').unwrap()]; if !fns.contains_key(n) { b.insert(if n == "print" { "print" } else if M.contains(&n) { "scalar-math" } else { "other-builtin" }.into()); } }
+    if b.is_empty() { b.insert("callee/other".into()); }
+    b.into_iter().collect::<Vec<_>>().join("+")
+}
+
+pub fn prepare(fns: &BTreeMap<String, Rc<MirFunction>>, reg: &BTreeSet<String>) {
+    S.with(|s| { let mut s = s.borrow_mut(); if s.mode == 0 { return }
+        s.static_fns = (reg.len(), fns.keys().filter(|n| *n != "__main").count());
+        for (n, f) in fns { let b = if reg.contains(n) { "compiled".into() } else { blockers(f, fns) }; if n != "__main" { s.fnblock.push((n.clone(), b.clone())) } s.blockers.insert(n.clone(), b); s.expect.insert(n.clone(), f.params.iter().map(|p| if p.is_variadic { Top } else { K::ann(&p.ty_name) }).collect()); }
+        for regime in 0..3 {
+            let mut run = |guarded: bool, globals: Option<&BTreeMap<String, K>>, ru: &BTreeMap<String, K>| {
+                let mut i = Inf { regime, guarded, fns, table: &s.table, names: BTreeMap::new(), slots: BTreeMap::new(), rets: BTreeMap::new(), rets_ung: ru, globals, changed: true, cur: String::new(), out: BTreeMap::new() };
+                while i.changed { i.changed = false; for (n, f) in fns { i.cur = n.clone();
+                    for (j, p) in f.params.iter().enumerate() { let k = if guarded && !p.is_variadic { K::ann(&p.ty_name) } else { Top }; if f.local_count > 0 { i.slot(j as u32, k) } else { i.nm(&p.name, Top) } if let Some(d) = &p.default { i.expr(d); } }
+                    let k = i.body(&f.body); i.ret(k); } }
+                (i.out, i.names, i.rets) };
+            let e = BTreeMap::new(); let (o, g, r) = run(false, None, &e);
+            let out = if regime == 0 { o } else { run(true, Some(&g), &r).0 };
+            s.kinds[regime] = out; }
+        fn walk<'a>(f: &'a MirFunction, v: &mut Vec<(usize, usize)>) { fn b<'a>(x: &'a MirBody, v: &mut Vec<(usize, usize)>) { for s in &x.stmts { match s { MirStmt::Let { init, .. } => e(init, v), MirStmt::Expr(x) => e(x, v), MirStmt::If { cond, then_body, else_body } => { e(cond, v); b(then_body, v); if let Some(x) = else_body { b(x, v) } } MirStmt::While { cond, body } => { e(cond, v); b(body, v) } MirStmt::Return(Some(x)) => e(x, v), MirStmt::NoGcBlock(x) => b(x, v), _ => {} } } if let Some(x) = &x.result { e(x, v) } }
+            fn e<'a>(x: &'a MirExpr, v: &mut Vec<(usize, usize)>) { match &x.kind { MirExprKind::Binary { left, right, .. } => { v.push((at(left), at(right))); e(left, v); e(right, v) } MirExprKind::Unary { operand, .. } => e(operand, v), MirExprKind::Call { callee, args } => { e(callee, v); args.iter().for_each(|a| e(a, v)) } MirExprKind::Field { object, .. } => e(object, v), MirExprKind::Index { object, index } => { e(object, v); e(index, v) } MirExprKind::MultiIndex { object, indices } => { e(object, v); indices.iter().for_each(|a| e(a, v)) } MirExprKind::Assign { target, value } => { e(target, v); e(value, v) } MirExprKind::Block(x) => b(x, v), MirExprKind::ArrayLit(x) | MirExprKind::TupleLit(x) => x.iter().for_each(|a| e(a, v)), MirExprKind::StructLit { fields, .. } => fields.iter().for_each(|a| e(&a.1, v)), MirExprKind::If { cond, then_body, else_body } => { e(cond, v); b(then_body, v); if let Some(x) = else_body { b(x, v) } } MirExprKind::Match { scrutinee, arms } => { e(scrutinee, v); arms.iter().for_each(|a| b(&a.body, v)) } _ => {} } }
+            b(&f.body, v) }
+        let mut v = vec![]; for f in fns.values() { walk(f, &mut v) }
+        s.static_ops[0] = v.len(); for r in 0..3 { s.static_ops[r + 1] = v.iter().filter(|(a, b)| s.kinds[r].get(a).map_or(false, |k| k.scalar()) && s.kinds[r].get(b).map_or(false, |k| k.scalar())).count(); }
+    })
+}
+pub fn load(path: &str) -> Table { let mut t = Table::new(); if let Ok(x) = std::fs::read_to_string(path) { for l in x.lines() { let c: Vec<&str> = l.split('\t').collect(); t.entry(c[0].into()).or_default().push((if c[1].is_empty() { vec![] } else { c[1].split(',').map(K::parse).collect() }, K::parse(c[2]))) } } t }

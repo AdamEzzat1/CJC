@@ -129,7 +129,7 @@ impl Gen {
         for (p, ty, _) in self.scope.clone() {
             if self.rng.chance(50) {
                 let v = self.fresh();
-                body += &format!("let mut {v} = {p};\n");
+                body += &format!("{} {v} = {p};\n", self.let_());
                 self.scope.push((v, ty, true));
             }
         }
@@ -157,6 +157,12 @@ impl Gen {
         format!("v{}", self.names)
     }
 
+    /// Both forms may be assigned. Escape analysis labels them differently, and code that is
+    /// compiled must not depend on the label.
+    fn let_(&mut self) -> &'static str {
+        if self.rng.chance(50) { "let" } else { "let mut" }
+    }
+
     fn block(&mut self, depth: usize) -> String {
         let mark = self.scope.len();
         let text: String = (0..1 + self.rng.below(3)).map(|_| self.stmt(depth + 1)).collect();
@@ -179,7 +185,7 @@ impl Gen {
                     self.fresh()
                 };
                 self.scope.push((name.clone(), ty, true));
-                format!("let mut {name} = {e};\n")
+                format!("{} {name} = {e};\n", self.let_())
             }
             2 | 3 => self.assign().unwrap_or_default(),
             4 => {
@@ -400,8 +406,11 @@ pub fn check(p: &Program, r: &mut Report) -> Result<(), String> {
         r.runs += 1;
         r.values += usize::from(!want.starts_with("error"));
 
-        let plain = lower_to_mir(&program);
-        let optimized = cjc_mir::optimize::optimize_program(&plain);
+        let mut plain = lower_to_mir(&program);
+        let mut optimized = cjc_mir::optimize::optimize_program(&plain);
+        // As `cjcl run` does; `lower_to_mir` leaves it out.
+        cjc_mir::escape::annotate_program(&mut plain);
+        cjc_mir::escape::annotate_program(&mut optimized);
         for (name, mir, registers) in [
             ("mir", &plain, false),
             ("mir-opt", &optimized, false),

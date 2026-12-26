@@ -15,6 +15,8 @@ fn observe_here(src: &str, optimize: bool, registers: bool, depth: usize) -> (St
     if optimize {
         mir = cjc_mir::optimize::optimize_program(&mir);
     }
+    // As `cjcl run` does; `lower_to_mir` leaves it out.
+    cjc_mir::escape::annotate_program(&mut mir);
     let mut exec = MirExecutor::new(42);
     exec.set_max_call_depth(depth);
     exec.set_register_code(registers);
@@ -308,4 +310,44 @@ fn too_many_live_values_fall_back_to_the_interpreter() {
     let lets: String = (0..300).map(|i| format!("let v{i} = n * {i}; ")).collect();
     let sum = (0..300).map(|i| format!("v{i}")).collect::<Vec<_>>().join(" + ");
     check(&format!("fn f(n: i64) -> i64 {{ {lets} {sum} }}\nprint(f(3));"), &[]);
+
+    // It is the number of values: the same function with fewer is compiled.
+    let lets: String = (0..200).map(|i| format!("let v{i} = n * {i}; ")).collect();
+    let sum = (0..200).map(|i| format!("v{i}")).collect::<Vec<_>>().join(" + ");
+    check(&format!("fn f(n: i64) -> i64 {{ {lets} {sum} }}\nprint(f(3));"), &["f"]);
+}
+
+/// Escape analysis knows no types, so it takes a computed number for a value on the heap (`Arena`),
+/// unless it is assigned or part of the result. That used to keep the whole function in the interpreter.
+#[test]
+fn a_computed_local_that_is_never_assigned_is_compiled() {
+    let arena = |src: &str| {
+        let (program, _) = cjc_parser::parse_source(src);
+        let mut mir = lower_to_mir(&program);
+        cjc_mir::escape::annotate_program(&mut mir);
+        format!("{mir:?}").contains("Some(Arena)")
+    };
+    for (body, ret) in [
+        ("let mut s = 0; let mut k = 0; while k < n { let i = k * 3; s = s + i; k = k + 1; } s", "i64"),
+        ("let i: i64 = n * 3; let r = i + 1; r", "i64"),
+        ("let h = n / 4.0; let r = h * h; r", "f64"),
+        ("let big = n > 2; let r = !big || n == 5; r", "bool"),
+        ("let a = -n; let b = a * a; let r = b - a; r % 7", "i64"),
+        ("let q = 10 / n; let mut r = 1; if q > 2 { r = q; } r", "i64"),
+        // Two bindings of one name share a label, and here have different types.
+        ("let mut r = 0.5; let x = n + 1; if x > 2 { let x = n * 0.5; r = r + x; } r = r + x; r", "f64"),
+    ] {
+        let src = format!("fn f(n: i64) -> {ret} {{ {body} }}\nprint(f(3), f(1), f(5));");
+        assert!(arena(&src), "not the case this test is about:\n{src}");
+        check(&src, &["f"]);
+    }
+    // The error comes from the same place.
+    let out = check("fn f(n: i64) -> i64 { let q = 10 / n; let r = q + 1; r }\nf(0);", &["f"]);
+    assert!(out.contains("division by zero"), "{out}");
+    // What really lives on the heap still keeps a function out, unless the optimizer removes it.
+    for body in ["let s = \"a\" + \"b\"; n", "let a = [n, n]; n", "let t = (n, 1); n"] {
+        let src = format!("fn f(n: i64) -> i64 {{ {body} }}\nprint(f(3));");
+        assert!(arena(&src), "{src}");
+        assert!(observe(&src, false, true, 60).1.is_empty(), "{src}");
+    }
 }
