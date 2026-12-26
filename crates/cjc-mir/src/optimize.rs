@@ -18,6 +18,7 @@
 //! - All passes are deterministic and platform-independent.
 
 use cjc_repro::dmath::DetMath;
+use crate::kinds::{self, Kind, Slots};
 use crate::{MirBody, MirExpr, MirExprKind, MirFunction, MirPattern, MirProgram, MirStmt};
 use cjc_ast::{BinOp, UnaryOp};
 use std::collections::{BTreeMap, BTreeSet};
@@ -1221,70 +1222,72 @@ fn collect_used_vars_expr(expr: &MirExpr, used: &mut BTreeSet<String>) {
 /// `bench/cana_train_cost_model/` and exposed via
 /// [`apply_pass_with_diagnostics`] as a permanent observability surface.
 fn strength_reduce_fn(func: &mut MirFunction) -> usize {
-    strength_reduce_body(&mut func.body)
+    let slots = kinds::of_function(func);
+    strength_reduce_body(&mut func.body, &slots)
 }
 
-fn strength_reduce_body(body: &mut MirBody) -> usize {
+fn strength_reduce_body(body: &mut MirBody, slots: &Slots) -> usize {
     let mut count = 0;
     for stmt in &mut body.stmts {
-        count += strength_reduce_stmt(stmt);
+        count += strength_reduce_stmt(stmt, slots);
     }
     if let Some(ref mut expr) = body.result {
-        count += strength_reduce_expr(expr);
+        count += strength_reduce_expr(expr, slots);
     }
     count
 }
 
-fn strength_reduce_stmt(stmt: &mut MirStmt) -> usize {
+fn strength_reduce_stmt(stmt: &mut MirStmt, slots: &Slots) -> usize {
     match stmt {
-        MirStmt::Let { init, .. } => strength_reduce_expr(init),
-        MirStmt::Expr(expr) => strength_reduce_expr(expr),
+        MirStmt::Let { init, .. } => strength_reduce_expr(init, slots),
+        MirStmt::Expr(expr) => strength_reduce_expr(expr, slots),
         MirStmt::If { cond, then_body, else_body } => {
-            let mut c = strength_reduce_expr(cond) + strength_reduce_body(then_body);
+            let mut c = strength_reduce_expr(cond, slots) + strength_reduce_body(then_body, slots);
             if let Some(eb) = else_body {
-                c += strength_reduce_body(eb);
+                c += strength_reduce_body(eb, slots);
             }
             c
         }
         MirStmt::While { cond, body } => {
-            strength_reduce_expr(cond) + strength_reduce_body(body)
+            strength_reduce_expr(cond, slots) + strength_reduce_body(body, slots)
         }
         MirStmt::Return(opt_expr) => {
             if let Some(expr) = opt_expr {
-                strength_reduce_expr(expr)
+                strength_reduce_expr(expr, slots)
             } else {
                 0
             }
         }
         MirStmt::Break | MirStmt::Continue => 0,
-        MirStmt::NoGcBlock(body) => strength_reduce_body(body),
+        MirStmt::NoGcBlock(body) => strength_reduce_body(body, slots),
     }
 }
 
-fn strength_reduce_expr(expr: &mut MirExpr) -> usize {
+fn strength_reduce_expr(expr: &mut MirExpr, slots: &Slots) -> usize {
     // Recurse first (bottom-up).
     let mut count = match &mut expr.kind {
         MirExprKind::Binary { left, right, .. } => {
-            strength_reduce_expr(left) + strength_reduce_expr(right)
+            strength_reduce_expr(left, slots) + strength_reduce_expr(right, slots)
         }
-        MirExprKind::Unary { operand, .. } => strength_reduce_expr(operand),
+        MirExprKind::Unary { operand, .. } => strength_reduce_expr(operand, slots),
         MirExprKind::Call { callee, args } => {
-            let mut c = strength_reduce_expr(callee);
-            for arg in args { c += strength_reduce_expr(arg); }
+            let mut c = strength_reduce_expr(callee, slots);
+            for arg in args { c += strength_reduce_expr(arg, slots); }
             c
         }
-        MirExprKind::Block(body) => strength_reduce_body(body),
+        MirExprKind::Block(body) => strength_reduce_body(body, slots),
         MirExprKind::If { cond, then_body, else_body } => {
-            let mut c = strength_reduce_expr(cond) + strength_reduce_body(then_body);
-            if let Some(eb) = else_body { c += strength_reduce_body(eb); }
+            let mut c = strength_reduce_expr(cond, slots) + strength_reduce_body(then_body, slots);
+            if let Some(eb) = else_body { c += strength_reduce_body(eb, slots); }
             c
         }
-        MirExprKind::Lambda { body, .. } => strength_reduce_expr(body),
+        // The body runs in the frame of whoever calls the lambda.
+        MirExprKind::Lambda { body, .. } => strength_reduce_expr(body, &Slots::UNKNOWN),
         _ => 0,
     };
 
     // Apply strength reduction rules.
-    if let Some(reduced) = try_strength_reduce(expr) {
+    if let Some(reduced) = try_strength_reduce(expr, slots) {
         *expr = reduced;
         count += 1;
     }
@@ -1292,19 +1295,21 @@ fn strength_reduce_expr(expr: &mut MirExpr) -> usize {
 }
 
 /// True if `expr` certainly evaluates to an `Int` with no error and no side
-/// effect: integer literals combined with wrapping `+ - *` and unary `-`.
+/// effect: integer literals and local variables that only ever hold an `Int`,
+/// combined with wrapping `+ - *` and unary `-`.
 ///
 /// Rewrites that DROP an operand (`x * 0 => 0`) are only sound for such
-/// operands. MIR is untyped here, so a variable may hold a Float, Tensor or
+/// operands. Any other variable may hold a Float, Tensor or
 /// NA (`t * 0` is a zero tensor, not `Int 0`), and a general expression may
 /// fail — `(0 % 0) * 0` must still raise "modulo by zero".
-pub(crate) fn is_int_total(expr: &MirExpr) -> bool {
+pub(crate) fn is_int_total(expr: &MirExpr, slots: &Slots) -> bool {
     match &expr.kind {
         MirExprKind::IntLit(_) => true,
+        MirExprKind::VarLocal { slot, .. } => slots.get(*slot) == Kind::Int,
         MirExprKind::Binary { op: BinOp::Add | BinOp::Sub | BinOp::Mul, left, right } => {
-            is_int_total(left) && is_int_total(right)
+            is_int_total(left, slots) && is_int_total(right, slots)
         }
-        MirExprKind::Unary { op: UnaryOp::Neg, operand } => is_int_total(operand),
+        MirExprKind::Unary { op: UnaryOp::Neg, operand } => is_int_total(operand, slots),
         _ => false,
     }
 }
@@ -1322,87 +1327,31 @@ pub(crate) fn is_trivial_operand(expr: &MirExpr) -> bool {
     )
 }
 
-/// What the optimizer can prove about an expression's runtime value **if its
-/// evaluation succeeds**. MIR is untyped here, so variables, calls, fields,
-/// etc. are `Unknown`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum StaticKind {
-    Int,
-    Float,
-    Bool,
-    Unknown,
-}
-
-impl StaticKind {
-    pub(crate) fn is_numeric(self) -> bool {
-        matches!(self, StaticKind::Int | StaticKind::Float)
-    }
-}
-
-/// Classify `expr` (see [`StaticKind`]). Mirrors the executors' `binop_int` /
-/// `binop_float` / `eval_unary` result types for scalar operands.
-///
-/// Identity rewrites (`x * 1 => x`, `true && x => x`, `!!x => x`, …) keep
-/// evaluating `x`, so `x`'s errors survive — but they are only sound when `x`
-/// has the type the identity holds for. On an untyped variable the runtime
-/// may raise a type error (`"a" * 1`, `true && 5`) that the rewrite would
-/// silently erase, or produce different bits (`-0.0 + 0` is `+0.0`).
-pub(crate) fn static_kind(expr: &MirExpr) -> StaticKind {
-    use StaticKind::*;
-    match &expr.kind {
-        MirExprKind::IntLit(_) => Int,
-        MirExprKind::FloatLit(_) => Float,
-        MirExprKind::BoolLit(_) => Bool,
-        MirExprKind::Unary { op, operand } => match (op, static_kind(operand)) {
-            (UnaryOp::Neg, k @ (Int | Float)) => k,
-            (UnaryOp::Not, Bool) => Bool,
-            _ => Unknown,
-        },
-        MirExprKind::Binary { op, left, right } => {
-            let (l, r) = (static_kind(left), static_kind(right));
-            match op {
-                BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Mod | BinOp::Pow => {
-                    match (l, r) {
-                        (Int, Int) => Int,
-                        (Int | Float, Int | Float) => Float,
-                        _ => Unknown,
-                    }
-                }
-                BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => {
-                    if (l.is_numeric() && r.is_numeric()) || (l == Bool && r == Bool) {
-                        Bool
-                    } else {
-                        Unknown
-                    }
-                }
-                BinOp::And | BinOp::Or if l == Bool && r == Bool => Bool,
-                _ => Unknown,
-            }
-        }
-        _ => Unknown,
-    }
-}
-
 /// Attempt to reduce an expression to a cheaper form.
-fn try_strength_reduce(expr: &MirExpr) -> Option<MirExpr> {
+///
+/// Identity rewrites (`x * 1 => x`, …) keep evaluating `x`, so `x`'s errors survive, but they
+/// are only sound when `x` has the kind the identity holds for. Otherwise the runtime may raise
+/// a type error (`"a" * 1`) that the rewrite would silently erase, or produce different bits
+/// (`-0.0 + 0` is `+0.0`).
+fn try_strength_reduce(expr: &MirExpr, slots: &Slots) -> Option<MirExpr> {
     match &expr.kind {
         MirExprKind::Binary { op, left, right } => {
             match op {
                 // x * 0 => 0, only when dropping `x` is unobservable (see
                 // `is_int_total`); float * 0 can also produce -0.0 or NaN.
                 BinOp::Mul => {
-                    if matches!(right.kind, MirExprKind::IntLit(0)) && is_int_total(left) {
+                    if matches!(right.kind, MirExprKind::IntLit(0)) && is_int_total(left, slots) {
                         return Some(MirExpr { kind: MirExprKind::IntLit(0) });
                     }
-                    if matches!(left.kind, MirExprKind::IntLit(0)) && is_int_total(right) {
+                    if matches!(left.kind, MirExprKind::IntLit(0)) && is_int_total(right, slots) {
                         return Some(MirExpr { kind: MirExprKind::IntLit(0) });
                     }
                     // x * 1 => x: bit-exact for Int and Float (x * 1.0 == x,
                     // incl. -0.0/NaN); a non-numeric `x` must keep its error.
-                    if matches!(right.kind, MirExprKind::IntLit(1)) && static_kind(left).is_numeric() {
+                    if matches!(right.kind, MirExprKind::IntLit(1)) && kinds::of_expr(left, slots).is_numeric() {
                         return Some(*left.clone());
                     }
-                    if matches!(left.kind, MirExprKind::IntLit(1)) && static_kind(right).is_numeric() {
+                    if matches!(left.kind, MirExprKind::IntLit(1)) && kinds::of_expr(right, slots).is_numeric() {
                         return Some(*right.clone());
                     }
                     // x * 2 => x + x  (cheaper on many architectures); `x` is
@@ -1410,7 +1359,7 @@ fn try_strength_reduce(expr: &MirExpr) -> Option<MirExpr> {
                     // numeric (`"a" * 2` is an error but `"a" + "a"` is "aa").
                     if matches!(right.kind, MirExprKind::IntLit(2))
                         && is_trivial_operand(left)
-                        && static_kind(left).is_numeric()
+                        && kinds::of_expr(left, slots).is_numeric()
                     {
                         return Some(MirExpr {
                             kind: MirExprKind::Binary {
@@ -1424,24 +1373,24 @@ fn try_strength_reduce(expr: &MirExpr) -> Option<MirExpr> {
                 }
                 // x + 0 => x: Int only — for Float, -0.0 + 0 is +0.0.
                 BinOp::Add => {
-                    if matches!(right.kind, MirExprKind::IntLit(0)) && static_kind(left) == StaticKind::Int {
+                    if matches!(right.kind, MirExprKind::IntLit(0)) && kinds::of_expr(left, slots) == Kind::Int {
                         return Some(*left.clone());
                     }
-                    if matches!(left.kind, MirExprKind::IntLit(0)) && static_kind(right) == StaticKind::Int {
+                    if matches!(left.kind, MirExprKind::IntLit(0)) && kinds::of_expr(right, slots) == Kind::Int {
                         return Some(*right.clone());
                     }
                     None
                 }
                 // x - 0 => x: bit-exact for Int and Float (-0.0 - 0.0 == -0.0).
                 BinOp::Sub => {
-                    if matches!(right.kind, MirExprKind::IntLit(0)) && static_kind(left).is_numeric() {
+                    if matches!(right.kind, MirExprKind::IntLit(0)) && kinds::of_expr(left, slots).is_numeric() {
                         return Some(*left.clone());
                     }
                     None
                 }
                 // x / 1 => x: bit-exact for Int and Float.
                 BinOp::Div => {
-                    if matches!(right.kind, MirExprKind::IntLit(1)) && static_kind(left).is_numeric() {
+                    if matches!(right.kind, MirExprKind::IntLit(1)) && kinds::of_expr(left, slots).is_numeric() {
                         return Some(*left.clone());
                     }
                     None
@@ -2653,7 +2602,7 @@ mod tests {
         // (a + b) * 0 => 0 when the dropped operand is int-total.
         let total = mk_binary(BinOp::Add, mk_int(3), mk_int(4));
         let mut expr = mk_binary(BinOp::Mul, total, mk_int(0));
-        strength_reduce_expr(&mut expr);
+        strength_reduce_expr(&mut expr, &Slots::UNKNOWN);
         assert!(matches!(expr.kind, MirExprKind::IntLit(0)));
     }
 
@@ -2666,10 +2615,10 @@ mod tests {
             mk_binary(BinOp::Mod, mk_int(0), mk_int(0)),
         ] {
             let mut expr = mk_binary(BinOp::Mul, operand.clone(), mk_int(0));
-            strength_reduce_expr(&mut expr);
+            strength_reduce_expr(&mut expr, &Slots::UNKNOWN);
             assert!(matches!(expr.kind, MirExprKind::Binary { op: BinOp::Mul, .. }));
             let mut expr = mk_binary(BinOp::Mul, mk_int(0), operand);
-            strength_reduce_expr(&mut expr);
+            strength_reduce_expr(&mut expr, &Slots::UNKNOWN);
             assert!(matches!(expr.kind, MirExprKind::Binary { op: BinOp::Mul, .. }));
         }
     }
@@ -2681,7 +2630,7 @@ mod tests {
             kind: MirExprKind::Call { callee: Box::new(mk_var("f")), args: vec![] },
         };
         let mut expr = mk_binary(BinOp::Mul, call, mk_int(2));
-        strength_reduce_expr(&mut expr);
+        strength_reduce_expr(&mut expr, &Slots::UNKNOWN);
         assert!(matches!(expr.kind, MirExprKind::Binary { op: BinOp::Mul, .. }));
     }
 
@@ -2699,7 +2648,7 @@ mod tests {
     /// Reduce `lhs op rhs`; return the result.
     fn sr(op: BinOp, lhs: MirExpr, rhs: MirExpr) -> MirExpr {
         let mut expr = mk_binary(op, lhs, rhs);
-        strength_reduce_expr(&mut expr);
+        strength_reduce_expr(&mut expr, &Slots::UNKNOWN);
         expr
     }
 
@@ -2767,15 +2716,15 @@ mod tests {
 
     #[test]
     fn test_static_kind_classifies_scalars_and_refuses_unknowns() {
-        assert_eq!(static_kind(&int_operand()), StaticKind::Int);
-        assert_eq!(static_kind(&float_operand()), StaticKind::Float);
-        assert_eq!(static_kind(&mk_binary(BinOp::Add, mk_int(1), mk_float(2.0))), StaticKind::Float);
-        assert_eq!(static_kind(&mk_binary(BinOp::Lt, mk_int(1), mk_int(2))), StaticKind::Bool);
-        assert_eq!(static_kind(&mk_unary(UnaryOp::Not, mk_bool(true))), StaticKind::Bool);
-        assert_eq!(static_kind(&mk_var("x")), StaticKind::Unknown);
+        assert_eq!(kinds::of_expr(&int_operand(), &Slots::UNKNOWN), Kind::Int);
+        assert_eq!(kinds::of_expr(&float_operand(), &Slots::UNKNOWN), Kind::Float);
+        assert_eq!(kinds::of_expr(&mk_binary(BinOp::Add, mk_int(1), mk_float(2.0)), &Slots::UNKNOWN), Kind::Float);
+        assert_eq!(kinds::of_expr(&mk_binary(BinOp::Lt, mk_int(1), mk_int(2)), &Slots::UNKNOWN), Kind::Bool);
+        assert_eq!(kinds::of_expr(&mk_unary(UnaryOp::Not, mk_bool(true)), &Slots::UNKNOWN), Kind::Bool);
+        assert_eq!(kinds::of_expr(&mk_var("x"), &Slots::UNKNOWN), Kind::Unknown);
         // `x + 1` may be String concatenation or a Tensor: unknown.
-        assert_eq!(static_kind(&mk_binary(BinOp::Add, mk_var("x"), mk_int(1))), StaticKind::Unknown);
-        assert_eq!(static_kind(&mk_binary(BinOp::Lt, mk_var("x"), mk_int(1))), StaticKind::Unknown);
+        assert_eq!(kinds::of_expr(&mk_binary(BinOp::Add, mk_var("x"), mk_int(1)), &Slots::UNKNOWN), Kind::Unknown);
+        assert_eq!(kinds::of_expr(&mk_binary(BinOp::Lt, mk_var("x"), mk_int(1)), &Slots::UNKNOWN), Kind::Unknown);
     }
 
     // -- CSE tests --

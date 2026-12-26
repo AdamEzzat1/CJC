@@ -7,6 +7,10 @@ authors.workspace = true
 repository.workspace = true
 description = "MIR register-machine executor for CJC"
 
+[features]
+# Test tool: compare every kind that `cjc_mir::kinds` infers with the real value.
+kind-check = []
+
 [dependencies]
 cjc-mir.workspace = true
 cjc-hir.workspace = true

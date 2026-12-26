@@ -22,6 +22,7 @@ usage:
   cjc-difffuzz grad --out FILE [--seed N] [--count N]
   cjc-difffuzz rules --out FILE
   cjc-difffuzz numeric [--seed N] [--count N]
+  cjc-difffuzz kinds [--profile P] [--seed N] [--count N] | kinds FILE
   cjc-difffuzz archive --profile P|all --out FILE [--seed N] [--count N]
 
 run    check seeds N, N+1, ... and print one minimized program per bug.
@@ -36,6 +37,8 @@ grad   check random gradient graphs against themselves, and write them for
        oracles/grad.py
 numeric  check programs of numeric functions, also with register code; stop at
        the first disagreement. It also fails if a function is not compiled
+kinds    compare the kind of value that the optimizer infers for each expression with
+         the real value, in generated programs or in one .cjcl file
 archive  count the kinds of programs a profile reaches, and write the
        smallest program of each kind
 --with-gaps  also generate programs that hit known gaps
@@ -108,6 +111,18 @@ fn main() -> ExitCode {
             std::fs::write(&args[2], rules::all()).map_err(|e| format!("{}: {e}", args[2])).map(|_| false)
         }
         Some("numeric") => cjc_runtime::call_stack::with_deep_stack(|| parse(&args[1..]).and_then(|a| numeric_functions(&a))),
+        Some("kinds") => cjc_runtime::call_stack::with_deep_stack(|| match &args[1..] {
+            [file] if !file.starts_with("--") => {
+                let src = std::fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?;
+                check_kinds([src].into_iter())
+            }
+            rest => {
+                let a = parse(rest)?;
+                std::panic::set_hook(Box::new(|_| {}));
+                let programs = a.seed..a.seed.saturating_add(a.count);
+                check_kinds(programs.map(|s| gen::generate(s, &a.profile, a.avoid_gaps).source()))
+            }
+        }),
         Some("archive") => archive(&args[1..]),
         Some("probe") if args.len() == 2 => probe(Path::new(&args[1])),
         _ => Err(USAGE.into()),
@@ -143,6 +158,34 @@ fn numeric_functions(a: &Args) -> Result<bool, String> {
         println!("not every function was compiled");
     }
     Ok(r.found.is_some() || r.compiled < r.functions)
+}
+
+/// Prints what was compared. True if a kind was wrong, or if nothing was compared.
+fn check_kinds(programs: impl Iterator<Item = String>) -> Result<bool, String> {
+    use cjc_mir_exec::kind_check::{self, KindReport, LEVELS};
+    let (mut total, mut count, mut values) = (KindReport::default(), 0, 0);
+    for src in programs {
+        let (program, diags) = cjc_parser::parse_source(&src);
+        if diags.has_errors() {
+            return Err(diags.render_all_short(&src, "program"));
+        }
+        count += 1;
+        for passes in [&[][..], cjc_mir::optimize::DEFAULT_PASS_SEQUENCE, &["egraph"]] {
+            let run = || kind_check::run(&program, 42, passes);
+            let Ok((result, report)) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)) else { continue };
+            values += usize::from(result.is_ok());
+            if total.examples.is_empty() && !report.examples.is_empty() {
+                println!("{src}");
+            }
+            total.add(report);
+        }
+    }
+    println!("{count} programs, {values} runs to a value, {} calls, {} off their annotations", total.calls, total.calls_off_annotation);
+    for (i, level) in LEVELS.iter().enumerate() {
+        println!("{level:9} {} compared, {} wrong", total.checks[i], total.wrong[i]);
+    }
+    total.examples.iter().take(5).for_each(|e| println!("{e}"));
+    Ok(total.wrong != [0; 3] || total.checks == [0; 3])
 }
 
 fn probe(file: &Path) -> Result<bool, String> {

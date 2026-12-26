@@ -1,0 +1,20 @@
+224 files, exit codes {0: 208, 1: 10, 'timeout': 5, 2: 1}, 64 s
+function: 533273475 compared, 0 wrong
+unchecked: 626491293 compared, 0 wrong
+checked: 1056421767 compared, 0 wrong
+('examples/nlp_vocab_count.cjcl', 1, '1 programs, 0 runs to a value, 0 calls, 0 off their annotations | function  0 compared, 0 wrong | unchecked 0 compared, 0 wrong | checked   0 compared, 0 wrong | ')
+('examples/physics_ml/pinn_allen_cahn_1d.cjcl', 'timeout', '')
+('examples/physics_ml/pinn_burgers_1d.cjcl', 'timeout', '')
+('examples/physics_ml/pinn_heat_1d.cjcl', 'timeout', '')
+('examples/physics_ml/pinn_kdv_1d.cjcl', 'timeout', '')
+('examples/physics_ml/pinn_wave_1d.cjcl', 'timeout', '')
+('lib/bastion/descriptive.cjcl', 1, '1 programs, 3 runs to a value, 0 calls, 0 off their annotations | function  0 compared, 0 wrong | unchecked 0 compared, 0 wrong | checked   0 compared, 0 wrong | ')
+('lib/bastion/dist.cjcl', 1, '1 programs, 3 runs to a value, 0 calls, 0 off their annotations | function  0 compared, 0 wrong | unchecked 0 compared, 0 wrong | checked   0 compared, 0 wrong | ')
+('lib/bastion/infer.cjcl', 1, '1 programs, 3 runs to a value, 0 calls, 0 off their annotations | function  0 compared, 0 wrong | unchecked 0 compared, 0 wrong | checked   0 compared, 0 wrong | ')
+('lib/bastion/mod.cjcl', 1, '1 programs, 3 runs to a value, 0 calls, 0 off their annotations | function  0 compared, 0 wrong | unchecked 0 compared, 0 wrong | checked   0 compared, 0 wrong | ')
+('lib/bastion/resampling.cjcl', 1, '1 programs, 3 runs to a value, 0 calls, 0 off their annotations | function  0 compared, 0 wrong | unchecked 0 compared, 0 wrong | checked   0 compared, 0 wrong | ')
+('lib/bastion/robust.cjcl', 1, '1 programs, 3 runs to a value, 0 calls, 0 off their annotations | function  0 compared, 0 wrong | unchecked 0 compared, 0 wrong | checked   0 compared, 0 wrong | ')
+('lib/bastion/rolling.cjcl', 1, '1 programs, 3 runs to a value, 0 calls, 0 off their annotations | function  0 compared, 0 wrong | unchecked 0 compared, 0 wrong | checked   0 compared, 0 wrong | ')
+('lib/bastion/transform.cjcl', 1, '1 programs, 3 runs to a value, 0 calls, 0 off their annotations | function  0 compared, 0 wrong | unchecked 0 compared, 0 wrong | checked   0 compared, 0 wrong | ')
+('lib/bastion/tsa.cjcl', 1, '1 programs, 3 runs to a value, 0 calls, 0 off their annotations | function  0 compared, 0 wrong | unchecked 0 compared, 0 wrong | checked   0 compared, 0 wrong | ')
+('tests/fixtures/error_cases/parse_error.cjcl', 2, 'program:2:18: error[E1000]: expected expression, found `;` | program:4:1: error[E1001]: expected `;`, found `}` | program:4:1: error[E1000]: expected expression, found `}` | error: aborting due to 3 errors |  | ')

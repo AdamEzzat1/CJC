@@ -20,6 +20,7 @@ cargo run --release -p cjc-difffuzz -- run --seed 0 --count 10000 --profile mixe
 cargo run --release -p cjc-difffuzz -- show --seed 42
 cargo run --release -p cjc-difffuzz -- probe file.cjcl
 cargo run --release -p cjc-difffuzz -- numeric --seed 0 --count 2000
+cargo run --release -p cjc-difffuzz -- kinds --profile all --seed 0 --count 1000   # inferred kinds against real values
 cargo run --release -p cjc-difffuzz -- evolve --seed 0 --count 10000
 ```
 

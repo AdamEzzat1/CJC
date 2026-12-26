@@ -632,17 +632,20 @@ pub fn merge_resolved(
         let hir = hir_lower.lower_program(ast);
 
         // Lower HIR → MIR
-        let mut mir_lower = cjc_mir::HirToMir::new();
-        let mir = mir_lower.lower_program(&hir);
-
         let prefix = mod_id.symbol_prefix();
+        let mut mir_lower = if module.is_entry {
+            cjc_mir::HirToMir::new()
+        } else {
+            cjc_mir::HirToMir::with_lambda_prefix(&prefix)
+        };
+        let mir = mir_lower.lower_program(&hir);
 
         // Merge functions (prefix non-entry module symbols)
         for mut func in mir.functions {
             let original_name = func.name.clone();
 
             // Top-level functions already carry their qualified name from
-            // resolution; other lowered functions (impl methods) are
+            // resolution, and lifted lambdas from lowering; other lowered functions (impl methods) are
             // prefixed here as before.
             if !module.is_entry && original_name != "__main" && !original_name.starts_with(&prefix) {
                 func.name = format!("{}{}", prefix, original_name);

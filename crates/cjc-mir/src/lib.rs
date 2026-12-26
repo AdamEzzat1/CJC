@@ -17,6 +17,7 @@ pub mod egraph_pass;
 pub mod escape;
 pub mod fusion_rewrite;
 pub mod inspect;
+pub mod kinds;
 pub mod loop_analysis;
 pub mod monomorph;
 pub mod nogc_verify;
@@ -579,6 +580,8 @@ use cjc_hir::*;
 pub struct HirToMir {
     next_fn_id: u32,
     next_lambda_id: u32,
+    /// Put before the names of lifted lambdas. See [`Self::with_lambda_prefix`].
+    lambda_prefix: String,
     /// Lambda-lifted functions accumulated during lowering.
     /// These are appended to the MirProgram's function list.
     lifted_functions: Vec<MirFunction>,
@@ -624,11 +627,18 @@ impl HirToMir {
         Self {
             next_fn_id: 0,
             next_lambda_id: 0,
+            lambda_prefix: String::new(),
             lifted_functions: Vec::new(),
             scope_stack: Vec::new(),
             slot_counter: 0,
             slot_resolution_active: false,
         }
+    }
+
+    /// For a module that is merged with others: names each lifted lambda `<prefix>__closure_N`,
+    /// where it is defined and where it is used, so that two modules cannot share a name.
+    pub fn with_lambda_prefix(prefix: &str) -> Self {
+        Self { lambda_prefix: prefix.to_string(), ..Self::new() }
     }
 
     fn fresh_fn_id(&mut self) -> MirFnId {
@@ -638,7 +648,7 @@ impl HirToMir {
     }
 
     fn fresh_lambda_name(&mut self) -> String {
-        let name = format!("__closure_{}", self.next_lambda_id);
+        let name = format!("{}__closure_{}", self.lambda_prefix, self.next_lambda_id);
         self.next_lambda_id += 1;
         name
     }
@@ -723,6 +733,73 @@ impl HirToMir {
         self.scope_stack = saved.scope_stack;
         self.slot_counter = saved.slot_counter;
         self.slot_resolution_active = saved.slot_resolution_active;
+    }
+
+    /// Create a top-level function for a lambda, and return its name.
+    fn lift_lambda(&mut self, params: &[HirParam], body: &HirExpr, captures: &[HirCapture]) -> String {
+        // Lambda-lift: create a top-level function with extra
+        // leading parameters for the captured values.
+        let lifted_name = self.fresh_lambda_name();
+        let lifted_id = self.fresh_fn_id();
+
+        // Build params: captures first, then the original params.
+        // Default expressions on params are evaluated in the OUTER
+        // (call-site) scope, so lower them BEFORE saving the
+        // tracker for the closure body.
+        let mut lifted_params: Vec<MirParam> = captures
+            .iter()
+            .map(|c| MirParam {
+                name: c.name.clone(),
+                ty_name: "any".to_string(), // Type erasure at MIR level
+                default: None,
+                is_variadic: false,
+            })
+            .collect();
+        for p in params {
+            lifted_params.push(MirParam {
+                name: p.name.clone(),
+                ty_name: p.ty_name.clone(),
+                default: p.default.as_ref().map(|d| self.lower_expr(d)),
+                is_variadic: p.is_variadic,
+            });
+        }
+
+        // Tier-0 perf (Stage 4): slot-resolve the lifted body just
+        // like a regular function. The lifted params (captures
+        // first, then original) get slots 0..N in declaration
+        // order; lets inside the body get slots after. The
+        // executor's `call_function` path pushes a frame on entry
+        // and binds args (including captures, which the
+        // `MakeClosure` mechanism prepends) into the frame slots.
+        //
+        // Snapshot the outer tracker so the closure body's slot
+        // space is fresh -- nested closures and the outer fn
+        // each get their own monotonic counter.
+        let saved = self.save_tracker();
+        self.enter_function(&lifted_params);
+
+        let lifted_body = MirBody {
+            stmts: vec![],
+            result: Some(Box::new(self.lower_expr(body))),
+        };
+
+        let local_count = self.exit_function();
+        self.restore_tracker(saved);
+
+        self.lifted_functions.push(MirFunction {
+            id: lifted_id,
+            name: lifted_name.clone(),
+            type_params: vec![],
+            params: lifted_params,
+            return_type: None,
+            body: lifted_body,
+            is_nogc: false,
+            cfg_body: None,
+            decorators: vec![],
+            vis: Visibility::Private,
+            local_count,
+        });
+        lifted_name
     }
 
     /// Lower a HIR program to MIR.
@@ -1045,50 +1122,15 @@ impl HirToMir {
                 MirExprKind::ArrayLit(elems.iter().map(|e| self.lower_expr(e)).collect())
             }
             HirExprKind::Col(name) => MirExprKind::Col(name.clone()),
-            HirExprKind::Lambda { params, body } => MirExprKind::Lambda {
-                params: params
-                    .iter()
-                    .map(|p| MirParam {
-                        name: p.name.clone(),
-                        ty_name: p.ty_name.clone(),
-                        default: p.default.as_ref().map(|d| self.lower_expr(d)),
-                        is_variadic: p.is_variadic,
-                    })
-                    .collect(),
-                body: Box::new(self.lower_expr(body)),
-            },
+            // Lifted like a closure, but without captures. A bare name of a function evaluates to
+            // it. Lowered in place, two lambdas with the same number of parameters became one
+            // function, and a `let` in the body wrote to a slot of whoever called the lambda.
+            HirExprKind::Lambda { params, body } => MirExprKind::Var(self.lift_lambda(params, body, &[])),
             HirExprKind::Closure {
                 params,
                 body,
                 captures,
             } => {
-                // Lambda-lift: create a top-level function with extra
-                // leading parameters for the captured values.
-                let lifted_name = self.fresh_lambda_name();
-                let lifted_id = self.fresh_fn_id();
-
-                // Build params: captures first, then the original params.
-                // Default expressions on params are evaluated in the OUTER
-                // (call-site) scope, so lower them BEFORE saving the
-                // tracker for the closure body.
-                let mut lifted_params: Vec<MirParam> = captures
-                    .iter()
-                    .map(|c| MirParam {
-                        name: c.name.clone(),
-                        ty_name: "any".to_string(), // Type erasure at MIR level
-                        default: None,
-                        is_variadic: false,
-                    })
-                    .collect();
-                for p in params {
-                    lifted_params.push(MirParam {
-                        name: p.name.clone(),
-                        ty_name: p.ty_name.clone(),
-                        default: p.default.as_ref().map(|d| self.lower_expr(d)),
-                        is_variadic: p.is_variadic,
-                    });
-                }
-
                 // The capture expressions are simple Var references in the
                 // OUTER scope. Slot-resolve them while the outer tracker
                 // is still active -- `MakeClosure` evaluates these every
@@ -1107,42 +1149,7 @@ impl HirToMir {
                     })
                     .collect();
 
-                // Tier-0 perf (Stage 4): slot-resolve the lifted body just
-                // like a regular function. The lifted params (captures
-                // first, then original) get slots 0..N in declaration
-                // order; lets inside the body get slots after. The
-                // executor's `call_function` path pushes a frame on entry
-                // and binds args (including captures, which the
-                // `MakeClosure` mechanism prepends) into the frame slots.
-                //
-                // Snapshot the outer tracker so the closure body's slot
-                // space is fresh -- nested closures and the outer fn
-                // each get their own monotonic counter.
-                let saved = self.save_tracker();
-                self.enter_function(&lifted_params);
-
-                let lifted_body = MirBody {
-                    stmts: vec![],
-                    result: Some(Box::new(self.lower_expr(body))),
-                };
-
-                let local_count = self.exit_function();
-                self.restore_tracker(saved);
-
-                self.lifted_functions.push(MirFunction {
-                    id: lifted_id,
-                    name: lifted_name.clone(),
-                    type_params: vec![],
-                    params: lifted_params,
-                    return_type: None,
-                    body: lifted_body,
-                    is_nogc: false,
-                    cfg_body: None,
-                    decorators: vec![],
-                    vis: Visibility::Private,
-                    local_count,
-                });
-
+                let lifted_name = self.lift_lambda(params, body, captures);
                 MirExprKind::MakeClosure {
                     fn_name: lifted_name,
                     captures: capture_exprs,

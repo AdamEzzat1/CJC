@@ -1,0 +1,5 @@
+seeds 500000..502500: 15123 runs, 14409 to a value; 5041 of 5041 functions compiled, 33.5 s
+seeds 502500..505000: 15408 runs, 14661 to a value; 5136 of 5136 functions compiled, 34.9 s
+seeds 505000..507500: 15000 runs, 14266 to a value; 5000 of 5000 functions compiled, 32.8 s
+700 programs, profile all, seeds 900000..900700: 580 ran to a value in eval, 98 schedules, 870 rewrites, 0 distinct disagreements, 9.4 s
+700 programs, profile all, seeds 901000..901700: 562 ran to a value in eval, 98 schedules, 815 rewrites, 0 distinct disagreements, 8.8 s

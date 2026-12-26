@@ -8,6 +8,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Changed
 
+#### `--mir-opt`: lambdas without captures no longer get mixed up
+- **Results change** for programs that had the problem. Two lambdas with the same number of parameters both ran the second one, and a `let` inside a lambda could overwrite a variable of the function that called it. `cjcl run` without `--mir-opt` was right.
+- With `--multi-file`, a lambda with captures in an imported module could call a lambda of the main file, or fail with "undefined function". Fixed.
+
+#### `--mir-opt`: the optimizer knows what a local variable holds (ADR-0068)
+- It can now simplify `i * 1` or `i + 0` when it has proved that `i` is a number. Results do not change. New developer command: `cjc-difffuzz kinds`.
+
 #### `--mir-opt`: more numeric functions run as register code (ADR-0065)
 - A computed local such as `let i = k * 3;` could keep a numeric function in the interpreter, about 17 times slower. It no longer does. Results do not change.
 

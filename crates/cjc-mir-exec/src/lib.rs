@@ -30,6 +30,8 @@
 //! | [`lower_to_mir`] | Lower AST to MIR for inspection |
 //! | [`run_program_instrumented`] | Option B PR 1: same as `run_program_with_executor` but additionally returns a `Vec<MirTraceEvent>` recorded by the [`trace`] module. Empty until PRs 2-4 wire instrumentation sites. |
 
+#[cfg(feature = "kind-check")]
+pub mod kind_check;
 mod regexec;
 pub mod trace;
 pub use trace::{with_trace, TraceCollector};
@@ -336,6 +338,8 @@ pub struct MirExecutor {
     /// statement; the uninstrumented fast path is a single predictable
     /// branch.
     trace_enabled: bool,
+    #[cfg(feature = "kind-check")]
+    kind_check: Option<Box<kind_check::KindCheck>>,
     /// The buffer of [`Self::take_qualified`], kept between calls.
     qualified: String,
     /// Option B: function name → NSS node index, in MIR program order
@@ -593,6 +597,8 @@ impl MirExecutor {
             frame: Vec::new(),
             frame_stack: Vec::new(),
             trace_enabled: false,
+            #[cfg(feature = "kind-check")]
+            kind_check: None,
             qualified: String::new(),
             trace_node_ids: BTreeMap::new(),
             trace_instr_count: 0,
@@ -1001,6 +1007,11 @@ impl MirExecutor {
         };
         code.index = code.funcs.iter().enumerate().map(|(i, f)| (f.name.clone(), i)).collect();
 
+        #[cfg(feature = "kind-check")]
+        if self.kind_check.is_some() {
+            self.kind_check = Some(Box::new(kind_check::KindCheck::new(program, &self.functions)));
+        }
+
         // Execute __main
         let main_fn = self.functions.get("__main").cloned();
         if let Some(main_fn) = main_fn {
@@ -1351,7 +1362,23 @@ impl MirExecutor {
     /// # Returns
     ///
     /// The resulting [`Value`], or a [`MirExecError`] on failure.
+    #[cfg(not(feature = "kind-check"))]
+    #[inline(always)]
     pub fn eval_expr(&mut self, expr: &MirExpr) -> MirExecResult {
+        self.eval_expr_inner(expr)
+    }
+
+    /// As in a build without `kind-check`, and compares the value with its inferred kind.
+    #[cfg(feature = "kind-check")]
+    pub fn eval_expr(&mut self, expr: &MirExpr) -> MirExecResult {
+        let result = self.eval_expr_inner(expr);
+        if let (Some(check), Ok(value)) = (&mut self.kind_check, &result) {
+            check.see(expr, value);
+        }
+        result
+    }
+
+    fn eval_expr_inner(&mut self, expr: &MirExpr) -> MirExecResult {
         match &expr.kind {
             MirExprKind::IntLit(v) => Ok(Value::Int(*v)),
             MirExprKind::FloatLit(v) => Ok(Value::Float(*v)),
@@ -6179,7 +6206,17 @@ impl MirExecutor {
                 self.trace_emit(false);
             }
 
-            let result = match self.exec_body_in(&func.body, true) {
+            #[cfg(feature = "kind-check")]
+            if let Some(check) = &mut self.kind_check {
+                let slots = if pushed_frame { &self.frame[frame_base..] } else { &[] };
+                check.enter(&current_name, slots.iter());
+            }
+            let body_result = self.exec_body_in(&func.body, true);
+            #[cfg(feature = "kind-check")]
+            if let Some(check) = &mut self.kind_check {
+                check.leave();
+            }
+            let result = match body_result {
                 Ok(val) => val,
                 Err(MirExecError::Return(val)) => val,
                 Err(MirExecError::TailCall {

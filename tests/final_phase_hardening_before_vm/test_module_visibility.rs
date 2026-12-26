@@ -299,6 +299,17 @@ fn recursion_and_lambdas_inside_a_module_resolve() {
     );
 }
 
+/// The lambda of `m` was renamed where it is defined but not where it is used, so `run` failed, or
+/// called the lambda of `main.cjcl`.
+#[test]
+fn each_module_calls_its_own_lambdas() {
+    for (own, other) in [("x + k", "x * k"), ("x + 1", "x * 3")] {
+        let main = format!("import m\nfn main() -> i64 {{ let k = 1; let f = |x: i64| {own}; f(5) * 100 + run(5) }}");
+        let m = format!("pub fn run(n: i64) -> i64 {{ let k = 3; let g = |x: i64| {other}; g(n) }}");
+        assert_both_ok(&[("main.cjcl", &main), ("m.cjcl", &m)], "615");
+    }
+}
+
 #[test]
 fn resolution_is_deterministic() {
     let files = [

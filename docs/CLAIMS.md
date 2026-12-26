@@ -859,3 +859,13 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **As tested:** with the escape labels that `cjcl` adds: 19,967 of 19,967 generated functions compiled, 59,901 runs, no disagreement with the interpreters; `cjc-difffuzz numeric` fails if one is not compiled. 3 planted mistakes caught.
 - **Speed:** the function with `let i = k * 3` takes 4.3 instead of 74.3 ms, 17x (`bench_results/mir_types_step1/speed.txt`).
 - **Scope:** functions that qualify otherwise (ADR-0065). In this repository's programs it frees one more function.
+
+### C-99 "Each lambda is its own function in both executors"
+- **Verdict:** WAS WRONG with `--mir-opt` for lambdas without captures: two with the same number of parameters became one, and a `let` in one overwrote a variable of its caller. Also WRONG with `--multi-file` for lambdas with captures: an imported module could call the main file's lambda. SUPPORTED · ENFORCED since 2026-12-26 (journal 0077; `tests/test_mir_kinds.rs`, `test_module_visibility.rs`)
+- **Scope:** tested on hand-written programs; the fuzzers do not generate this shape.
+
+### C-100 "An inferred kind is the kind of the real value"
+- **Verdict:** SUPPORTED · ENFORCED (journal 0078, ADR-0068; `tests/test_mir_kinds.rs`, `cjc-difffuzz kinds`)
+- **As tested:** 2.2 billion comparisons over 208 programs of this repository and 3.1 million over 1,500 generated ones, 0 wrong; 14 of 14 planted mistakes caught.
+- **Scope:** not covered: 5 PINN programs that take longer than 25 s. A test result, not a proof. It holds for a program that runs by itself, not across lines of a REPL.
+- **Speed:** none claimed; none measured (ratio 1.000).

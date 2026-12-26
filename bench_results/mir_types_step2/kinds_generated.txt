@@ -1,0 +1,5 @@
+1500 programs, 3741 runs to a value, 8733 calls, 0 off their annotations
+function  933350 compared, 0 wrong
+unchecked 1085728 compared, 0 wrong
+checked   1091459 compared, 0 wrong
+exit 0

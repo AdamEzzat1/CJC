@@ -21,6 +21,7 @@ use std::collections::BTreeSet;
 use cjc_ast::{BinOp, UnaryOp};
 use cjc_egraph::{extract, saturate, Cost, EGraph, Id, Limits, Node, Pattern, RecExpr, Rewrite, Subst};
 
+use crate::kinds::{self, Kind, Slots};
 use crate::{MirBody, MirExpr, MirExprKind, MirFunction, MirStmt};
 
 const BINOPS: [BinOp; 21] = [
@@ -55,22 +56,7 @@ pub enum MOp {
     Bool(bool),
     Bin(u8),
     Un(u8),
-    Opaque(u32, Leaf),
-}
-
-/// Mirrors `optimize::StaticKind` over e-classes.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Kind {
-    Int,
-    Float,
-    Bool,
-    Unknown,
-}
-
-impl Kind {
-    fn numeric(self) -> bool {
-        matches!(self, Kind::Int | Kind::Float)
-    }
+    Opaque(u32, Leaf, Kind),
 }
 
 /// The static kind of a class: the first known kind among its nodes (all members have
@@ -93,53 +79,31 @@ fn class_kind(eg: &EGraph<MOp>, id: Id, path: &mut BTreeSet<Id>) -> Kind {
     found
 }
 
-/// Same rules as `optimize::static_kind`.
+/// The rules are `kinds::binary` and `kinds::unary`, on the kinds of the children's classes.
 fn node_kind(eg: &EGraph<MOp>, node: &Node<MOp>, path: &mut BTreeSet<Id>) -> Kind {
     match &node.op {
         MOp::Int(_) => Kind::Int,
         MOp::Float(_) => Kind::Float,
         MOp::Bool(_) => Kind::Bool,
-        MOp::Opaque(..) => Kind::Unknown,
-        MOp::Un(c) => {
-            let k = class_kind(eg, node.children[0], path);
-            match (UNOPS[*c as usize], k) {
-                (UnaryOp::Neg, Kind::Int | Kind::Float) => k,
-                (UnaryOp::Not, Kind::Bool) => Kind::Bool,
-                _ => Kind::Unknown,
-            }
-        }
+        MOp::Opaque(_, _, kind) => *kind,
+        MOp::Un(c) => kinds::unary(UNOPS[*c as usize], class_kind(eg, node.children[0], path)),
         MOp::Bin(c) => {
             let l = class_kind(eg, node.children[0], path);
             let r = class_kind(eg, node.children[1], path);
-            match BINOPS[*c as usize] {
-                BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Mod | BinOp::Pow => match (l, r) {
-                    (Kind::Int, Kind::Int) => Kind::Int,
-                    (a, b) if a.numeric() && b.numeric() => Kind::Float,
-                    _ => Kind::Unknown,
-                },
-                BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => {
-                    if (l.numeric() && r.numeric()) || (l == Kind::Bool && r == Kind::Bool) {
-                        Kind::Bool
-                    } else {
-                        Kind::Unknown
-                    }
-                }
-                BinOp::And | BinOp::Or if l == Kind::Bool && r == Kind::Bool => Kind::Bool,
-                _ => Kind::Unknown,
-            }
+            kinds::binary(BINOPS[*c as usize], l, r)
         }
     }
 }
 
-/// `optimize::is_int_total` over classes: some member is an Int literal, or wrapping
-/// `+ - *` / unary `-` of total classes.
+/// `optimize::is_int_total` over classes: some member is an Int literal, a variable
+/// that only holds an `Int`, or wrapping `+ - *` / unary `-` of total classes.
 fn class_total(eg: &EGraph<MOp>, id: Id, path: &mut BTreeSet<Id>) -> bool {
     let id = eg.find(id);
     if !path.insert(id) {
         return false;
     }
     let total = eg.class(id).nodes.iter().any(|n| match &n.op {
-        MOp::Int(_) => true,
+        MOp::Int(_) | MOp::Opaque(_, Leaf::Var, Kind::Int) => true,
         MOp::Bin(c) if matches!(BINOPS[*c as usize], BinOp::Add | BinOp::Sub | BinOp::Mul) => {
             class_total(eg, n.children[0], path) && class_total(eg, n.children[1], path)
         }
@@ -153,7 +117,7 @@ fn class_total(eg: &EGraph<MOp>, id: Id, path: &mut BTreeSet<Id>) -> bool {
 /// `optimize::is_trivial_operand` over classes: some member is an Int or Float literal
 /// or a variable read.
 fn class_trivial(eg: &EGraph<MOp>, id: Id) -> bool {
-    eg.class(id).nodes.iter().any(|n| matches!(n.op, MOp::Int(_) | MOp::Float(_) | MOp::Opaque(_, Leaf::Var)))
+    eg.class(id).nodes.iter().any(|n| matches!(n.op, MOp::Int(_) | MOp::Float(_) | MOp::Opaque(_, Leaf::Var, _)))
 }
 
 fn kind_of(eg: &EGraph<MOp>, s: &Subst, v: &str) -> Kind {
@@ -188,7 +152,7 @@ fn is_float(eg: &EGraph<MOp>, s: &Subst) -> bool {
     kind_of(eg, s, "x") == Kind::Float
 }
 fn is_numeric(eg: &EGraph<MOp>, s: &Subst) -> bool {
-    kind_of(eg, s, "x").numeric()
+    kind_of(eg, s, "x").is_numeric()
 }
 fn is_bool(eg: &EGraph<MOp>, s: &Subst) -> bool {
     kind_of(eg, s, "x") == Kind::Bool
@@ -254,27 +218,27 @@ fn is_arith(e: &MirExpr) -> bool {
     )
 }
 
-fn add_tree(eg: &mut EGraph<MOp>, e: &MirExpr, leaves: &mut Vec<MirExpr>) -> Id {
+fn add_tree(eg: &mut EGraph<MOp>, e: &MirExpr, leaves: &mut Vec<MirExpr>, slots: &Slots) -> Id {
     match &e.kind {
         MirExprKind::IntLit(n) => eg.add(Node::leaf(MOp::Int(*n))),
         MirExprKind::FloatLit(x) => eg.add(Node::leaf(MOp::Float(x.to_bits()))),
         MirExprKind::BoolLit(b) => eg.add(Node::leaf(MOp::Bool(*b))),
         MirExprKind::Binary { op, left, right } => {
-            let (l, r) = (add_tree(eg, left, leaves), add_tree(eg, right, leaves));
+            let (l, r) = (add_tree(eg, left, leaves, slots), add_tree(eg, right, leaves, slots));
             eg.add(Node::new(MOp::Bin(bin_code(*op)), vec![l, r]))
         }
         MirExprKind::Unary { op, operand } => {
-            let x = add_tree(eg, operand, leaves);
+            let x = add_tree(eg, operand, leaves, slots);
             eg.add(Node::new(MOp::Un(un_code(*op)), vec![x]))
         }
         _ => {
-            let kind = if matches!(e.kind, MirExprKind::Var(_) | MirExprKind::VarLocal { .. }) {
+            let leaf = if matches!(e.kind, MirExprKind::Var(_) | MirExprKind::VarLocal { .. }) {
                 Leaf::Var
             } else {
                 Leaf::Other
             };
             leaves.push(e.clone());
-            eg.add(Node::leaf(MOp::Opaque(leaves.len() as u32 - 1, kind)))
+            eg.add(Node::leaf(MOp::Opaque(leaves.len() as u32 - 1, leaf, kinds::of_expr(e, slots))))
         }
     }
 }
@@ -292,7 +256,7 @@ fn to_mir(rec: &RecExpr<MOp>, leaves: &[MirExpr]) -> Option<MirExpr> {
     }
     let mut pure = vec![true; n];
     for (i, node) in rec.nodes.iter().enumerate() {
-        pure[i] = !matches!(node.op, MOp::Opaque(_, Leaf::Other)) && node.children.iter().all(|c| pure[c.0 as usize]);
+        pure[i] = !matches!(node.op, MOp::Opaque(_, Leaf::Other, _)) && node.children.iter().all(|c| pure[c.0 as usize]);
         if uses[i] > 1 && !pure[i] {
             return None;
         }
@@ -306,7 +270,7 @@ fn to_mir(rec: &RecExpr<MOp>, leaves: &[MirExpr]) -> Option<MirExpr> {
             MOp::Bool(b) => MirExprKind::BoolLit(*b),
             MOp::Bin(c) => MirExprKind::Binary { op: BINOPS[*c as usize], left: kid(0), right: kid(1) },
             MOp::Un(c) => MirExprKind::Unary { op: UNOPS[*c as usize], operand: kid(0) },
-            MOp::Opaque(k, _) => return leaves[*k as usize].clone(),
+            MOp::Opaque(k, ..) => return leaves[*k as usize].clone(),
         };
         MirExpr { kind }
     }
@@ -315,10 +279,10 @@ fn to_mir(rec: &RecExpr<MOp>, leaves: &[MirExpr]) -> Option<MirExpr> {
 
 /// Rewrite one maximal arithmetic tree in place. Returns the number of rule unions that
 /// merged classes (0: the tree is left untouched).
-fn optimize_root(e: &mut MirExpr) -> usize {
+fn optimize_root(e: &mut MirExpr, slots: &Slots) -> usize {
     let mut eg = EGraph::new();
     let mut leaves = Vec::new();
-    let root = add_tree(&mut eg, e, &mut leaves);
+    let root = add_tree(&mut eg, e, &mut leaves, slots);
     let report = saturate(&mut eg, &rules(), Limits::default());
     let unions: usize = report.rule_unions.iter().sum();
     if unions == 0 {
@@ -336,65 +300,67 @@ fn optimize_root(e: &mut MirExpr) -> usize {
 
 // ----- traversal (the same places strength reduction visits) ------------------------------
 
-fn visit_body(body: &mut MirBody) -> usize {
+fn visit_body(body: &mut MirBody, slots: &Slots) -> usize {
     let mut n = 0;
     for stmt in &mut body.stmts {
-        n += visit_stmt(stmt);
+        n += visit_stmt(stmt, slots);
     }
     if let Some(e) = &mut body.result {
-        n += visit(e);
+        n += visit(e, slots);
     }
     n
 }
 
-fn visit_stmt(stmt: &mut MirStmt) -> usize {
+fn visit_stmt(stmt: &mut MirStmt, slots: &Slots) -> usize {
     match stmt {
-        MirStmt::Let { init, .. } => visit(init),
-        MirStmt::Expr(e) => visit(e),
+        MirStmt::Let { init, .. } => visit(init, slots),
+        MirStmt::Expr(e) => visit(e, slots),
         MirStmt::If { cond, then_body, else_body } => {
-            visit(cond) + visit_body(then_body) + else_body.as_mut().map_or(0, visit_body)
+            visit(cond, slots) + visit_body(then_body, slots) + else_body.as_mut().map_or(0, |b| visit_body(b, slots))
         }
-        MirStmt::While { cond, body } => visit(cond) + visit_body(body),
-        MirStmt::Return(e) => e.as_mut().map_or(0, visit),
+        MirStmt::While { cond, body } => visit(cond, slots) + visit_body(body, slots),
+        MirStmt::Return(e) => e.as_mut().map_or(0, |e| visit(e, slots)),
         MirStmt::Break | MirStmt::Continue => 0,
-        MirStmt::NoGcBlock(body) => visit_body(body),
+        MirStmt::NoGcBlock(body) => visit_body(body, slots),
     }
 }
 
 /// Visit an expression: an arithmetic tree is optimized as a whole, after its opaque
 /// leaves; anything else has its children visited.
-fn visit(e: &mut MirExpr) -> usize {
+fn visit(e: &mut MirExpr, slots: &Slots) -> usize {
     if is_arith(e) {
-        visit_leaves(e) + optimize_root(e)
+        visit_leaves(e, slots) + optimize_root(e, slots)
     } else {
-        visit_children(e)
+        visit_children(e, slots)
     }
 }
 
-fn visit_leaves(e: &mut MirExpr) -> usize {
+fn visit_leaves(e: &mut MirExpr, slots: &Slots) -> usize {
     match &mut e.kind {
-        MirExprKind::Binary { left, right, .. } => visit_leaves(left) + visit_leaves(right),
-        MirExprKind::Unary { operand, .. } => visit_leaves(operand),
+        MirExprKind::Binary { left, right, .. } => visit_leaves(left, slots) + visit_leaves(right, slots),
+        MirExprKind::Unary { operand, .. } => visit_leaves(operand, slots),
         MirExprKind::IntLit(_) | MirExprKind::FloatLit(_) | MirExprKind::BoolLit(_) => 0,
-        _ => visit_children(e),
+        _ => visit_children(e, slots),
     }
 }
 
-fn visit_children(e: &mut MirExpr) -> usize {
+fn visit_children(e: &mut MirExpr, slots: &Slots) -> usize {
     match &mut e.kind {
-        MirExprKind::Call { callee, args } => visit(callee) + args.iter_mut().map(visit).sum::<usize>(),
-        MirExprKind::Block(body) => visit_body(body),
+        MirExprKind::Call { callee, args } => visit(callee, slots) + args.iter_mut().map(|a| visit(a, slots)).sum::<usize>(),
+        MirExprKind::Block(body) => visit_body(body, slots),
         MirExprKind::If { cond, then_body, else_body } => {
-            visit(cond) + visit_body(then_body) + else_body.as_mut().map_or(0, visit_body)
+            visit(cond, slots) + visit_body(then_body, slots) + else_body.as_mut().map_or(0, |b| visit_body(b, slots))
         }
-        MirExprKind::Lambda { body, .. } => visit(body),
+        // The body runs in the frame of whoever calls the lambda.
+        MirExprKind::Lambda { body, .. } => visit(body, &Slots::UNKNOWN),
         _ => 0,
     }
 }
 
 /// The `"egraph"` pass over one function. Returns the number of rule unions applied.
 pub fn egraph_fn(func: &mut MirFunction) -> usize {
-    visit_body(&mut func.body)
+    let slots = kinds::of_function(func);
+    visit_body(&mut func.body, &slots)
 }
 
 #[cfg(test)]
@@ -420,7 +386,7 @@ mod tests {
         MirExpr { kind: MirExprKind::Unary { op, operand: Box::new(x) } }
     }
     fn run(mut e: MirExpr) -> (usize, String) {
-        let n = visit(&mut e);
+        let n = visit(&mut e, &Slots::UNKNOWN);
         (n, format!("{:?}", e.kind))
     }
 
@@ -498,7 +464,7 @@ mod tests {
         let mut e = MirExpr {
             kind: MirExprKind::Call { callee: Box::new(var("print")), args: vec![b(BinOp::Mul, five.clone(), lit_i(1))] },
         };
-        assert!(visit(&mut e) > 0);
+        assert!(visit(&mut e, &Slots::UNKNOWN) > 0);
         let MirExprKind::Call { args, .. } = &e.kind else { unreachable!() };
         assert_eq!(format!("{:?}", args[0].kind), format!("{:?}", five.kind));
     }
@@ -514,7 +480,7 @@ mod tests {
 mod properties {
     use super::*;
     use cjc_egraph::Why;
-    use crate::optimize::{is_int_total, is_trivial_operand, static_kind, StaticKind};
+    use crate::optimize::{is_int_total, is_trivial_operand};
 
     /// SplitMix64, as in `cjc-repro`.
     struct Rng(u64);
@@ -541,7 +507,10 @@ mod properties {
                 0 | 1 => MirExprKind::IntLit(INTS[rng.below(INTS.len())]),
                 2 => MirExprKind::FloatLit(FLOATS[rng.below(FLOATS.len())]),
                 3 => MirExprKind::BoolLit(rng.below(2) == 0),
-                4 => MirExprKind::Var(["x", "y"][rng.below(2)].into()),
+                4 => match rng.below(5) {
+                    0 => MirExprKind::Var("x".into()),
+                    s => MirExprKind::VarLocal { name: format!("s{s}"), slot: s as u32 - 1 },
+                },
                 _ => {
                     *calls += 1;
                     let callee = MirExpr { kind: MirExprKind::Var(format!("f{calls}")) };
@@ -580,38 +549,29 @@ mod properties {
 
     /// The class id of every subtree, found by walking in `add_tree`'s order and looking
     /// each node up (opaque leaves are numbered left to right).
-    fn subtree_ids<'a>(eg: &EGraph<MOp>, e: &'a MirExpr, next_leaf: &mut u32, out: &mut Vec<(&'a MirExpr, Id)>) -> Id {
+    fn subtree_ids<'a>(eg: &EGraph<MOp>, e: &'a MirExpr, next_leaf: &mut u32, out: &mut Vec<(&'a MirExpr, Id)>, slots: &Slots) -> Id {
         let node = match &e.kind {
             MirExprKind::IntLit(n) => Node::leaf(MOp::Int(*n)),
             MirExprKind::FloatLit(x) => Node::leaf(MOp::Float(x.to_bits())),
             MirExprKind::BoolLit(b) => Node::leaf(MOp::Bool(*b)),
             MirExprKind::Binary { op, left, right } => {
-                let l = subtree_ids(eg, left, next_leaf, out);
-                let r = subtree_ids(eg, right, next_leaf, out);
+                let l = subtree_ids(eg, left, next_leaf, out, slots);
+                let r = subtree_ids(eg, right, next_leaf, out, slots);
                 Node::new(MOp::Bin(bin_code(*op)), vec![l, r])
             }
             MirExprKind::Unary { op, operand } => {
-                let x = subtree_ids(eg, operand, next_leaf, out);
+                let x = subtree_ids(eg, operand, next_leaf, out, slots);
                 Node::new(MOp::Un(un_code(*op)), vec![x])
             }
             k => {
-                let leaf = if matches!(k, MirExprKind::Var(_)) { Leaf::Var } else { Leaf::Other };
+                let leaf = if matches!(k, MirExprKind::Var(_) | MirExprKind::VarLocal { .. }) { Leaf::Var } else { Leaf::Other };
                 *next_leaf += 1;
-                Node::leaf(MOp::Opaque(*next_leaf - 1, leaf))
+                Node::leaf(MOp::Opaque(*next_leaf - 1, leaf, kinds::of_expr(e, slots)))
             }
         };
         let id = eg.lookup(&node).expect("every subtree is in the e-graph");
         out.push((e, id));
         id
-    }
-
-    fn as_kind(k: StaticKind) -> Kind {
-        match k {
-            StaticKind::Int => Kind::Int,
-            StaticKind::Float => Kind::Float,
-            StaticKind::Bool => Kind::Bool,
-            StaticKind::Unknown => Kind::Unknown,
-        }
     }
 
     fn calls_in(e: &MirExpr, out: &mut Vec<String>) {
@@ -639,6 +599,7 @@ mod properties {
     #[test]
     fn class_analyses_are_strength_reductions_before_and_after_saturation() {
         let mut rng = Rng(20261222);
+        let slots = Slots::of(&[Kind::Int, Kind::Float, Kind::Bool, Kind::Unknown]);
         let names: Vec<String> = rules().iter().map(|r| r.name.clone()).collect();
         let (mut per_rule, mut checked) = (vec![0usize; names.len()], 0usize);
         for case in 0..10_000 {
@@ -646,15 +607,15 @@ mod properties {
             let tree = gen(&mut rng, 4, &mut calls);
             let mut eg = EGraph::new();
             let mut leaves = Vec::new();
-            let root = add_tree(&mut eg, &tree, &mut leaves);
+            let root = add_tree(&mut eg, &tree, &mut leaves, &slots);
             let mut subs = Vec::new();
-            let found = subtree_ids(&eg, &tree, &mut 0, &mut subs);
+            let found = subtree_ids(&eg, &tree, &mut 0, &mut subs, &slots);
             assert_eq!(eg.find(found), eg.find(root), "case {case}");
 
             // Before saturation: each class answers exactly as strength reduction does.
             for &(t, id) in &subs {
-                assert_eq!(class_kind(&eg, id, &mut BTreeSet::new()), as_kind(static_kind(t)), "case {case}: kind of {t:?}");
-                assert_eq!(class_total(&eg, id, &mut BTreeSet::new()), is_int_total(t), "case {case}: total {t:?}");
+                assert_eq!(class_kind(&eg, id, &mut BTreeSet::new()), kinds::of_expr(t, &slots), "case {case}: kind of {t:?}");
+                assert_eq!(class_total(&eg, id, &mut BTreeSet::new()), is_int_total(t, &slots), "case {case}: total {t:?}");
                 assert_eq!(class_trivial(&eg, id), is_trivial_operand(t), "case {case}: trivial {t:?}");
                 checked += 1;
             }
@@ -671,14 +632,14 @@ mod properties {
                     let x = eg.find(subst["x"]);
                     let ts: Vec<&MirExpr> = subs.iter().filter(|(_, id)| eg.find(*id) == x).map(|(t, _)| *t).collect();
                     let sr = |t: &MirExpr| -> bool {
-                        let k = static_kind(t);
+                        let k = kinds::of_expr(t, &slots);
                         match rule.name.split(' ').next().unwrap() {
-                            "R1" => k == StaticKind::Int,
+                            "R1" => k == Kind::Int,
                             "R2" | "R4" | "R6" | "R14" => k.is_numeric(),
-                            "R3" | "R5" | "R7" => k == StaticKind::Float,
-                            "R8" => is_int_total(t),
+                            "R3" | "R5" | "R7" => k == Kind::Float,
+                            "R8" => is_int_total(t, &slots),
                             "R9" => k.is_numeric() && is_trivial_operand(t),
-                            "R10" | "R12" | "R15" => k == StaticKind::Bool,
+                            "R10" | "R12" | "R15" => k == Kind::Bool,
                             "R11" | "R13" => true,
                             other => panic!("rule {other} has no predicate here"),
                         }
@@ -702,11 +663,11 @@ mod properties {
                 assert!(kinds.len() <= 1, "case {case}: class {id:?} has kinds {kinds:?}");
             }
             for &(t, id) in &subs {
-                let k = static_kind(t);
-                if k != StaticKind::Unknown {
-                    assert_eq!(class_kind(&eg, id, &mut BTreeSet::new()), as_kind(k), "case {case}: {t:?}");
+                let k = kinds::of_expr(t, &slots);
+                if k != Kind::Unknown {
+                    assert_eq!(class_kind(&eg, id, &mut BTreeSet::new()), k, "case {case}: {t:?}");
                 }
-                if is_int_total(t) {
+                if is_int_total(t, &slots) {
                     assert!(class_total(&eg, id, &mut BTreeSet::new()), "case {case}: {t:?}");
                 }
             }
@@ -715,10 +676,10 @@ mod properties {
             // reordered; one may be dropped only behind `&&`/`||` (R11, R13), where the
             // runtime would not have evaluated it either.
             let mut out = tree.clone();
-            visit(&mut out);
-            let k = static_kind(&tree);
-            if k != StaticKind::Unknown {
-                assert_eq!(static_kind(&out), k, "case {case}");
+            visit(&mut out, &slots);
+            let k = kinds::of_expr(&tree, &slots);
+            if k != Kind::Unknown {
+                assert_eq!(kinds::of_expr(&out, &slots), k, "case {case}");
             }
             let (mut before, mut after) = (Vec::new(), Vec::new());
             calls_in(&tree, &mut before);
@@ -740,7 +701,7 @@ mod properties {
     /// Saturate `e`'s e-graph; returns it with the root and the extracted tree.
     fn saturated(e: &MirExpr) -> (EGraph<MOp>, Id, RecExpr<MOp>) {
         let mut eg = EGraph::new();
-        let root = add_tree(&mut eg, e, &mut Vec::new());
+        let root = add_tree(&mut eg, e, &mut Vec::new(), &Slots::UNKNOWN);
         saturate(&mut eg, &rules(), Limits::default());
         let (_, best) = extract(&eg, root, &MirCost);
         (eg, root, best)
@@ -754,7 +715,7 @@ mod properties {
             MOp::Int(v) => v.to_string(),
             MOp::Float(b) => format!("{:?}", f64::from_bits(*b)),
             MOp::Bool(b) => b.to_string(),
-            MOp::Opaque(k, _) => format!("leaf{k}"),
+            MOp::Opaque(k, ..) => format!("leaf{k}"),
             MOp::Un(c) => format!("{:?}({})", UNOPS[*c as usize], kid(0)),
             MOp::Bin(c) => format!("{:?}({}, {})", BINOPS[*c as usize], kid(0), kid(1)),
         }

@@ -114,6 +114,9 @@ Each step ends with a stop, a journal entry, planted mistakes that the tests mus
 - **The main test is the prototype's check:** a test mode compares every inferred kind with the real value, over the corpus and the fuzzer's programs.
 - Let the ordinary rewrites use the unchecked table. Expected gain: close to none; it removes the reason for "unknown".
 - **Learning gate: you write the kind of `a op b`,** about 10 lines. The interesting part is what must stay unknown.
+- **Done 2026-12-26 (journal 0078, ADR-0068).** 0 wrong kinds in 2.2 billion comparisons. The rewrites use a third, smaller view: one function alone, without the results of calls, because a pass may be given a
+  function without its program. The two tables above exist and are checked, but nothing uses them before step 3.
+- **Found on the way:** capture-free lambdas gave wrong results with `--mir-opt` (journal 0077). Fixed, because the analysis depends on it.
 
 ### Step 3: prototype mixed register code, then decide
 - A register holds either a raw number, as today, or a `Value` of unknown kind. Known kinds use today's instructions. Unknown ones call the interpreter's own

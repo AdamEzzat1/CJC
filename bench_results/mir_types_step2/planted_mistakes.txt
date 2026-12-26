@@ -1,0 +1,16 @@
+Planted mistake (mistakes.py, MUT=n) | failing tests in tests/test_mir_kinds.rs; 0 is the unchanged code
+0 | 
+1 | operators_give_the_kind_that_is_inferred 
+2 | operators_give_the_kind_that_is_inferred 
+3 | operators_give_the_kind_that_is_inferred 
+4 | a_variable_has_the_kind_of_everything_stored_in_it a_global_is_never_checked hidden_assignments_are_found 
+5 | a_pattern_variable_is_unknown 
+6 | a_global_is_never_checked 
+7 | an_annotation_is_not_believed 
+8 | an_annotation_is_not_believed a_global_is_never_checked a_rewrite_needs_a_proof_and_not_an_annotation a_variable_has_the_kind_of_everything_stored_in_it recursion_defaults_and_variadics 
+9 | a_function_or_variable_hides_a_builtin 
+10 | an_if_without_else_may_have_no_value 
+11 | hidden_assignments_are_found 
+12 | rewrites_on_variables_keep_the_result 
+13 | rewrites_on_variables_keep_the_result 
+14 | builtins_return_what_the_table_says 

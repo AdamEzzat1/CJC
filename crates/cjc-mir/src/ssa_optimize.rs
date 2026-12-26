@@ -23,6 +23,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::kinds::{Kind, Slots};
 use crate::cfg::{CfgStmt, MirCfg, Terminator};
 use crate::ssa::SsaForm;
 use crate::{MirExpr, MirExprKind};
@@ -619,6 +620,11 @@ fn is_one(kind: &MirExprKind) -> bool {
         || matches!(kind, MirExprKind::FloatLit(v) if *v == 1.0)
 }
 
+/// SSA renames variables, so the kinds of slots do not apply here.
+fn static_kind(e: &MirExpr) -> Kind {
+    crate::kinds::of_expr(e, &Slots::UNKNOWN)
+}
+
 /// True if `x op lit` evaluates to exactly `x` — same type AND same bits —
 /// for every value `x` can have per [`crate::optimize::static_kind`]. MIR is
 /// untyped, so an `Unknown` `x` (e.g. a variable holding a String) never
@@ -631,22 +637,21 @@ fn is_one(kind: &MirExprKind) -> bool {
 /// - `x * 1`, `x / 1`: Int or Float with an Int `1`; a Float `1.0` would
 ///   turn an Int `x` into a Float.
 fn is_exact_identity(op: BinOp, x: &MirExpr, lit: &MirExprKind) -> bool {
-    use crate::optimize::{static_kind, StaticKind};
     let k = static_kind(x);
     match (op, lit) {
-        (BinOp::Add, MirExprKind::IntLit(0)) => k == StaticKind::Int,
+        (BinOp::Add, MirExprKind::IntLit(0)) => k == Kind::Int,
         (BinOp::Sub, MirExprKind::IntLit(0)) => k.is_numeric(),
         (BinOp::Sub, MirExprKind::FloatLit(v)) if *v == 0.0 && v.is_sign_positive() => {
-            k == StaticKind::Float
+            k == Kind::Float
         }
         (BinOp::Mul | BinOp::Div, MirExprKind::IntLit(1)) => k.is_numeric(),
-        (BinOp::Mul | BinOp::Div, MirExprKind::FloatLit(v)) if *v == 1.0 => k == StaticKind::Float,
+        (BinOp::Mul | BinOp::Div, MirExprKind::FloatLit(v)) if *v == 1.0 => k == Kind::Float,
         _ => false,
     }
 }
 
 fn is_bool(expr: &MirExpr) -> bool {
-    crate::optimize::static_kind(expr) == crate::optimize::StaticKind::Bool
+    static_kind(expr) == Kind::Bool
 }
 
 fn try_strength_reduce(expr: &MirExpr) -> Option<MirExpr> {
@@ -675,12 +680,12 @@ fn try_strength_reduce(expr: &MirExpr) -> Option<MirExpr> {
                 // certainly an Int (see `optimize::is_int_total`).
                 BinOp::Mul => {
                     if matches!(right.kind, MirExprKind::IntLit(0))
-                        && crate::optimize::is_int_total(left)
+                        && crate::optimize::is_int_total(left, &Slots::UNKNOWN)
                     {
                         return Some(MirExpr { kind: MirExprKind::IntLit(0) });
                     }
                     if matches!(left.kind, MirExprKind::IntLit(0))
-                        && crate::optimize::is_int_total(right)
+                        && crate::optimize::is_int_total(right, &Slots::UNKNOWN)
                     {
                         return Some(MirExpr { kind: MirExprKind::IntLit(0) });
                     }
@@ -735,7 +740,7 @@ fn try_strength_reduce(expr: &MirExpr) -> Option<MirExpr> {
         // it exact even for i64::MIN); `-` on other types is a runtime error.
         MirExprKind::Unary { op: UnaryOp::Neg, operand } => {
             if let MirExprKind::Unary { op: UnaryOp::Neg, operand: inner } = &operand.kind {
-                if crate::optimize::static_kind(inner).is_numeric() {
+                if static_kind(inner).is_numeric() {
                     return Some((**inner).clone());
                 }
             }

@@ -83,3 +83,5 @@ not copied, and an interview version that serves as the answer key for the learn
 | [0074](0074-rule-search.md) | a search for rewrite rules, and why none was added | 2026-12-25 | C-96 |
 | [0075](0075-adopting-the-formulas.md) | adopting the formulas the search found: GELU, SiLU's slope, `mish` | 2026-12-25 | C-97 |
 | [0076](0076-the-label-that-blocked-register-code.md) | one line kept a function out of register code, and why no test saw it | 2026-12-26 | C-98 |
+| [0077](0077-two-lambdas-one-name.md) | with `--mir-opt`, two lambdas could become one, and a lambda could overwrite its caller's variable | 2026-12-26 | C-99 |
+| [0078](0078-kinds-in-mir.md) | MIR knows what a variable holds, checked against 2.2 billion real values | 2026-12-26 | C-100 |

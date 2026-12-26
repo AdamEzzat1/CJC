@@ -132,6 +132,8 @@ cjc-locke.workspace = true
 cjc-detcheck = { path = "tools/cjc-detcheck" }
 bolero = "0.13.4"
 proptest = "1"
+# MIR types step 2 (tests/test_mir_kinds.rs): the checker is not in a normal build.
+cjc-mir-exec = { workspace = true, features = ["kind-check"] }
 # Phase 4 step 5: e-graph property tests (tests/egraph_properties.rs).
 cjc-egraph.workspace = true
 tempfile = "3"

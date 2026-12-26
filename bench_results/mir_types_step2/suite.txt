@@ -1,0 +1,6 @@
+Full suite, 2026-12-26, on the committed code
+lane H exit 0 06:17:14
+lane R exit 0 06:18:38
+lane doc exit 0 06:18:54
+done 06:18:54
+13065 passed, 0 failed, 125 ignored
