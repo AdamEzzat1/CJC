@@ -274,6 +274,13 @@ fn collect_calls_expr(expr: &MirExpr, in_nogc_block: bool, info: &mut FnCallInfo
                 collect_calls_expr(f, in_nogc_block, info);
             }
         }
+        // A lifted lambda is still part of the function that creates it, called or not.
+        MirExprKind::Var(name) if name.contains(crate::LAMBDA_NAME) => {
+            info.direct_calls.insert(name.clone());
+            if in_nogc_block {
+                info.nogc_block_calls.push(name.clone());
+            }
+        }
         // Leaves: no sub-expressions
         MirExprKind::IntLit(_)
         | MirExprKind::FloatLit(_)

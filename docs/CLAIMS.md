@@ -868,4 +868,4 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **Verdict:** SUPPORTED · ENFORCED (journal 0078, ADR-0068; `tests/test_mir_kinds.rs`, `cjc-difffuzz kinds`)
 - **As tested:** 2.2 billion comparisons over 208 programs of this repository and 3.1 million over 1,500 generated ones, 0 wrong; 14 of 14 planted mistakes caught.
 - **Scope:** not covered: 5 PINN programs that take longer than 25 s. A test result, not a proof. It holds for a program that runs by itself, not across lines of a REPL.
-- **Speed:** none claimed; none measured (ratio 1.000).
+- **Speed:** none claimed; an interpreted loop is as fast as before (ratio 0.997). The first number, 1.000, came from comparing a build with itself (journal 0077).

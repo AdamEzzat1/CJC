@@ -34,7 +34,7 @@ The third has another cause. Merging modules renames each function to `module::n
 Both kinds of lambda are now lifted by the same function, `HirToMir::lift_lambda`. Each has its own name and its own frame. In an imported module the name gets the prefix of the module when it is
 made, so the definition and the use agree.
 
-**Results change** for programs that had the problem. No program in this repository does: of 218 run before and after, 17 print something else, and those print timings and differ from run to run anyway.
+**Results change** for programs that had the problem. No program in this repository does: of 219 run before and after, 17 print something else, and those print timings and differ from run to run anyway.
 
 ## How it was found
 
@@ -45,8 +45,24 @@ The third was found by the full suite. An old test has a capture-free lambda in 
 ## Checks
 
 - Three new tests. Two compare eval, MIR and optimized MIR, one compares both executors on two modules. The old build prints the wrong values above.
-- The NoGC verifier gives the same answers as before on four programs with lambdas.
+- The NoGC verifier gives the same answers as before on four programs with lambdas, after the correction below.
 - Full suite: 13,065 passed, 0 failed, 125 ignored.
+
+## Correction, the same day
+
+The comparisons with the old build, as first committed (`3d67ada`), were worthless. I had built the package `cjc-cli`, whose binary is `cjc.exe`, and then copied `cjcl.exe`, which was still an earlier build. "Old" and "new" were the
+same file, so they agreed on everything. I noticed when the next prototype did not produce the file I expected.
+
+Repeated with builds of the two commits, and a script that refuses two equal binaries:
+
+- **Programs:** as reported. 202 of 219 print the same, 17 print timings and differ from themselves.
+- **NoGC: wrong.** The verifier had become less strict. `nogc fn f(..) { let g = |x: i64| { gc_alloc("a"); x }; .. }` was rejected before and passed after, because the body of `g` was no longer inside `f`. In the four programs a function that *calls*
+  such a lambda was still rejected. Now a lifted lambda counts as part of the function that creates it, as before; `a_nogc_function_may_not_create_a_lambda_that_allocates` tests it.
+- **Speed:** see journal 0078.
+
+Full suite with the correction: 13,066 passed, 0 failed, 125 ignored.
+
+A comparison that finds no difference needs a check that it could have found one.
 
 ## Limits
 

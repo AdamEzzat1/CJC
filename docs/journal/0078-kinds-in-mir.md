@@ -51,7 +51,7 @@ Each program ran three times: plain, after the default passes and after the e-gr
 - 7,500 numeric and 1,400 mixed generated programs: no disagreement between the executors.
 - Full suite: 13,065 passed, 0 failed, 125 ignored.
 
-**Speed:** no change, as expected. An interpreted loop: median ratio new to old 1.000 over 30 pairs (0.934 to 1.236), control 0.994. The checker is behind a Cargo feature and not in `cjcl`.
+**Speed:** no change, as expected. An interpreted loop: median ratio old to new 0.997 over 24 rounds (0.895 to 1.189), control 0.987. A loop that calls a lambda: 1.21 times faster (1.11 to 1.53), control 1.00, because lifted lambdas use slots. (Corrected: the first measurement compared a build with itself, journal 0077.) The checker is behind a Cargo feature and not in `cjcl`.
 
 ## What went wrong on the way
 

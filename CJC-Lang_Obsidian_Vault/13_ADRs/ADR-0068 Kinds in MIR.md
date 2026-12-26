@@ -41,11 +41,11 @@ Parameters and calls are unknown to them. So optimizing a function alone gives t
 46 are listed. A builtin that can return `NA` must not be. Each entry is tested by calling the builtin.
 
 ### D6: Lambdas without captures are lifted
-A slot must have one owner. Such lambdas broke that and gave wrong results (journal 0077).
+A slot must have one owner. Such lambdas broke that and gave wrong results (journal 0077). The NoGC verifier still counts a lifted lambda as part of the function that creates it.
 
 ## Measured cost
 
-An interpreted loop, 30 interleaved pairs, release build without LTO, Windows 11, 2026-12-26: ratio new to old 1.000 (0.934 to 1.236), control 0.994 (0.874 to 1.519). No speed-up either.
+24 interleaved rounds, release build without LTO, Windows 11, 2026-12-26, ratio old to new: an interpreted loop 0.997 (0.895 to 1.189), control 0.987; a loop that calls a lambda 1.21 (1.11 to 1.53), control 1.00. (Corrected the same day: the first numbers compared a build with itself, journal 0077.)
 
 ## Consequences
 

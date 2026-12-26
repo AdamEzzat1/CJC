@@ -560,6 +560,9 @@ pub enum MirPattern {
 
 use cjc_hir::*;
 
+/// In the name of every lifted lambda, after the prefix of its module.
+pub(crate) const LAMBDA_NAME: &str = "__closure_";
+
 /// Lowers HIR into MIR.
 ///
 /// Performs a single-pass traversal of the [`HirProgram`], converting each
@@ -648,7 +651,7 @@ impl HirToMir {
     }
 
     fn fresh_lambda_name(&mut self) -> String {
-        let name = format!("{}__closure_{}", self.lambda_prefix, self.next_lambda_id);
+        let name = format!("{}{LAMBDA_NAME}{}", self.lambda_prefix, self.next_lambda_id);
         self.next_lambda_id += 1;
         name
     }

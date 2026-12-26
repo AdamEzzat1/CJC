@@ -366,3 +366,17 @@ fn a_local_of_a_lambda_does_not_overwrite_its_callers() {
         &["keep", "me", "11"],
     );
 }
+
+/// A lambda belongs to the function that creates it, whether or not it captures or is called.
+#[test]
+fn a_nogc_function_may_not_create_a_lambda_that_allocates() {
+    let verify = |body: &str| {
+        let src = format!("nogc fn f(n: i64) -> i64 {{ {body} return n; }}\nf(1);");
+        cjc_mir_exec::verify_nogc(&parse(&src)).is_ok()
+    };
+    assert!(verify("let g = |x: i64| x + 1;"));
+    assert!(!verify("let g = |x: i64| { gc_alloc(\"a\"); x };"));
+    assert!(!verify("let g = |x: i64| { let h = |y: i64| { gc_alloc(\"a\"); y }; x };"));
+    let block = "fn f(n: i64) -> i64 { nogc { let g = |x: i64| { gc_alloc(\"a\"); x }; } return n; }\nf(1);";
+    assert!(cjc_mir_exec::verify_nogc(&parse(block)).is_err());
+}
