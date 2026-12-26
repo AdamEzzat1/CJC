@@ -1,0 +1,51 @@
+bench_100k.cjcl                               main                         
+bench_1m.cjcl                                 main                         
+arr4000.cjcl                                  f                            index_write
+arr8000.cjcl                                  f                            index_write
+array_writes.cjcl                             run                          index_write
+h_addzero.cjcl                                main                         
+h_axis.cjcl                                   main                         
+h_read.cjcl                                   main                         
+h_self.cjcl                                   main                         
+h_shadow.cjcl                                 main                         
+stats.cjcl                                    mean                         decorator
+demo3_pipeline.cjcl                           forward                      
+p3_svd_small_sigma.cjcl                       main                         match
+p7_bisect_stub.cjcl                           main                         
+02_rnn_sequence.cjcl                          main                         match
+03_cnn1d_signal.cjcl                          main                         
+04_cnn2d_image.cjcl                           main                         
+05_transformer_attention.cjcl                 main                         
+pinn_allen_cahn_1d.cjcl                       main                         
+pinn_burgers_1d.cjcl                          main                         
+pinn_heat_1d.cjcl                             main                         
+pinn_kdv_1d.cjcl                              main                         
+pinn_wave_1d.cjcl                             main                         
+closure.cjcl                                  apply                        
+closure.cjcl                                  main                         
+struct_def.cjcl                               main                         struct
+tfim_ground_state.cjcl                        main                         match
+dist.cjcl                                     norm_logpdf                  
+dist.cjcl                                     lognorm_pdf                  
+nested.cjcl                                   f                            match
+recursive.cjcl                                sum                          match
+recursive.cjcl                                len                          match
+results.cjcl                                  safe_div                     enum
+results.cjcl                                  show                         match
+tuple_variants.cjcl                           area                         match
+unit_variants.cjcl                            code                         match
+tuple_ops.cjcl                                main                         match,tuple
+byte_strings.cjcl                             main                         
+basic_closure.cjcl                            apply                        
+basic_closure.cjcl                            main                         
+lambda_expr.cjcl                              apply                        
+lambda_expr.cjcl                              main                         
+option_basic.cjcl                             maybe_double                 enum
+basic_match.cjcl                              classify                     match
+basic_match.cjcl                              main                         regex
+regex_variables.cjcl                          has_digits                   regex
+regex_variables.cjcl                          main                         regex
+basic_struct.cjcl                             main                         struct
+tidy_empty_df.cjcl                            main                         
+tidy_filter_select.cjcl                       main                         
+tidy_pipeline.cjcl                            main                         

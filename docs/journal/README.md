@@ -87,3 +87,4 @@ not copied, and an interview version that serves as the answer key for the learn
 | [0078](0078-kinds-in-mir.md) | MIR knows what a variable holds, checked against 2.2 billion real values | 2026-12-26 | C-100 |
 | [0079](0079-register-code-with-arrays.md) | a prototype: register code for functions with arrays, 6.7 times faster on the PINN example | 2026-12-26 | C-101 |
 | [0080](0080-one-register-code.md) | one register code for numbers, arrays, tensors and strings; 8.6 times faster on the PINN example | 2026-12-26 | C-102 |
+| [0081](0081-method-calls-in-register-code.md) | method calls in register code; 1.7 times faster on the reinforcement learning example | 2026-12-26 | C-103 |

@@ -880,3 +880,8 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **Verdict:** SUPPORTED (journal 0080, ADR-0069, `bench_results/mir_types_step4a/`)
 - **As tested:** `examples/08_pinn_heat_equation.cjcl` 1763 to 200 ms, ratio 8.6 (6.4 to 9.3), control 1.00. No measurable slowdown on numeric code or on six tensor and example programs. Same output on 202 programs of the repository, 45 edge cases and 149,397 runs of generated programs; 15 of 15 planted mistakes caught.
 - **Scope:** `--mir-opt` only. One program with this gain; one that spends its time inside tensor builtins gains nothing. Release build, one machine. A test result, not a proof. 17 programs print timings and could not be compared; 5 slow PINN programs were left out.
+
+### C-103 "With `--mir-opt`, functions with method calls run as register code, with the same results; the reinforcement learning example is 1.7 times faster than before"
+- **Verdict:** SUPPORTED (journal 0081, ADR-0069, `bench_results/mir_types_step4b/`)
+- **As tested:** `examples/06_reinforcement_learning.cjcl` 57 to 34 ms, ratio 1.7 (1.3 to 2.1), control 1.00. No measurable slowdown on ten other programs, on a busy machine: a few percent would not be seen. Same output on 202 programs of the repository and 149,346 runs of generated programs; 23 of 23 planted mistakes caught.
+- **Scope:** `--mir-opt` only, compared with step 4a. Release build, one machine. Programs whose time is inside the methods gain less. A test result, not a proof.

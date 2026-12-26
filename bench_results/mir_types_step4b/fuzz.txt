@@ -1,0 +1,2 @@
+cjc-difffuzz values, 5 runs of 5,000 seeds from 51000000, 52000000, ... 55000000: 149,346 runs, 41,861 of 41,861 functions compiled, 0 disagreements
+cjc-difffuzz numeric, seeds 900000..906000: 35,934 runs, 11,978 of 11,978 functions compiled, 0 disagreements

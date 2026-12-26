@@ -1,0 +1,8 @@
+fn run(n: i64) -> f64 {
+    let t = Tensor.from_vec([1.0, 2.0, 3.0], [3]);
+    let s = 0.0;
+    let i = 0;
+    while i < n && s >= 0.0 { s = s + t.sum() * 0.5; if i % 2 == 0 && t.len() > 2 { s = s - 1.0; } i = i + 1; }
+    s
+}
+fn main() { print(run(300000)); }

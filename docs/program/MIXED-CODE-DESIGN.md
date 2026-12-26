@@ -85,6 +85,8 @@ Each ends with a stop, a journal entry, planted mistakes that the tests must cat
 - **Gate:** at least 5 times faster on the PINN example. No slowdown beyond noise on the numeric loop, on `fib`, and on the tensor programs. Compiling takes under 1 ms for the PINN example.
 
 ### 4b: method calls
+**Done 2026-12-26** (journal 0081): `06_reinforcement_learning.cjcl` 1.7 times faster than after 4a, 308 of 571 functions compiled. Added to the design: `&&`, `||` and several indices with values of unknown kind.
+
 - D8, with the in-place `t = t.set(..)`.
 - **Gate:** the 55 functions that only method calls hold back are compiled; `t.set` in a loop stays O(1) per write; a clear speed-up on `06_reinforcement_learning.cjcl` (938,000 steps in one function). If that program does not gain, say so and keep 4b only if nothing gets slower.
 

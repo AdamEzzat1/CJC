@@ -1,0 +1,4 @@
+08_pinn_heat_equation.cjcl         peak memory old     2.3 MB new     2.3 MB
+set1.cjcl                          peak memory old     4.7 MB new     4.7 MB
+06_reinforcement_learning.cjcl     peak memory old     1.9 MB new     1.9 MB
+bench_transformer_throughput.cjcl  peak memory old    19.8 MB new    19.8 MB

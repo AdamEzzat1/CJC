@@ -212,6 +212,17 @@ fn a_pop_or_reverse_does_not_copy_the_array() {
 }
 
 #[test]
+fn a_write_does_not_copy_the_tensor() {
+    let setup = "let mut t: Any = Tensor.ones([5000]);";
+    // In the second, the receiver of `len` is a temporary, which must not keep the tensor shared.
+    for body in ["t = t.set([i], 2.0);", "let n = [i, i, i, i, (if i < 0 { 1 } else { t }).len()]; t = t.set([i], 2.0);"] {
+        for (count, bytes) in per_turn(setup, body, 1024) {
+            assert!(bytes < 2000.0, "{body}: {count} allocations, {bytes} bytes");
+        }
+    }
+}
+
+#[test]
 fn a_method_call_allocates_no_name() {
     let setup = "let t: Any = Tensor.ones([2]); let mut n = 0;";
     let base = per_turn(setup, "n = i;", 64);

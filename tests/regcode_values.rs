@@ -306,6 +306,160 @@ fn edge_cases() {
     });
 }
 
+/// Method calls. `f` is compiled in each.
+const METHODS: &[(&str, &str)] = &[
+    (
+        "the arguments run before the receiver",
+        r#"fn say(x: Any, s: str) -> Any { print(s); x }
+           fn f(t: Any) -> Any { say(t, "receiver").get(say([1], "argument")) }
+           print(f(Tensor.from_vec([1.5, 2.5], [2])));"#,
+    ),
+    (
+        "the receiver assigns an argument",
+        r#"fn f(t: Any, n: i64) -> Any { let i = [0]; (if n > 0 { i = [1]; t } else { t }).get(i) }
+           let t = Tensor.from_vec([1.5, 2.5], [2]); print(f(t, 0), f(t, 1));"#,
+    ),
+    (
+        "the receiver assigns what was read before the call",
+        r#"fn f(t: Any, n: i64) -> Any { [n + (if n > 0 { n = 10; t } else { t }).len(), n] }
+           print(f(Tensor.ones([3]), 0), f(Tensor.ones([3]), 1));
+           fn g(t: Any, a: Any) -> Any { [a, (if len(a) == 1 { a = [7, 8]; t } else { t }).sum(), a] } print(g(Tensor.ones([3]), [1]));"#,
+    ),
+    (
+        "an argument assigns the receiver",
+        r#"fn f(t: Any, u: Any, n: i64) -> Any { t.get(if n > 0 { t = u; [1] } else { [0] }) }
+           let t = Tensor.ones([2]); print(f(t, t * 3.0, 0), f(t, t * 3.0, 1));"#,
+    ),
+    (
+        "temporary receivers",
+        r#"fn f(t: Any) -> Any { let s = (t * 2.0).sum() + (t + t).mean(); [s, (-t).abs().max(), t.len()] }
+           print(f(Tensor.from_vec([1.0, 2.0, 4.0], [3])));"#,
+    ),
+    (
+        "methods of structs, that call and print",
+        r#"struct Point { x: i64 }
+           impl Point {
+               fn next(self: Point) -> i64 { print("next"); self.x + 1 }
+               fn far(self: Point, n: i64) -> i64 { if n == 0 { self.next() } else { 1 + self.far(n - 1) } }
+           }
+           fn f(p: Any, n: i64) -> Any { p.next(); let a = p.far(n); return p.far(a); }
+           print(f(Point { x: 3 }, 4)); print(f(Point { x: 3 }, 70));"#,
+    ),
+    ("an unknown method", r#"fn f(t: Any) -> Any { print("before"); t.nothing(print("argument")) } f(Tensor.ones([1]));"#),
+    ("a method of a number", r#"fn f(t: Any) -> Any { let x = 1.5; x.sum() } f(1);"#),
+    ("a method of nothing", r#"fn f(t: Any) -> Any { let x = print("x"); x.sum() } f(1);"#),
+    ("a method of NA", r#"fn f(t: Any) -> Any { let x = NA; x.sum() } f(1);"#),
+    ("the result as a condition", r#"fn f(t: Any) -> Any { if t.sum() { 1 } else { 2 } } f(Tensor.ones([1]));"#),
+    (
+        "the result is not what is declared",
+        r#"fn f(t: Any) -> f64 { t.len() } fn g(t: Any) -> f64 { f(t) / 2 } print(g(Tensor.ones([3])));"#,
+    ),
+    (
+        "set in a loop",
+        r#"fn f(t: Any, n: i64) -> Any { let i = 0; while i < n { t = t.set([i], i * 0.5); i = i + 1; } t }
+           let t = Tensor.ones([4]); print(f(t, 3)); print(t);"#,
+    ),
+    (
+        "set leaves other handles alone",
+        r#"fn f(t: Any) -> Any { let u = t; let a = [t]; t = t.set([0], 7); u = u.set([1], 8); [t, u, a] }
+           let t = Tensor.ones([2]); print(f(t)); print(t);"#,
+    ),
+    (
+        "set into another variable",
+        "fn f(t: Any) -> Any { let u = t.set([0], 7); let t = u.set([1], 8); [t, u] } print(f(Tensor.ones([2])));",
+    ),
+    (
+        "an argument of set assigns the tensor",
+        r#"fn f(t: Any, u: Any, n: i64) -> Any { t = t.set([0], if n > 0 { t = u; 5.0 } else { 6.0 }); t }
+           let t = Tensor.ones([2]); let u = t * 2.0; print(f(t, u, 0), f(t, u, 1), t, u);
+           print(f(t, "text", 1));"#,
+    ),
+    (
+        "set reads the tensor",
+        "fn f(t: Any) -> Any { t = t.set([0], t.sum() + t.get([1])); t } print(f(Tensor.ones([3])));",
+    ),
+    (
+        "several indices of unknown kind",
+        r#"fn say(x: Any) -> Any { print(x); x }
+           fn f(t: Any, i: Any, j: Any) -> Any { let a = t[i, j] + t[say(i), t.len() - 3]; a + t[i, (if i == 1 { i = 0; 1 } else { 0 })] }
+           let t = Tensor.from_vec([1.0, 2.0, 4.0, 8.0], [2, 2]); print(f(t, 1, 0)); print(f(t, 0, 1));"#,
+    ),
+    (
+        "an index that is no integer stops the next one",
+        r#"fn say(x: Any) -> Any { print(x); x } fn f(t: Any) -> Any { t[say(0), say(1.5), say(2)] } f(Tensor.ones([2, 2, 3]));"#,
+    ),
+    ("set outside", r#"fn f(t: Any) -> Any { print("before"); t = t.set([5], 1.0); t } f(Tensor.ones([2]));"#),
+    ("set of a text", r#"fn f(t: Any) -> Any { t = t.set([0], "x"); t } f(Tensor.ones([2]));"#),
+    ("set with one argument", r#"fn f(t: Any) -> Any { t = t.set(print("argument")); t } f(Tensor.ones([2]));"#),
+    ("set on an array", r#"fn f(t: Any) -> Any { t = t.set(print("argument"), 1); t } f([1, 2]);"#),
+    (
+        "a set method of a struct",
+        r#"struct Box { x: i64 }
+           impl Box { fn set(self: Box, x: i64, y: i64) -> Any { print("own set"); Box { x: self.x + x * y } } }
+           fn f(b: Any) -> Any { b = b.set(2, 3); b = b.set(4, 5); b } print(f(Box { x: 1 }).x);"#,
+    ),
+];
+
+#[test]
+fn method_calls() {
+    with_deep_stack(|| {
+        let mut errors = Vec::new();
+        for (name, src) in METHODS {
+            let out = check(src, &["f"]);
+            assert!(!out.is_empty(), "{name}: no output");
+            errors.extend(out.last().filter(|e| e.starts_with("error")).map(|e| format!("{name}: {e}")));
+        }
+        // Each fails where it should, not because of a mistake in the program.
+        assert_eq!(errors.len(), 12, "{errors:#?}");
+        // Deep. A debug build of the interpreter does not get to the default limit of 10,000.
+        let src = "struct P { x: i64 } impl P { fn down(self: P, n: i64) -> i64 { if n == 0 { 0 } else { 1 + self.down(n - 1) } } }
+                   fn f(p: Any, n: i64) -> Any { p.down(n) } print(f(P { x: 1 }, 900)); print(f(P { x: 1 }, 1001));";
+        let out = check_at(src, &["f"], 1000);
+        assert!(out[0] == "900" && out[1].contains("E8003"), "{out:?}");
+    });
+}
+
+/// `&&` and `||` where a side may be `NA` or something that is no `Bool`.
+#[test]
+fn logic_of_unknown_values() {
+    let values = ["true", "false", "NA", "1", "print(3)"];
+    for op in ["&&", "||"] {
+        for a in values {
+            for b in values {
+                let src = format!(
+                    "fn say(x: Any, s: str) -> Any {{ print(s); x }}
+                     fn f(a: Any, b: Any) -> Any {{ let c = say(a, \"left\") {op} say(b, \"right\"); c }}
+                     fn g(a: Any, b: Any, x: bool) -> Any {{ a = (a {op} (if x {{ a = b; b }} else {{ b }})); [a, x {op} a, a {op} x] }}
+                     fn h(a: Any, b: Any) -> Any {{ let n = 0; while n < 3 && (a {op} b) {{ n = n + 1; }} n }}"
+                );
+                for call in ["f(A, B)", "g(A, B, true)", "g(A, B, false)", "h(A, B)"] {
+                    let call = call.replace('A', a).replace('B', b);
+                    check(&format!("{src}\nprint({call});"), &["say", "f", "g", "h"]);
+                }
+            }
+        }
+    }
+}
+
+/// `x.m` may be a function or builtin although `x` is a variable; that one wins.
+#[test]
+fn a_function_wins_over_a_method_of_the_same_name() {
+    for f in [
+        "fn f(a: Any) -> Any { let Tensor = a; Tensor.ones([2]) }",
+        "fn f(Point: Any) -> Any { Point.twice(4) }",
+        "fn f(Point: Any) -> Any { Point = Point.set(4, 5); Point }",
+    ] {
+        let src = format!(
+            "struct Point {{ x: i64 }}
+             impl Point {{ fn twice(n: i64) -> i64 {{ n * 2 }} fn set(n: i64, m: i64) -> i64 {{ n * m }} }}
+             {f}
+             print(f(Tensor.ones([3])));"
+        );
+        let out = check(&src, &[]);
+        assert!(!out[0].starts_with("error"), "{f}: {out:?}");
+    }
+}
+
 #[test]
 fn a_tail_call_inside_a_direct_call_returns_to_its_caller() {
     // `outer` calls `mid` directly. `mid` ends in a call of `slow`, which only the interpreter
@@ -339,6 +493,17 @@ fn nested_calls_are_counted_across_both_kinds_of_code() {
     for m in 5..15 {
         let out = check_at(&deep.replace('M', &m.to_string()), &["rec"], 20);
         assert_eq!(out[0].contains("E8003"), 10 + m > 20, "{m}: {out:?}");
+    }
+    // Direct calls first, then a method or a function that the interpreter runs.
+    let deep = "struct P { x: i64 } impl P { fn down(self: P, m: Any) -> i64 { match m { 0 => 0, _ => 1 + self.down(m - 1) } } }
+         fn slow(m: Any) -> i64 { match m { 0 => 0, _ => 1 + slow(m - 1) } }
+         fn rec(p: Any, n: i64, m: Any) -> i64 { if n == 0 { let r = CALL; return r; } let r = rec(p, n - 1, m); r + 1 }
+         print(rec(P { x: 1 }, 9, M));";
+    for call in ["p.down(m)", "slow(m)"] {
+        for m in 5..15 {
+            let out = check_at(&deep.replace("CALL", call).replace('M', &m.to_string()), &["rec"], 20);
+            assert_eq!(out[0].contains("E8003"), 11 + m > 20, "{call} {m}: {out:?}");
+        }
     }
     // After an error the count starts again.
     let mut exec = MirExecutor::new(42);

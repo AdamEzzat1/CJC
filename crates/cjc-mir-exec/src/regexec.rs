@@ -446,6 +446,10 @@ impl MirExecutor {
                 release(v, i.b, f);
                 v[d] = x;
             }
+            Op::ToIndex => {
+                let Value::Int(x) = v[a] else { return Err(crate::index_not_int(&v[a])) };
+                w[d] = x as u64;
+            }
             Op::IndexMulti => {
                 let at = f.sites[i.x as usize].raw.iter().map(|r| w[*r as usize] as i64 as usize);
                 let at: Vec<usize> = at.collect();
@@ -460,6 +464,14 @@ impl MirExecutor {
                     return Err(crate::condition_not_bool(what, x));
                 }
             },
+            Op::AndV | Op::OrV => {
+                let decides = i.op == Op::OrV;
+                match v[a] {
+                    Value::Bool(x) => return Ok(x == decides),
+                    Value::Na => return Ok(true),
+                    _ => return Err(crate::logic_not_bool(if decides { "||" } else { "&&" })),
+                }
+            }
             Op::Array => v[d] = Value::Array(Rc::new(site_values(v, i.x, f))),
             Op::Builtin => {
                 let site = &f.sites[i.x as usize];
@@ -489,6 +501,21 @@ impl MirExecutor {
                     Some(x) => x,
                     None => unreachable!("`{}` is a builtin without state", site.name),
                 };
+            }
+            Op::Method => {
+                let (args, receiver) = (site_values(v, i.x, f), take(v, i.a, f));
+                v[d] = self.dispatch_method(receiver, &f.sites[i.x as usize].name, args)?;
+            }
+            // As in `tensor_set`.
+            Op::Set => {
+                let args = site_values(v, i.x, f);
+                if let Value::Tensor(t) = &mut v[d] {
+                    let (indices, x) = self.tensor_set_args(&args)?;
+                    t.set(&indices, x)?;
+                } else {
+                    let receiver = std::mem::replace(&mut v[d], Value::Void);
+                    v[d] = self.dispatch_method(receiver, "set", args)?;
+                }
             }
             Op::Clear => v[d] = Value::Void,
             op => unreachable!("{op:?} is run by the loop"),

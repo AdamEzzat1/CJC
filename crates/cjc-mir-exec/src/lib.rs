@@ -560,6 +560,14 @@ fn condition_not_bool(what: &str, v: &Value) -> MirExecError {
     MirExecError::Runtime(format!("{what} condition must be Bool, got {}", v.type_name()))
 }
 
+fn index_not_int(v: &Value) -> MirExecError {
+    MirExecError::Runtime(format!("index must be Int, got {}", v.type_name()))
+}
+
+fn logic_not_bool(op: &str) -> MirExecError {
+    MirExecError::Runtime(format!("`{op}` requires Bool operands"))
+}
+
 /// `obj[at]`, with several indices
 fn multi_index_value(obj: &Value, at: &[usize]) -> Result<f64, MirExecError> {
     match obj {
@@ -1872,14 +1880,10 @@ impl MirExecutor {
                     match rv {
                         Value::Bool(b) => Ok(Value::Bool(b)),
                         Value::Na => Ok(Value::Na),
-                        _ => Err(MirExecError::Runtime(
-                            "`&&` requires Bool operands".to_string(),
-                        )),
+                        _ => Err(logic_not_bool("&&")),
                     }
                 }
-                _ => Err(MirExecError::Runtime(
-                    "`&&` requires Bool operands".to_string(),
-                )),
+                _ => Err(logic_not_bool("&&")),
             };
         }
         if op == BinOp::Or {
@@ -1892,14 +1896,10 @@ impl MirExecutor {
                     match rv {
                         Value::Bool(b) => Ok(Value::Bool(b)),
                         Value::Na => Ok(Value::Na),
-                        _ => Err(MirExecError::Runtime(
-                            "`||` requires Bool operands".to_string(),
-                        )),
+                        _ => Err(logic_not_bool("||")),
                     }
                 }
-                _ => Err(MirExecError::Runtime(
-                    "`||` requires Bool operands".to_string(),
-                )),
+                _ => Err(logic_not_bool("||")),
             };
         }
 
@@ -6390,10 +6390,7 @@ impl MirExecutor {
             match v {
                 Value::Int(i) => idx_vals.push(i as usize),
                 _ => {
-                    return Err(MirExecError::Runtime(format!(
-                        "index must be Int, got {}",
-                        v.type_name()
-                    )));
+                    return Err(index_not_int(&v));
                 }
             }
         }

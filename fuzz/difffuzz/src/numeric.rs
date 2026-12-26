@@ -211,7 +211,8 @@ impl Gen {
     fn stmt(&mut self, depth: usize) -> String {
         if self.values() && self.rng.chance(25) {
             let ty = *self.rng.pick(self.types);
-            return match self.rng.below(4) {
+            return match self.rng.below(5) {
+                4 => self.set().unwrap_or_default(),
                 // The value is dropped.
                 0 => format!("{};\n", self.expr(ty, 1)),
                 1 => format!("print({});\n", self.expr(ty, 2)),
@@ -276,7 +277,13 @@ impl Gen {
         }
         let op = self.rng.pick(&["<", ">=", "=="]).to_string();
         let a = self.expr(Ty::Any, depth + 1);
-        format!("({a} {op} {})", self.expr(Ty::Int, depth + 1))
+        let unknown = format!("({a} {op} {})", self.expr(Ty::Int, depth + 1));
+        if self.rng.chance(70) {
+            return unknown;
+        }
+        let op = self.rng.pick(&["&&", "||"]).to_string();
+        let known = self.expr(Ty::Bool, depth + 1);
+        if self.rng.chance(50) { format!("({unknown} {op} {known})") } else { format!("({known} {op} {unknown})") }
     }
 
     /// Something to put in an array. Not something that may contain the array: in a loop, that
@@ -295,6 +302,20 @@ impl Gen {
             "array_reverse" => format!("{name} = array_reverse({name});\n"),
             push => format!("{name} = {push}({name}, {});\n", self.item(2)),
         })
+    }
+
+    /// `t = t.set(..)`, which may change the tensor in place. One of the arguments may assign `t`.
+    fn set(&mut self) -> Option<String> {
+        let ty = if self.rng.chance(85) { Ty::Tensor } else { Ty::Any };
+        let (name, _) = self.target(Some(ty))?;
+        let i = self.index();
+        Some(format!("{name} = {name}.set([{i}], {});\n", self.expr(Ty::Float, 2)))
+    }
+
+    /// A tensor, or sometimes something without its methods.
+    fn receiver(&mut self, depth: usize) -> String {
+        let ty = if self.rng.chance(95) { Ty::Tensor } else { Ty::Any };
+        self.expr(ty, depth)
     }
 
     fn assign(&mut self) -> Option<String> {
@@ -384,7 +405,15 @@ impl Gen {
         if self.values() && self.rng.chance(30) {
             // A number out of a value.
             match ty {
+                Ty::Int if self.rng.chance(30) => return format!("{}.len()", self.receiver(d)),
                 Ty::Int => return format!("len({})", self.expr(Ty::Array, d)),
+                Ty::Float if self.rng.chance(40) => {
+                    let t = self.receiver(d);
+                    if self.rng.chance(40) {
+                        return format!("{t}.get([{}])", self.index());
+                    }
+                    return format!("{t}.{}()", self.rng.pick(&["sum", "mean", "max", "min"]));
+                }
                 Ty::Float => {
                     let t = self.expr(Ty::Tensor, d);
                     return match self.rng.below(4) {
@@ -418,6 +447,14 @@ impl Gen {
             Ty::Tensor => {
                 if self.rng.chance(15) {
                     return format!("(-{})", self.expr(ty, d));
+                }
+                if self.rng.chance(20) {
+                    let t = self.receiver(d);
+                    if self.rng.chance(50) {
+                        return format!("{t}.{}()", self.rng.pick(&["abs", "relu"]));
+                    }
+                    let i = self.index();
+                    return format!("{t}.set([{i}], {})", self.expr(Ty::Float, d));
                 }
                 let op = self.rng.pick(&["+", "-", "*", "/"]).to_string();
                 let (l, r) = *self.rng.pick(&[(ty, ty), (ty, Ty::Float), (Ty::Float, ty), (ty, Ty::Int)]);

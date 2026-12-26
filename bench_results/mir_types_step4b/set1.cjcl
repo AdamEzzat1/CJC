@@ -1,0 +1,7 @@
+fn fill(n: i64) -> f64 {
+    let t = Tensor.zeros([n]);
+    let i = 0;
+    while i < n { t = t.set([i], i * 0.5); i = i + 1; }
+    t.sum()
+}
+fn main() { print(fill(400000)); }

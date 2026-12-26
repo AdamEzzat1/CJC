@@ -276,13 +276,11 @@ fn functions_that_do_not_qualify() {
         "fn f(...xs: i64) -> i64 { 1 }\nprint(f(1, 2));",
         "@memoize fn f(x: i64) -> i64 { x + 1 }\nprint(f(1), f(1));",
         "@trace fn f(x: i64) -> i64 { x + 1 }\nprint(f(1));",
-        "fn f(x: i64) -> bool { x && true }\nf(1);",
         // This one can only fail.
         "fn f(x: i64) -> i64 { if x { 1 } else { 2 } }\nf(1);",
         "fn f(x: i64) -> i64 { match x { 1 => 5, _ => 6 } }\nprint(f(1), f(2));",
         "struct P { a: i64 }\nfn f(x: i64) -> Any { let p = P { a: x }; p.a }\nprint(f(1));",
         "fn f(x: i64) -> Any { let a = [x, 2]; a[0] = 9; a }\nprint(f(1));",
-        "fn f(x: Any) -> Any { x.sum() }\nprint(f(Tensor.ones([3])));",
         "fn f(x: i64) -> Any { let g = |y: i64| x + y; g(2) }\nprint(f(1));",
         "fn f<T>(x: T) -> T { x }\nprint(f(1));",
     ] {
@@ -299,7 +297,7 @@ fn functions_that_do_not_qualify() {
     );
 }
 
-/// None of these is a function of numbers only, or its annotations are wrong. Until ADR-0069 they
+/// None of these is a function of numbers only, or its annotations are wrong. Before ADR-0069 they
 /// were left to the interpreter.
 #[test]
 fn functions_that_do_not_keep_to_numbers_are_compiled_too() {
@@ -316,9 +314,11 @@ fn functions_that_do_not_keep_to_numbers_are_compiled_too() {
         "fn f(x: i64) -> f64 { sqrt(4.0) }\nprint(f(1));",
         "fn f(x: i64) -> i64 { print(x); x }\nprint(f(1));",
         "fn f(x: bool) -> bool { x < true }\nf(true);",
+        "fn f(x: i64) -> bool { x && true }\nf(1);",
         "fn f(x: f64) -> f64 { x & 1.0 }\nf(1.0);",
         "fn f(x: i64) -> i64 { f(1.5) }\nprint(1);",
         "fn f(x: i64) -> i64 { f(x, x) }\nf(1);",
+        "fn f(x: Any) -> Any { x.sum() }\nprint(f(Tensor.ones([3])));",
     ] {
         check(src, &["f"]);
     }

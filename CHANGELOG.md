@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 #### `--mir-opt`: functions with arrays, tensors and strings run as register code (ADR-0069)
 - Until now only functions of numbers did. `examples/08_pinn_heat_equation.cjcl` takes 0.12 of the time. Programs that spend their time inside tensor builtins do not change. Results, errors and output are the same.
+- Functions with method calls such as `t.sum()` do too. `examples/06_reinforcement_learning.cjcl` takes 0.6 of the time.
 - New developer command: `cjc-difffuzz values`.
 
 #### `--mir-opt`: more numeric functions run as register code (ADR-0065)

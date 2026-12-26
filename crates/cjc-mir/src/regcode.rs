@@ -115,8 +115,12 @@ pub enum Op {
     IndexV,
     /// `d = v[sites[x].raw]`, an `f64`
     IndexMulti,
+    /// `d = v`, one of several indices. It must be an `Int`.
+    ToIndex,
     // Go to `x` if the condition `v` is false. It must be a `Bool`.
     IfNot, WhileNot,
+    // Go to `x` if `v` alone decides `v && ..`, `v || ..`. It must be a `Bool` or `NA`.
+    AndV, OrV,
     /// `v = [sites[x].values]`
     Array,
     /// `v = sites[x].name(..)`, whatever that is
@@ -127,6 +131,11 @@ pub enum Op {
     TailCallV,
     /// `d = sites[x].name(d, ..)`, a builtin that takes its arguments; the array is given away
     InPlace,
+    /// `v = v.name(..)`, with the name and arguments in `sites[x]`. They are evaluated before the
+    /// receiver.
+    Method,
+    /// `d = d.set(..)`, with the arguments in `sites[x]`. A tensor is written in place.
+    Set,
     /// Drop the value in `d`
     Clear,
     /// Return `v`
@@ -143,7 +152,7 @@ impl Op {
     }
 
     fn jumps(self) -> bool {
-        matches!(self, Op::Jump | Op::JumpIf | Op::JumpIfNot | Op::IfNot | Op::WhileNot)
+        matches!(self, Op::Jump | Op::JumpIf | Op::JumpIfNot | Op::IfNot | Op::WhileNot | Op::AndV | Op::OrV)
     }
 
     fn writes(self) -> bool {
@@ -154,17 +163,18 @@ impl Op {
     fn reads(self) -> usize {
         use Op::*;
         match self {
-            Const | Jump | Call | TailCall | Lit | Array | CallV | Builtin | TailCallV | InPlace | Clear => 0,
+            Const | Jump | Call | TailCall | Lit | Array | CallV | Builtin | TailCallV | InPlace => 0,
+            Set | Clear => 0,
             Copy | ToF64 | NegI | NotI | NegF | NotB | JumpIf | JumpIfNot | Return => 1,
             BoxI | BoxF | BoxB | CopyV | UnboxI | UnboxF | UnboxB | NegV | NotV | BitNotV => 1,
-            IndexMulti | IfNot | WhileNot | ReturnV => 1,
+            IndexMulti | ToIndex | IfNot | WhileNot | AndV | OrV | Method | ReturnV => 1,
             _ => 2,
         }
     }
 
     fn has_site(self) -> bool {
         use Op::*;
-        matches!(self, Call | TailCall | IndexMulti | Array | CallV | Builtin | TailCallV | InPlace)
+        matches!(self, Call | TailCall | IndexMulti | Array | CallV | Builtin | TailCallV | InPlace | Method | Set)
     }
 }
 
@@ -656,20 +666,29 @@ impl<'a> Lower<'a> {
         }
     }
 
-    /// `x = array_push(x, e)`, or another builtin that may reuse the array. `false`: it is
-    /// something else.
+    /// `x = array_push(x, e)`, or another builtin that may reuse the array, or `x = x.set(..)`.
+    /// `false`: it is something else.
     fn in_place(&mut self, slot: u32, value: &MirExpr) -> Option<bool> {
         let MirExprKind::Call { callee, args } = &value.kind else { return Some(false) };
+        let is_x = |e: &MirExpr| matches!(e.kind, MirExprKind::VarLocal { slot: s, .. } if s == slot);
+        if let MirExprKind::Field { object, name } = &callee.kind {
+            let (ty, d) = self.slot(slot)?;
+            if name != "set" || !is_x(object) || ty.raw() || self.is_name(object, name) {
+                return Some(false);
+            }
+            // `x` is read after the arguments, which may assign it.
+            let site = self.indirect(name, args)?;
+            self.emit(Op::Set, d, 0, 0, site);
+            return Some(true);
+        }
         let MirExprKind::Var(name) = &callee.kind else { return Some(false) };
         let Some((first, rest)) = args.split_first() else { return Some(false) };
-        let same = matches!(first.kind, MirExprKind::VarLocal { slot: s, .. } if s == slot);
-        if !(self.names.is_in_place)(name) || (self.names.is_function)(name) || !same {
+        if !(self.names.is_in_place)(name) || (self.names.is_function)(name) || !is_x(first) {
             return Some(false);
         }
         // Given away, `x` cannot be read or changed by another argument.
         let (ty, d) = self.slot(slot)?;
-        let again = |e: &MirExpr| matches!(e.kind, MirExprKind::VarLocal { slot: s, .. } if s == slot);
-        if ty.raw() || rest.iter().any(|e| again(e) || assigns(e, slot)) {
+        if ty.raw() || rest.iter().any(|e| is_x(e) || assigns(e, slot)) {
             return Some(false);
         }
         let site = self.indirect(name, rest)?;
@@ -707,6 +726,16 @@ impl<'a> Lower<'a> {
         Some(v)
     }
 
+    /// Whether `x.m`, where `x` is a variable or type, is the name of a function or builtin. Such a
+    /// name wins over the method `m` of the value in `x`.
+    fn is_name(&self, object: &MirExpr, method: &str) -> bool {
+        let (MirExprKind::Var(owner) | MirExprKind::VarLocal { name: owner, .. }) = &object.kind else {
+            return false;
+        };
+        let name = format!("{owner}.{method}");
+        (self.names.is_builtin)(&name) || (self.names.is_function)(&name)
+    }
+
     fn callee(&self, name: &str, args: &[MirExpr]) -> Callee<'a> {
         if (self.names.is_function)(name) {
             let sig = self.signatures.get(name).filter(|sig| {
@@ -740,8 +769,13 @@ impl<'a> Lower<'a> {
     /// The site of any other call, or the items of an array: all are `Value`s. They are cloned or
     /// moved out of their registers when all have been evaluated.
     fn indirect(&mut self, name: &str, args: &[MirExpr]) -> Option<u32> {
+        self.indirect_before(name, args, &[])
+    }
+
+    /// The same, if `later` also runs before the arguments are used.
+    fn indirect_before(&mut self, name: &str, args: &[MirExpr], later: &[&MirExpr]) -> Option<u32> {
         let values = (0..args.len())
-            .map(|i| self.operand_v(&args[i], &args[i + 1..].iter().collect::<Vec<_>>()))
+            .map(|i| self.operand_v(&args[i], &args[i + 1..].iter().chain(later.iter().copied()).collect::<Vec<_>>()))
             .collect::<Option<_>>()?;
         Some(self.site(Site { name: name.to_string(), func: INDIRECT, raw: Vec::new(), values }))
     }
@@ -831,8 +865,17 @@ impl<'a> Lower<'a> {
                 return Some(());
             }
             MirExprKind::Binary { op: op @ (BinOp::And | BinOp::Or), left, right } => {
-                if self.ty(left) != Ty::Bool || self.ty(right) != Ty::Bool || ty != Ty::Bool {
-                    return None;
+                if ty != Ty::Bool {
+                    let test = if *op == BinOp::And { Op::AndV } else { Op::OrV };
+                    let t = self.temp();
+                    self.value(left, Ty::Val, t)?;
+                    let decided = self.emit(test, 0, t, 0, 0);
+                    self.value(right, Ty::Val, t)?;
+                    // Only checks the right side: both ways lead to the next instruction.
+                    let check = self.emit(test, 0, t, 0, 0);
+                    self.patch(decided);
+                    self.patch(check);
+                    return self.copy(Ty::Val, d, Ty::Val, t);
                 }
                 // The left value is written before the right side runs, so not into a local.
                 let t = if self.is_slot(d) { self.fresh(Ty::Bool) } else { d };
@@ -874,10 +917,16 @@ impl<'a> Lower<'a> {
                 let mut raw = Vec::new();
                 for (i, e) in indices.iter().enumerate() {
                     let (it, r) = self.operand(e, &later[i + 1..])?;
-                    if it != Ty::I64 {
-                        return None;
-                    }
-                    raw.push(r);
+                    raw.push(match it {
+                        Ty::I64 => r,
+                        // It is checked before the next index is evaluated.
+                        Ty::Val => {
+                            let d = self.fresh(Ty::I64);
+                            self.emit(Op::ToIndex, d, r, 0, 0);
+                            d
+                        }
+                        _ => return None,
+                    });
                 }
                 let site = self.site(Site { name: String::new(), func: INDIRECT, raw, values: Vec::new() });
                 self.emit(Op::IndexMulti, d, a, 0, site);
@@ -895,15 +944,21 @@ impl<'a> Lower<'a> {
                         Callee::Builtin => (Op::Builtin, self.indirect(name, args)?),
                         Callee::Function | Callee::Other => (Op::CallV, self.indirect(name, args)?),
                     },
-                    // `Tensor.zeros(..)`
-                    MirExprKind::Field { object, name } => {
-                        let MirExprKind::Var(owner) = &object.kind else { return None };
-                        let name = format!("{owner}.{name}");
-                        if !(self.names.is_builtin)(&name) && !(self.names.is_function)(&name) {
-                            return None;
+                    MirExprKind::Field { object, name } => match &object.kind {
+                        // `Tensor.zeros(..)`
+                        MirExprKind::Var(owner) if self.is_name(object, name) => {
+                            (Op::CallV, self.indirect(&format!("{owner}.{name}"), args)?)
                         }
-                        (Op::CallV, self.indirect(&name, args)?)
-                    }
+                        // A global, or a local whose name is that of a type.
+                        MirExprKind::Var(_) => return None,
+                        _ if self.is_name(object, name) => return None,
+                        _ => {
+                            let site = self.indirect_before(name, args, &[object])?;
+                            let receiver = self.operand_v(object, &[])?;
+                            self.emit(Op::Method, d, receiver, 0, site);
+                            return Some(());
+                        }
+                    },
                     _ => return None,
                 };
                 self.emit(op, d, 0, 0, site);
@@ -990,11 +1045,12 @@ fn assigns(expr: &MirExpr, slot: u32) -> bool {
         MirExprKind::Var(_) | MirExprKind::VarLocal { .. } => false,
         MirExprKind::Unary { operand, .. } => assigns(operand, slot),
         MirExprKind::Binary { left, right, .. } => assigns(left, slot) || assigns(right, slot),
-        MirExprKind::Call { args, .. } => args.iter().any(|a| assigns(a, slot)),
+        MirExprKind::Call { callee, args } => assigns(callee, slot) || args.iter().any(|a| assigns(a, slot)),
         MirExprKind::Assign { target, value } => {
             !matches!(target.kind, MirExprKind::VarLocal { slot: s, .. } if s != slot) || assigns(value, slot)
         }
-        MirExprKind::StringLit(_) | MirExprKind::NaLit | MirExprKind::Field { .. } => false,
+        MirExprKind::StringLit(_) | MirExprKind::NaLit => false,
+        MirExprKind::Field { object, .. } => assigns(object, slot),
         MirExprKind::Index { object, index } => assigns(object, slot) || assigns(index, slot),
         MirExprKind::MultiIndex { object, indices } => {
             assigns(object, slot) || indices.iter().any(|e| assigns(e, slot))
