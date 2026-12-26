@@ -31,7 +31,7 @@ const MAX_INSTS: usize = 10_000;
 
 /// Builtins that `cjc_runtime::builtins::dispatch_builtin` handles alone.
 const STATELESS: &[&str] = &[
-    "abs", "cos", "exp", "float", "int", "len", "ln", "log", "max", "min", "pow", "round", "sin", "sqrt", "tanh",
+    "abs", "as String", "as bool", "as f64", "as i64", "cos", "exp", "float", "int", "len", "ln", "log", "max", "min", "pow", "round", "sin", "sqrt", "tanh",
 ];
 
 /// What a register holds.

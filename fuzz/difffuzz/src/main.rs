@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
 
-use cjc_difffuzz::{archive, ast::Program, gen, grad, numeric, rules, run, shrink, teach, tidy};
+use cjc_difffuzz::{archive, ast::Program, gen, grad, numeric, rules, run, shrink, sweep, teach, tidy};
 
 mod supervise;
 
@@ -23,6 +23,7 @@ usage:
   cjc-difffuzz rules --out FILE
   cjc-difffuzz numeric|values [--seed N] [--count N]
   cjc-difffuzz kinds [--profile P] [--seed N] [--count N] | kinds FILE
+  cjc-difffuzz sweep [ROOT]
   cjc-difffuzz archive --profile P|all --out FILE [--seed N] [--count N]
 
 run    check seeds N, N+1, ... and print one minimized program per bug.
@@ -41,6 +42,8 @@ values   the same with arrays, tensors, strings and output, and calls to and fro
          functions that cannot be compiled
 kinds    compare the kind of value that the optimizer infers for each expression with
          the real value, in generated programs or in one .cjcl file
+sweep    compare cjc-eval and MIR on every program in the repository ROOT, also those
+         inside Rust code, and on a call of every builtin, method and cast
 archive  count the kinds of programs a profile reaches, and write the
        smallest program of each kind
 --with-gaps  also generate programs that hit known gaps
@@ -127,6 +130,7 @@ fn main() -> ExitCode {
             }
         }),
         Some("archive") => archive(&args[1..]),
+        Some("sweep") => sweep::main(&args[1..]),
         Some("probe") if args.len() == 2 => probe(Path::new(&args[1])),
         _ => Err(USAGE.into()),
     };

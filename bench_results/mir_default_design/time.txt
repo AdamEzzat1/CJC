@@ -1,0 +1,14 @@
+08_pinn_heat_equation.cjcl           eval   2712.41/  2785.90 | plain MIR    195.11/   201.68 | --mir-opt    194.76/   200.44 | all passes    189.22/   198.28
+loop1.cjcl                           eval  10243.87/ 10302.76 | plain MIR    587.76/   600.76 | --mir-opt    597.59/   654.02 | all passes    541.12/   678.87
+fib1.cjcl                            eval  14808.53/ 15432.04 | plain MIR    182.37/   187.26 | --mir-opt    195.70/   201.01 | all passes    179.44/   197.81
+arr1.cjcl                            eval   1203.62/  1242.92 | plain MIR     94.98/   102.90 | --mir-opt     94.70/   105.58 | all passes     96.76/   102.92
+set1.cjcl                            eval    254.23/   276.72 | plain MIR     93.77/   112.20 | --mir-opt     91.42/   107.21 | all passes     95.05/   103.09
+meth1.cjcl                           eval    248.75/   258.44 | plain MIR     96.80/   102.13 | --mir-opt     95.31/   100.84 | all passes     96.35/   101.79
+06_reinforcement_learning.cjcl       eval     63.54/    67.32 | plain MIR     13.74/    14.29 | --mir-opt     14.25/    17.60 | all passes     13.60/    16.17
+01_mlp_xor.cjcl                      eval     43.95/    48.35 | plain MIR     30.09/    34.31 | --mir-opt     31.28/    33.27 | all passes     29.76/    34.08
+05_transformer_attention.cjcl        eval      0.52/     0.56 | plain MIR      0.72/     0.78 | --mir-opt      0.99/     1.08 | all passes      0.90/     0.96
+07_physics_informed_ml.cjcl          eval     24.90/    30.27 | plain MIR     15.24/    16.13 | --mir-opt     15.89/    16.40 | all passes     14.98/    16.00
+01_hello_world.cjcl                  eval      0.13/     0.14 | plain MIR      0.22/     0.24 | --mir-opt      0.25/     0.29 | all passes      0.24/     0.27
+bench_nn_deep.cjcl                   eval      6.64/     8.52 | plain MIR      6.78/     9.47 | --mir-opt      7.11/     8.26 | all passes      6.96/     8.58
+bench_gc_boundary.cjcl               eval    112.68/   121.32 | plain MIR    121.68/   129.55 | --mir-opt    133.12/   135.85 | all passes    125.69/   138.19
+bench_transformer_throughput.cjcl    eval   1952.72/  2128.04 | plain MIR   1923.57/  1928.39 | --mir-opt   2174.79/  2421.65 | all passes   2009.95/  2089.71

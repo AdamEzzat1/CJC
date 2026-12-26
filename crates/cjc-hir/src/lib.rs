@@ -695,6 +695,19 @@ pub struct AstLowering {
 
 use std::collections::BTreeMap;
 
+/// The builtin that does `as target` (`cjc_runtime::cast`). Because of the space in its name, no
+/// function of a program can replace it. An unknown type becomes an error when the cast runs.
+fn cast_builtin(target: &str) -> String {
+    let target = match target {
+        "float" | "Float" => "f64",
+        "int" | "Int" => "i64",
+        "Bool" => "bool",
+        "string" => "String",
+        other => other,
+    };
+    format!("as {target}")
+}
+
 impl AstLowering {
     /// Creates a new [`AstLowering`] instance with prelude variant names
     /// (`Some`, `None`, `Ok`, `Err`) pre-registered for enum variant resolution.
@@ -1924,23 +1937,12 @@ impl AstLowering {
                 }
             }
 
-            // Cast: `expr as f64` desugars to builtin call
+            // Cast: `expr as f64` desugars to a call of the builtin `as f64`
             cjc_ast::ExprKind::Cast { expr, target_type } => {
                 let hir_inner = self.lower_expr(expr);
-                let builtin = match target_type.name.as_str() {
-                    "f64" | "float" | "Float" => "float",
-                    "i64" | "int" | "Int" => "int",
-                    "String" | "string" => "to_string",
-                    "bool" | "Bool" => "float", // bool cast: nonzero → true (desugar to float then compare)
-                    other => {
-                        // Unknown cast target — emit as a call to the target name
-                        // (will produce a runtime error if invalid)
-                        other
-                    }
-                };
                 HirExprKind::Call {
                     callee: Box::new(HirExpr {
-                        kind: HirExprKind::Var(builtin.to_string()),
+                        kind: HirExprKind::Var(cast_builtin(&target_type.name)),
                         hir_id: self.fresh_id(),
                     }),
                     args: vec![hir_inner],

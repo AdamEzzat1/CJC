@@ -1073,8 +1073,8 @@ impl MirExecutor {
             self.kind_check = Some(Box::new(kind_check::KindCheck::new(program, &self.functions)));
         }
 
-        // Execute __main
-        let main_fn = self.functions.get("__main").cloned();
+        // Execute __main. It is not a function that a program can call.
+        let main_fn = self.functions.remove("__main");
         if let Some(main_fn) = main_fn {
             let result = match self.exec_body(&main_fn.body) {
                 // `return g(x);` outside a function. No caller will run the call, so it runs here;
@@ -2291,7 +2291,7 @@ impl MirExecutor {
     }
 
     fn is_known_builtin(&self, name: &str) -> bool {
-        matches!(
+        name.starts_with(cjc_runtime::cast::PREFIX) || matches!(
             name,
             "print"
                 | "to_string"
@@ -3363,7 +3363,7 @@ impl MirExecutor {
             "pinn_train_wave" => {
                 if args.len() != 5 {
                     return Err(MirExecError::Runtime(
-                        "pinn_train_wave requires 5 args".into(),
+                        "pinn_train_wave requires 5 args (epochs, lr, n_colloc, c, seed)".into(),
                     ));
                 }
                 let epochs = match &args[0] {
@@ -3404,7 +3404,7 @@ impl MirExecutor {
             "pinn_train_helmholtz" => {
                 if args.len() != 5 {
                     return Err(MirExecError::Runtime(
-                        "pinn_train_helmholtz requires 5 args".into(),
+                        "pinn_train_helmholtz requires 5 args (epochs, lr, n_colloc, k, seed)".into(),
                     ));
                 }
                 let epochs = match &args[0] {
@@ -3445,7 +3445,7 @@ impl MirExecutor {
             "pinn_train_diffreact" => {
                 if args.len() != 6 {
                     return Err(MirExecError::Runtime(
-                        "pinn_train_diffreact requires 6 args".into(),
+                        "pinn_train_diffreact requires 6 args (epochs, lr, n_colloc, diffusion, reaction, seed)".into(),
                     ));
                 }
                 let epochs = match &args[0] {
@@ -3492,7 +3492,7 @@ impl MirExecutor {
             "pinn_train_allen_cahn" => {
                 if args.len() != 5 {
                     return Err(MirExecError::Runtime(
-                        "pinn_train_allen_cahn requires 5 args".into(),
+                        "pinn_train_allen_cahn requires 5 args (epochs, lr, n_colloc, epsilon, seed)".into(),
                     ));
                 }
                 let epochs = match &args[0] {
@@ -3533,7 +3533,7 @@ impl MirExecutor {
             "pinn_train_kdv" => {
                 if args.len() != 4 {
                     return Err(MirExecError::Runtime(
-                        "pinn_train_kdv requires 4 args".into(),
+                        "pinn_train_kdv requires 4 args (epochs, lr, n_colloc, seed)".into(),
                     ));
                 }
                 let epochs = match &args[0] {
@@ -3568,7 +3568,7 @@ impl MirExecutor {
             "pinn_train_schrodinger" => {
                 if args.len() != 4 {
                     return Err(MirExecError::Runtime(
-                        "pinn_train_schrodinger requires 4 args".into(),
+                        "pinn_train_schrodinger requires 4 args (epochs, lr, n_colloc, seed)".into(),
                     ));
                 }
                 let epochs = match &args[0] {
@@ -3603,7 +3603,7 @@ impl MirExecutor {
             "pinn_train_navier_stokes" => {
                 if args.len() != 5 {
                     return Err(MirExecError::Runtime(
-                        "pinn_train_navier_stokes requires 5 args".into(),
+                        "pinn_train_navier_stokes requires 5 args (epochs, lr, n_colloc, nu, seed)".into(),
                     ));
                 }
                 let epochs = match &args[0] {
@@ -3644,7 +3644,7 @@ impl MirExecutor {
             "pinn_train_burgers_2d" => {
                 if args.len() != 5 {
                     return Err(MirExecError::Runtime(
-                        "pinn_train_burgers_2d requires 5 args".into(),
+                        "pinn_train_burgers_2d requires 5 args (epochs, lr, n_colloc, nu, seed)".into(),
                     ));
                 }
                 let epochs = match &args[0] {
@@ -5253,254 +5253,6 @@ impl MirExecutor {
                 }
             }
 
-            // P2-6: Result<T,E> and Option<T> builtin methods.
-            (
-                Value::Enum {
-                    enum_name,
-                    variant,
-                    fields,
-                },
-                "unwrap",
-            ) => match (enum_name.as_str(), variant.as_str()) {
-                ("Option", "Some") | ("Result", "Ok") => {
-                    Ok(fields.first().cloned().unwrap_or(Value::Void))
-                }
-                ("Option", "None") => Err(MirExecError::Runtime(
-                    "called `unwrap` on a `None` value".to_string(),
-                )),
-                ("Result", "Err") => Err(MirExecError::Runtime(format!(
-                    "called `unwrap` on an `Err` value: {}",
-                    fields.first().map(|v| format!("{v}")).unwrap_or_default()
-                ))),
-                _ => Err(MirExecError::Runtime(format!(
-                    "unwrap not supported on {enum_name}::{variant}"
-                ))),
-            },
-            (
-                Value::Enum {
-                    enum_name,
-                    variant,
-                    fields,
-                },
-                "unwrap_or",
-            ) => {
-                let default = args.into_iter().next().unwrap_or(Value::Void);
-                match (enum_name.as_str(), variant.as_str()) {
-                    ("Option", "Some") | ("Result", "Ok") => {
-                        Ok(fields.first().cloned().unwrap_or(Value::Void))
-                    }
-                    ("Option", "None") | ("Result", "Err") => Ok(default),
-                    _ => Err(MirExecError::Runtime(format!(
-                        "unwrap_or not supported on {enum_name}::{variant}"
-                    ))),
-                }
-            }
-            (
-                Value::Enum {
-                    enum_name,
-                    variant,
-                    fields: _,
-                },
-                "is_some",
-            ) if enum_name == "Option" => Ok(Value::Bool(variant == "Some")),
-            (
-                Value::Enum {
-                    enum_name,
-                    variant,
-                    fields: _,
-                },
-                "is_none",
-            ) if enum_name == "Option" => Ok(Value::Bool(variant == "None")),
-            (
-                Value::Enum {
-                    enum_name,
-                    variant,
-                    fields: _,
-                },
-                "is_ok",
-            ) if enum_name == "Result" => Ok(Value::Bool(variant == "Ok")),
-            (
-                Value::Enum {
-                    enum_name,
-                    variant,
-                    fields: _,
-                },
-                "is_err",
-            ) if enum_name == "Result" => Ok(Value::Bool(variant == "Err")),
-            (
-                Value::Enum {
-                    enum_name,
-                    variant,
-                    fields,
-                },
-                "map",
-            ) => {
-                // map(|x| expr) — apply closure to Ok/Some value
-                let f = args.into_iter().next().unwrap_or(Value::Void);
-                match (enum_name.as_str(), variant.as_str()) {
-                    ("Option", "None") => Ok(Value::Enum {
-                        enum_name: "Option".into(),
-                        variant: "None".into(),
-                        fields: vec![],
-                    }),
-                    ("Result", "Err") => Ok(Value::Enum {
-                        enum_name: "Result".into(),
-                        variant: "Err".into(),
-                        fields: fields.clone(),
-                    }),
-                    ("Option", "Some") | ("Result", "Ok") => {
-                        let inner = fields.first().cloned().unwrap_or(Value::Void);
-                        let mapped = match f {
-                            Value::Fn(fv) => self.call_function(&fv.name, &[inner])?,
-                            Value::Closure { fn_name, env, .. } => {
-                                let mut full = env;
-                                full.push(inner);
-                                self.call_function(&fn_name, &full)?
-                            }
-                            _ => {
-                                return Err(MirExecError::Runtime(
-                                    "map: argument must be a function".to_string(),
-                                ))
-                            }
-                        };
-                        let out_variant = if enum_name == "Option" { "Some" } else { "Ok" };
-                        Ok(Value::Enum {
-                            enum_name: enum_name.clone(),
-                            variant: out_variant.into(),
-                            fields: vec![mapped],
-                        })
-                    }
-                    _ => Err(MirExecError::Runtime(format!(
-                        "map not supported on {enum_name}::{variant}"
-                    ))),
-                }
-            }
-            (
-                Value::Enum {
-                    enum_name,
-                    variant,
-                    fields,
-                },
-                "and_then",
-            ) => {
-                // and_then(|x| expr) — flatMap
-                let f = args.into_iter().next().unwrap_or(Value::Void);
-                match (enum_name.as_str(), variant.as_str()) {
-                    ("Option", "None") => Ok(Value::Enum {
-                        enum_name: "Option".into(),
-                        variant: "None".into(),
-                        fields: vec![],
-                    }),
-                    ("Result", "Err") => Ok(Value::Enum {
-                        enum_name: "Result".into(),
-                        variant: "Err".into(),
-                        fields: fields.clone(),
-                    }),
-                    ("Option", "Some") | ("Result", "Ok") => {
-                        let inner = fields.first().cloned().unwrap_or(Value::Void);
-                        match f {
-                            Value::Fn(fv) => self.call_function(&fv.name, &[inner]),
-                            Value::Closure { fn_name, env, .. } => {
-                                let mut full = env;
-                                full.push(inner);
-                                self.call_function(&fn_name, &full)
-                            }
-                            _ => Err(MirExecError::Runtime(
-                                "and_then: argument must be a function".to_string(),
-                            )),
-                        }
-                    }
-                    _ => Err(MirExecError::Runtime(format!(
-                        "and_then not supported on {enum_name}::{variant}"
-                    ))),
-                }
-            }
-
-            // String methods (len/is_empty handled above with NoGC methods)
-            (Value::String(s), "to_upper") | (Value::String(s), "to_uppercase") => {
-                Ok(Value::String(Rc::new(s.to_uppercase())))
-            }
-            (Value::String(s), "to_lower") | (Value::String(s), "to_lowercase") => {
-                Ok(Value::String(Rc::new(s.to_lowercase())))
-            }
-            (Value::String(s), "trim") => Ok(Value::String(Rc::new(s.trim().to_string()))),
-            (Value::String(s), "contains") => {
-                let needle = match args.first() {
-                    Some(Value::String(n)) => n.as_str().to_string(),
-                    Some(Value::Int(n)) => ((*n as u8) as char).to_string(),
-                    _ => {
-                        return Err(MirExecError::Runtime(
-                            "contains requires a string argument".to_string(),
-                        ))
-                    }
-                };
-                Ok(Value::Bool(s.contains(needle.as_str())))
-            }
-            (Value::String(s), "starts_with") => {
-                let prefix = match args.first() {
-                    Some(Value::String(n)) => n.as_str().to_string(),
-                    _ => {
-                        return Err(MirExecError::Runtime(
-                            "starts_with requires a string argument".to_string(),
-                        ))
-                    }
-                };
-                Ok(Value::Bool(s.starts_with(prefix.as_str())))
-            }
-            (Value::String(s), "ends_with") => {
-                let suffix = match args.first() {
-                    Some(Value::String(n)) => n.as_str().to_string(),
-                    _ => {
-                        return Err(MirExecError::Runtime(
-                            "ends_with requires a string argument".to_string(),
-                        ))
-                    }
-                };
-                Ok(Value::Bool(s.ends_with(suffix.as_str())))
-            }
-            (Value::String(s), "split") => {
-                let sep = match args.first() {
-                    Some(Value::String(n)) => n.as_str().to_string(),
-                    _ => {
-                        return Err(MirExecError::Runtime(
-                            "split requires a string argument".to_string(),
-                        ))
-                    }
-                };
-                let parts: Vec<Value> = s
-                    .split(sep.as_str())
-                    .map(|p| Value::String(Rc::new(p.to_string())))
-                    .collect();
-                Ok(Value::Array(Rc::new(parts)))
-            }
-
-            // Array methods (len handled above with NoGC methods)
-            (Value::Array(arr), "is_empty") => Ok(Value::Bool(arr.is_empty())),
-            (Value::Array(arr), "first") => Ok(arr
-                .first()
-                .map(|v| Value::Enum {
-                    enum_name: "Option".into(),
-                    variant: "Some".into(),
-                    fields: vec![v.clone()],
-                })
-                .unwrap_or(Value::Enum {
-                    enum_name: "Option".into(),
-                    variant: "None".into(),
-                    fields: vec![],
-                })),
-            (Value::Array(arr), "last") => Ok(arr
-                .last()
-                .map(|v| Value::Enum {
-                    enum_name: "Option".into(),
-                    variant: "Some".into(),
-                    fields: vec![v.clone()],
-                })
-                .unwrap_or(Value::Enum {
-                    enum_name: "Option".into(),
-                    variant: "None".into(),
-                    fields: vec![],
-                })),
-
             // -- Phase C5: Map method dispatch --
             (Value::Map(m), "insert") => {
                 if args.len() != 2 {
@@ -6032,10 +5784,12 @@ impl MirExecutor {
                 }
             }
 
-            _ => Err(MirExecError::Runtime(format!(
-                "no method `{method}` on type {}",
-                receiver.type_name()
-            ))),
+            _ => cjc_runtime::methods::dispatch(&receiver, method, &args, MirExecError::Runtime, |name, args| {
+                self.call_function(name, args)
+            })
+            .unwrap_or_else(|| {
+                Err(MirExecError::Runtime(format!("no method `{method}` on type {}", receiver.type_name())))
+            }),
         }
     }
 
@@ -6125,7 +5879,7 @@ impl MirExecutor {
             if current_args.len() < required || current_args.len() > max_positional {
                 return Err(MirExecError::Runtime(format!(
                     "function `{}` expects {}{} arguments, got {}",
-                    current_name,
+                    cjc_runtime::value::shown_name(&current_name),
                     required,
                     if !has_variadic && required < func.params.len() {
                         format!("-{}", func.params.len())

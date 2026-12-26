@@ -11,7 +11,7 @@ const DEEP_STACK_BYTES: usize = 1 << 30;
 
 /// The error message for a call to `name` beyond `limit`.
 pub fn depth_error(name: &str, limit: usize) -> String {
-    format!("stack overflow: more than {limit} nested calls, in `{name}`")
+    format!("stack overflow: more than {limit} nested calls, in `{}`", crate::value::shown_name(name))
 }
 
 /// Run `f` on a thread whose stack is large enough for [`MAX_CALL_DEPTH`], and return its result.

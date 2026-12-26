@@ -1,0 +1,35 @@
+// bothx OUT FILES..: run each program in eval (twice), plain MIR, optimized MIR and as `--mir-opt`; one line each
+use std::io::Write;
+use std::panic::{catch_unwind, AssertUnwindSafe as A};
+use cjc_runtime::call_stack::with_deep_stack;
+type R = (Vec<String>, String);
+fn guard(f: impl FnOnce() -> R + Send) -> R {
+    with_deep_stack(move || catch_unwind(A(f)).unwrap_or_else(|p| (vec![], format!("PANIC {}", p.downcast_ref::<String>().cloned().or(p.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default()))))
+}
+fn main() {
+    let mut a = std::env::args().skip(1);
+    let mut out = std::fs::OpenOptions::new().append(true).create(true).open(a.next().unwrap()).unwrap();
+    std::panic::set_hook(Box::new(|_| {}));
+    for p in a {
+        let src = std::fs::read_to_string(&p).unwrap();
+        writeln!(out, "START {p}").unwrap();
+        let parsed = catch_unwind(A(|| cjc_parser::parse_source(&src)));
+        let Ok((prog, d)) = parsed else { writeln!(out, "SKIP").unwrap(); continue };
+        if d.has_errors() || prog.declarations.is_empty() { writeln!(out, "SKIP").unwrap(); continue }
+        let prog = &prog;
+        let eval = || guard(|| { let mut i = cjc_eval::Interpreter::new(42); let r = i.exec(prog); (std::mem::take(&mut i.output), match r { Ok(v) => format!("ok {v}"), Err(e) => format!("error {e}") }) });
+        let mir = |opt: bool| guard(move || {
+            let mut m = cjc_mir_exec::lower_to_mir(prog);
+            if opt { m = cjc_mir::optimize::optimize_program(&m); }
+            cjc_mir::escape::annotate_program(&mut m);
+            let mut x = cjc_mir_exec::MirExecutor::new(42);
+            x.scan_ast_imports(prog);
+            let r = x.exec(&m);
+            (std::mem::take(&mut x.output), match r { Ok(v) => format!("ok {v}"), Err(e) => format!("error {e}") })
+        });
+        let cli = guard(|| match cjc_mir_exec::run_program_optimized_thermal_aware_with_executor(prog, 42) { Ok((v, x)) => (x.output, format!("ok {v}")), Err(e) => (vec!["?".into()], format!("error {e}")) });
+        let nogc = cjc_mir_exec::verify_nogc(prog).is_ok();
+        for (n, r) in [("eval", eval()), ("eval2", eval()), ("mir", mir(false)), ("opt", mir(true)), ("cli", cli)] { writeln!(out, "{n}\t{:?}\t{:?}", r.1, r.0).unwrap(); }
+        writeln!(out, "END {nogc}").unwrap();
+    }
+}

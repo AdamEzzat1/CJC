@@ -1,0 +1,11 @@
+not compared, it crashed or takes too long: bench_results/mir_types_step4_design/loop1.cjcl
+not compared, it crashed or takes too long: examples/physics_ml/pinn_allen_cahn_1d.cjcl
+not compared, it crashed or takes too long: examples/physics_ml/pinn_burgers_1d.cjcl
+not compared, it crashed or takes too long: bench_results/bench_100k.cjcl
+not compared, it crashed or takes too long: bench_results/mir_types_step4a/call1.cjcl
+not compared, it crashed or takes too long: bench_results/bench_1m.cjcl
+not compared, it crashed or takes too long: bench_results/mir_types_step4a/fib1.cjcl
+not compared, it crashed or takes too long: examples/physics_ml/pinn_wave_1d.cjcl
+not compared, it crashed or takes too long: tests/hardening_tests/test_h7_break_continue.rs
+not compared, it crashed or takes too long: tests/hardening_tests/test_h7_break_continue.rs
+76613 programs: 76059 same, 0 different; 544 are no program or not repeatable; 218 more left out, they may write files or depend on the machine

@@ -93,6 +93,7 @@ pub fn builtin_effects() -> BTreeMap<&'static str, EffectSet> {
     // -----------------------------------------------------------------
     for name in &[
         "sqrt", "floor", "int", "float", "isnan", "isinf", "abs",
+        "as bool", "as f64", "as i64",
         "log", "exp",
         // Mathematics Hardening Phase: scalar math
         "sin", "cos", "tan", "asin", "acos", "atan", "atan2",
@@ -153,6 +154,7 @@ pub fn builtin_effects() -> BTreeMap<&'static str, EffectSet> {
     m.insert("push", mutates_alloc);
     m.insert("sort", alloc);
     m.insert("to_string", alloc_arena);
+    m.insert("as String", alloc_arena);
 
     // -----------------------------------------------------------------
     // Tensor construction — allocates tensor buffer

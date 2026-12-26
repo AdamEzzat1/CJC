@@ -1,0 +1,12 @@
+dead {'./emb\\3c40c6365d48.cjcl': 'timeout', './emb\\99612ee0f6cb.cjcl': 'timeout'}
+eval differs from itself 1
+eval ok 2569 error 681 | refused by the NoGC check: 2
+mir {'same': 3239, 'eval error, mir ok': 8, 'other output': 2}
+opt {'same': 3238, 'eval error, mir ok': 9, 'other output': 2}
+only with the optimizer: 1 ['03152d8ec277']
+
+## eval error, mir ok 8
+   8 E:"error runtime error: no method # on type Enum" | M:"ok #" | 4fcf875a50b9 tests/audit_tests/test_phase2_result_option.rs
+
+## other output 2
+   2 E:"ok void" | M:"ok void" | 2c826a07b2c1 tests/test_feature_gaps.rs

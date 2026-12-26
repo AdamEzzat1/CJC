@@ -1485,39 +1485,8 @@ impl Interpreter {
             }
 
             ExprKind::Cast { expr, target_type } => {
-                let val = self.eval_expr(expr)?;
-                match target_type.name.as_str() {
-                    "f64" | "float" | "Float" => match &val {
-                        Value::Float(_) => Ok(val),
-                        Value::Int(i) => Ok(Value::Float(*i as f64)),
-                        Value::Bool(b) => Ok(Value::Float(if *b { 1.0 } else { 0.0 })),
-                        _ => Err(EvalError::Runtime(format!(
-                            "cannot cast {} to f64", val.type_name()
-                        ))),
-                    },
-                    "i64" | "int" | "Int" => match &val {
-                        Value::Int(_) => Ok(val),
-                        Value::Float(f) => Ok(Value::Int(*f as i64)),
-                        Value::Bool(b) => Ok(Value::Int(if *b { 1 } else { 0 })),
-                        _ => Err(EvalError::Runtime(format!(
-                            "cannot cast {} to i64", val.type_name()
-                        ))),
-                    },
-                    "bool" | "Bool" => match &val {
-                        Value::Bool(_) => Ok(val),
-                        Value::Int(i) => Ok(Value::Bool(*i != 0)),
-                        Value::Float(f) => Ok(Value::Bool(*f != 0.0)),
-                        _ => Err(EvalError::Runtime(format!(
-                            "cannot cast {} to bool", val.type_name()
-                        ))),
-                    },
-                    "String" | "string" => {
-                        Ok(Value::String(Rc::new(format!("{}", val))))
-                    },
-                    other => Err(EvalError::Runtime(format!(
-                        "unknown cast target type: {other}"
-                    ))),
-                }
+                let value = self.eval_expr(expr)?;
+                cjc_runtime::cast::cast(&target_type.name, &value).map_err(EvalError::Runtime)
             }
 
             ExprKind::Try(inner) => {
@@ -4398,10 +4367,12 @@ impl Interpreter {
                 }
             }
 
-            _ => Err(EvalError::Runtime(format!(
-                "no method `{method}` on type {}",
-                receiver.type_name()
-            ))),
+            _ => cjc_runtime::methods::dispatch(&receiver, method, &args, EvalError::Runtime, |name, args| {
+                self.call_function(name, args)
+            })
+            .unwrap_or_else(|| {
+                Err(EvalError::Runtime(format!("no method `{method}` on type {}", receiver.type_name())))
+            }),
         }
     }
 
@@ -4450,7 +4421,8 @@ impl Interpreter {
             };
             if args.len() < required || args.len() > max_positional {
                 return Err(EvalError::Runtime(format!(
-                    "function `{name}` expects {}{} arguments, got {}",
+                    "function `{}` expects {}{} arguments, got {}",
+                    cjc_runtime::value::shown_name(name),
                     required,
                     if !has_variadic && required < func.params.len() {
                         format!("-{}", func.params.len())

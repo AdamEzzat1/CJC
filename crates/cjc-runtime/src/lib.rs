@@ -120,6 +120,10 @@ pub mod tensor_pool;
 pub mod det_map;
 /// The recursion limit and the thread that has room for it.
 pub mod call_stack;
+
+// Casts and shared methods, the same in both executors
+pub mod cast;
+pub mod methods;
 /// Dense linear algebra: determinant, solve, eigenvalues, SVD, QR, LU.
 pub mod linalg;
 /// The universal [`Value`] tagged union and supporting types ([`Bf16`], [`FnValue`]).

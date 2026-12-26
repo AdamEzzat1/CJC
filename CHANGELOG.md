@@ -8,6 +8,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Changed
 
+#### `cjcl run` with and without `--mir-opt`: casts, methods and errors are the same
+- **Results change** with `--mir-opt`: `x as bool` gives a `bool`; before, it gave the number. A program's own function `float`, `int` or `to_string` no longer replaces a cast.
+- Without `--mir-opt`, these methods now exist too: `unwrap`, `unwrap_or`, `is_some`, `is_none`, `is_ok`, `is_err`, `map` and `and_then` of options and results; `trim`, `split`, `contains`, `starts_with`, `ends_with`, `to_upper`, `to_uppercase`, `to_lower` and `to_lowercase` of strings; `first`, `last` and `is_empty` of arrays.
+- A printed lambda is `<fn <lambda>(1)>`, without an internal number. Some error texts of casts and of `pinn_train_*` changed.
+- New developer command: `cjc-difffuzz sweep`.
+
 #### `--mir-opt`: lambdas without captures no longer get mixed up
 - **Results change** for programs that had the problem. Two lambdas with the same number of parameters both ran the second one, and a `let` inside a lambda could overwrite a variable of the function that called it. `cjcl run` without `--mir-opt` was right.
 - With `--multi-file`, a lambda with captures in an imported module could call a lambda of the main file, or fail with "undefined function". Fixed.

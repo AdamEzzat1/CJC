@@ -23,5 +23,6 @@ pub mod rules;
 pub mod run;
 pub mod shrink;
 pub mod stats;
+pub mod sweep;
 pub mod teach;
 pub mod tidy;

@@ -1,0 +1,44 @@
+29,723 calls of 1,288 names and 650 methods (M..) with several arguments, in eval and plain MIR. Different: 147
+4 Mcontains
+4 Mends_with
+4 Mfirst
+4 Mis_empty
+4 Mlast
+4 Msplit
+4 Mstarts_with
+4 Mto_lower
+4 Mto_lowercase
+4 Mto_upper
+4 Mto_uppercase
+4 Mtrim
+11 __main
+11 pinn_train_allen_cahn
+11 pinn_train_burgers_2d
+11 pinn_train_diffreact
+11 pinn_train_helmholtz
+11 pinn_train_kdv
+11 pinn_train_navier_stokes
+11 pinn_train_schrodinger
+11 pinn_train_wave
+
+Second sweep, plain MIR: 30780 calls of 228 methods on 27 kinds of receiver. Different: 180
+20 and_then
+5 contains
+5 ends_with
+5 first
+5 is_empty
+10 is_err
+10 is_none
+10 is_ok
+10 is_some
+5 last
+20 map
+5 split
+5 starts_with
+5 to_lower
+5 to_lowercase
+5 to_upper
+5 to_uppercase
+5 trim
+20 unwrap
+20 unwrap_or

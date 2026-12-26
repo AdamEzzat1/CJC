@@ -453,6 +453,17 @@ match value {
 }
 ```
 
+### Cast
+
+```cjc
+7 as f64        // 7.0, printed as 7
+-2.9 as i64     // -2: the fraction is cut off
+0 as bool       // false; every other number is true, also NaN
+(1, 2) as String
+```
+
+`i64`, `f64` and `bool` accept numbers and `bool`; `String` accepts every value. Any other cast is an error when it runs.
+
 ### Pipe Expression
 ```cjc
 data |> filter(predicate) |> map(transform) |> collect()

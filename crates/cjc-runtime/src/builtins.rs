@@ -567,6 +567,10 @@ pub fn dispatch_builtin(name: &str, args: &[Value]) -> Result<Option<Value>, Str
                 crate::aligned_pool::AlignedByteSlice::from_bytes(bytes),
             )))
         }
+        name if name.starts_with(crate::cast::PREFIX) => match args {
+            [value] => crate::cast::cast(&name[crate::cast::PREFIX.len()..], value).map(Some),
+            _ => Err(format!("`{name}` requires exactly 1 argument")),
+        },
         "to_string" => {
             if args.len() != 1 {
                 return Err("to_string requires exactly 1 argument".into());

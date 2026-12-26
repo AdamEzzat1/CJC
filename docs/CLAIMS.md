@@ -885,3 +885,8 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **Verdict:** SUPPORTED (journal 0081, ADR-0069, `bench_results/mir_types_step4b/`)
 - **As tested:** `examples/06_reinforcement_learning.cjcl` 57 to 34 ms, ratio 1.7 (1.3 to 2.1), control 1.00. No measurable slowdown on ten other programs, on a busy machine: a few percent would not be seen. Same output on 202 programs of the repository and 149,346 runs of generated programs; 23 of 23 planted mistakes caught.
 - **Scope:** `--mir-opt` only, compared with step 4a. Release build, one machine. Programs whose time is inside the methods gain less. A test result, not a proof.
+
+### C-104 "`cjc-eval` and MIR without the optimizer give the same results, output and errors, with no known exception"
+- **Verdict:** SUPPORTED (journal 0082, `bench_results/mir_default_step1/`)
+- **As tested:** `cjc-difffuzz sweep`: 76,613 programs, 0 different: the programs of the repository, those inside its Rust tests, and a call of every builtin, method and cast that the source code names, with a few kinds of arguments. 16 of 17 planted mistakes caught; the other one changes no result.
+- **Scope:** Not compared: 218 programs that may write files or depend on the machine, and 544 that do not parse or do not repeat. Many builtins were only called with arguments that they reject. `--mir-opt` still has a known gap: it removes an unused calculation that would fail. A test result, not a proof.

@@ -16,6 +16,10 @@ Generates well-typed CJC-Lang programs and checks each one, to the bit. Design:
   tensors, strings, output and functions that cannot be compiled. Known gap: the optimizer deletes an unused
   computation that would have been a type error.
 
+- **Sweep:** `cjc-eval` and MIR agree on every program in the repository, also those inside Rust tests, and on a
+  call of every builtin, method and cast. It reads the names from the source code, so it needs no change for a
+  new one. `tests/sweep.rs` runs the methods and casts.
+
 ```
 cargo run --release -p cjc-difffuzz -- run --seed 0 --count 10000 --profile mixed
 cargo run --release -p cjc-difffuzz -- show --seed 42
@@ -23,6 +27,7 @@ cargo run --release -p cjc-difffuzz -- probe file.cjcl
 cargo run --release -p cjc-difffuzz -- numeric --seed 0 --count 2000
 cargo run --release -p cjc-difffuzz -- kinds --profile all --seed 0 --count 1000   # inferred kinds against real values
 cargo run --release -p cjc-difffuzz -- evolve --seed 0 --count 10000
+cargo run --release -p cjc-difffuzz -- sweep .
 ```
 
 `run` prints one minimized program per distinct disagreement and exits with 1 if there is any.

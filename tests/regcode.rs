@@ -371,3 +371,14 @@ fn a_computed_local_that_is_never_assigned_is_compiled() {
         assert_eq!(observe(&src, false, true, 60).1.is_empty(), tuple, "{src}");
     }
 }
+
+#[test]
+fn casts_are_compiled() {
+    let out = check(
+        "fn f(n: i64) -> f64 { let mut s = 0.0; let mut i = 0;
+             while i < n { if (i % 3) as bool { s = s + i as f64; } i = i + (2.9 as i64); } s }
+         fn main() -> Any { print((f(9) as i64) as String); f(9) }",
+        &["f", "main"],
+    );
+    assert!(out.ends_with("\n14"), "{out}");
+}

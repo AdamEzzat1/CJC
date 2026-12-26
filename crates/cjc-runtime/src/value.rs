@@ -299,6 +299,16 @@ impl Value {
     }
 }
 
+/// The name of a function for a message or for output. The executors make up different names for a
+/// function without one, and the numbers in them say nothing about the program.
+pub fn shown_name(name: &str) -> &str {
+    if name.contains("__closure_") || name.contains("lambda@") {
+        "<lambda>"
+    } else {
+        name
+    }
+}
+
 impl fmt::Display for Value {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -410,10 +420,10 @@ impl fmt::Display for Value {
             Value::F16(v) => write!(f, "{}", v.to_f64()),
             Value::Complex(z) => write!(f, "{z}"),
             Value::ClassRef(r) => write!(f, "<object@{}>", r.index),
-            Value::Fn(fv) => write!(f, "<fn {}({})>", fv.name, fv.arity),
+            Value::Fn(fv) => write!(f, "<fn {}({})>", shown_name(&fv.name), fv.arity),
             Value::Closure {
                 fn_name, arity, ..
-            } => write!(f, "<closure {}({})>", fn_name, arity),
+            } => write!(f, "<closure {}({})>", shown_name(fn_name), arity),
             Value::Scratchpad(s) => write!(f, "{}", s.borrow()),
             Value::PagedKvCache(c) => write!(f, "{}", c.borrow()),
             Value::AlignedBytes(a) => write!(f, "{}", a),
