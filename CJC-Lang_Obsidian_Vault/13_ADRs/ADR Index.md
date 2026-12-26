@@ -54,6 +54,7 @@ Architecture Decision Records for CJC-Lang. Each ADR captures a single decision,
 | [[ADR-0064 Counted Recursion Limit]] | At most 10,000 nested calls in every executor, then `E8003`; `cjcl` runs on a 1 GB stack; tail calls do not count, in eval as in MIR | Accepted | 2026-12-24 | Recursion crashed at about 105 calls. No measurable slowdown; tail calls in eval 0.64x the time |
 | [[ADR-0065 Typed Register Code]] | The MIR executor compiles functions whose values are all `i64`, `f64` or `bool` to register code; every other function runs in the tree interpreter | Accepted | 2026-12-24 | DAPP Phase 5 step 3. Loops about 15x and `fib` 13x faster inside the executor; through `cjcl run --mir-opt`, start-up included, 0.23x and 0.38x the time |
 | [[ADR-0066 Shared Tensor Layout and Results in Temporaries]] | Tensors share shape and strides; `+ - * /` write into an operand that nobody else can see; which buffer receives a result is schedule | Accepted | 2026-12-24 | DAPP Phase 5 step 5, amends ADR-0060. `a * b + c - d`: 26 to 2 allocations, 0.23x to 0.64x the time through `cjcl run --mir-opt`. Same bits. Fusion measured and left open |
+| [[ADR-0067 Searched Formulas for GELU SiLU and Mish]] | GELU is `x / (1 + e^-2k)`; its slope, SiLU's slope and `mish` branch on the sign of x, so nothing cancels or overflows | Accepted | 2026-12-25 | DAPP Phase 6, found by `cjc-formula`. GELU was -0.0 below x = -7.2 and its slope NaN beyond 1e154. Time: GELU 0.74, `mish` 0.34. Result bits change |
 
 ## Proposed decisions (not yet implemented)
 

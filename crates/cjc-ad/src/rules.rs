@@ -272,9 +272,9 @@ impl Elementwise {
             }
             Elementwise::Tanh => x.det_tanh(),
             Elementwise::Gelu => {
-                let c = S::cst(GELU_CUBIC);
-                let inner = S::cst(gelu_scale()) * (x + c * x * x * x);
-                S::cst(0.5) * x * (one + inner.det_tanh())
+                // `lift`: the `exp` in it overflows below x = -24, and a `Dual` would be NaN.
+                let v = x.value();
+                x.lift(cjc_runtime::kernel::gelu(v), || self.pullback(v, 0.0, 1.0))
             }
             Elementwise::Silu => x / (one + (-x).det_exp()),
             Elementwise::Elu => {
@@ -344,19 +344,35 @@ impl Elementwise {
             }
             Elementwise::Gelu => {
                 let c = S::cst(gelu_scale());
-                let k = c * (x + S::cst(GELU_CUBIC) * x * x * x);
-                let tanh_k = k.det_tanh();
-                let dk = c * (one + S::cst(3.0 * GELU_CUBIC) * x * x);
-                let half = S::cst(0.5);
-                g * (half * (one + tanh_k) + half * x * (one - tanh_k * tanh_k) * dk)
+                let (q, q3, two) = (S::cst(GELU_CUBIC), S::cst(3.0 * GELU_CUBIC), S::cst(2.0));
+                // With e = e^-2|k|: `1 + tanh k` and `1 - tanh² k` cancel, and `e * (x * x)`
+                // would be 0 * inf for a large x, so x is multiplied in one at a time.
+                g * if x.value() < 0.0 {
+                    let c2 = two * c;
+                    let e = (x * c2 + c2 * (x * (x * (x * q)))).det_exp();
+                    let (a, ee, e3) = (c * (two * x), e * e, S::cst(3.0) * e);
+                    let first = e * ((one + a + a * e + ee + two * e) / (one + (e3 + e3 * e) + ee * e));
+                    first + (x * (x * (q3 * c) * e)) * ((two / (one + ee + two * e)) * x)
+                } else {
+                    let xc = x * c;
+                    let e = (xc * (S::cst(-2.0) * (one + x * x * q))).det_exp();
+                    let t = (e + e) * xc / ((e + e) + (one + e * e));
+                    (t + t * (x * q3) * x) + one / (e + one)
+                }
             }
             // Its own slope, silu'' = σ'(x) (2 - x tanh(x/2)), on `Dual`
             // (journal 0048): `1 / (1 + e^-x)` overflows to a NaN tangent at
             // x < -709.
             Elementwise::Silu => {
                 let v = x.value();
-                let s = 1.0 / (1.0 + DetMath::det_exp(-v));
-                let slope = s * (1.0 + v * (1.0 - s));
+                let e = DetMath::det_exp(-abs(v));
+                let d = 1.0 + e;
+                let slope = if v < 0.0 {
+                    let s = e / d;
+                    s * (1.0 + (v - v * s))
+                } else {
+                    (d + v * e) / (d + e * d)
+                };
                 g * x.lift(slope, || {
                     let e = DetMath::det_exp(-abs(v));
                     let d = 1.0 + e;

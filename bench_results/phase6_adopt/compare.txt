@@ -1,0 +1,35 @@
+Old and new formulas against mpmath at 40 digits: 12,000 points in [-12, 12), x = -12 + (i + 0.377) / 500. Columns: function | x | old | new.
+The large worst cases of the slopes near x = -0.75 (GELU) and -1.28 (SiLU), and of the second derivative at its roots, lie next to a zero of the function.
+ulp, mean / worst
+| gelu | -12 to -7 | 6.28e+15 / 9.01e+15 | 38.4 / 257 |
+| gelu | -7 to -5 | 1.14e+13 / 4.62e+14 | 13.4 / 79.2 |
+| gelu | -5 to -2 | 9.39e+04 / 4.62e+06 | 4.87 / 30.5 |
+| gelu | -2 to -0.5 | 1.62 / 11.9 | 0.997 / 5.54 |
+| gelu | -0.5 to 0.5 | 0.417 / 1.44 | 0.4 / 1.63 |
+| gelu | 0.5 to 2 | 0.349 / 1.48 | 0.407 / 1.34 |
+| gelu | 2 to 5 | 0.322 / 1.11 | 0.417 / 1.34 |
+| gelu | 5 to 12 | 0.106 / 1.06 | 0.144 / 1.29 |
+| gelu second | -12 to -7 |  | 46.7 / 319 |
+| gelu second | -7 to -5 |  | 13.3 / 72.8 |
+| gelu second | -5 to -2 |  | 4.12 / 30.7 |
+| gelu second | -2 to -0.5 |  | 7.6 / 1.37e+03 |
+| gelu second | -0.5 to 0.5 |  | 0.81 / 4.06 |
+| gelu second | 0.5 to 2 |  | 13.5 / 4.52e+03 |
+| gelu second | 2 to 5 |  | 4.85 / 40.8 |
+| gelu second | 5 to 12 |  | 38.4 / 311 |
+| gelu slope | -12 to -7 | 6.3e+15 / 9e+15 | 47.1 / 330 |
+| gelu slope | -7 to -5 | 1.07e+13 / 3.6e+14 | 13.7 / 73.6 |
+| gelu slope | -5 to -2 | 1.04e+05 / 4.53e+06 | 4.36 / 37 |
+| gelu slope | -2 to -0.5 | 6.14 / 766 | 3.89 / 894 |
+| gelu slope | -0.5 to 0.5 | 0.475 / 3.35 | 0.582 / 2.94 |
+| gelu slope | 0.5 to 2 | 0.33 / 1.36 | 0.379 / 1.55 |
+| gelu slope | 2 to 5 | 1.1 / 5.99 | 0.346 / 1.14 |
+| gelu slope | 5 to 12 | 1.31 / 11.5 | 0.123 / 1.04 |
+| silu slope | -12 to -7 | 0.547 / 2.27 | 0.622 / 2.72 |
+| silu slope | -7 to -5 | 0.548 / 2.18 | 0.608 / 2.36 |
+| silu slope | -5 to -2 | 0.648 / 2.5 | 0.649 / 2.56 |
+| silu slope | -2 to -0.5 | 4.04 / 863 | 3.63 / 863 |
+| silu slope | -0.5 to 0.5 | 0.51 / 1.9 | 0.417 / 1.62 |
+| silu slope | 0.5 to 2 | 0.42 / 1.6 | 0.424 / 1.6 |
+| silu slope | 2 to 5 | 0.686 / 2.98 | 0.386 / 1.41 |
+| silu slope | 5 to 12 | 2.05 / 7.85 | 0.404 / 1.44 |

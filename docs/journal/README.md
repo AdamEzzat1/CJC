@@ -81,3 +81,4 @@ not copied, and an interview version that serves as the answer key for the learn
 | [0072](0072-gelu-slope.md) | GELU's slope, a target without a known answer | 2026-12-25 | C-94 |
 | [0073](0073-breeding-programs.md) | breeding test programs, and what that did not improve | 2026-12-25 | C-95 |
 | [0074](0074-rule-search.md) | a search for rewrite rules, and why none was added | 2026-12-25 | C-96 |
+| [0075](0075-adopting-the-formulas.md) | adopting the formulas the search found: GELU, SiLU's slope, `mish` | 2026-12-25 | C-97 |

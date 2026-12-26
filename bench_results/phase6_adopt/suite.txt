@@ -1,0 +1,2 @@
+Full workspace suite on 308759a with the new formulas, scratch clone, debug build, finished 2026-12-26
+13048 passed, 0 failed, 125 ignored (0978d4c: 13043; 5 new tests in crates/cjc-ad/tests/gelu_silu_formulas.rs)

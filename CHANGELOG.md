@@ -8,6 +8,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Changed
 
+#### GELU, SiLU's gradient and Mish: more accurate, faster, other bits (ADR-0067)
+- `gelu` was `-0.0` below about x = -7.2, and its gradient was 0 there and NaN beyond |x| = 1e154. Both keep their digits now.
+- The gradient of `silu` no longer loses digits for large x.
+- **Results change** in the last bits for `gelu` and `mish`, and for models trained with GELU or SiLU; for negative GELU inputs by more. `silu` itself keeps its bits.
+- `gelu` takes 0.74 and `mish` 0.34 of the time.
+
 #### Math builtins are now bit-identical across platforms (ADR-0046 amendment)
 - Every transcendental a `.cjcl` program can observe — the math builtins (`sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `sinh`, `cosh`, `tanh`, `exp`, `log`, `log2`, `log10`, `pow`, …), tensor ops and activations, distributions (including `randn`), stats functions, autodiff, the `**` operator in both executors, MIR constant folding, and data-frame `DExpr` functions — now uses `cjc_repro::dmath` instead of the platform C math library. The same program and seed give the **same bits on Windows, Linux, and macOS**; previously the libraries disagreed in the last bit (e.g. Windows' `atanh` is off by up to 8 ulps near ±1).
 - **Results may change in the last bit** on any given OS. Four golden hashes moved and were re-locked, each with its previous value recorded: the `bench_v0_1` primitive master hash and three ABNG `.cjcl` chain-head canaries. The chess RL weight hash is unchanged.

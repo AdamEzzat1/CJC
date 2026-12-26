@@ -1,0 +1,6 @@
+Fuzzer on 308759a with the new formulas. No disagreement.
+5000 programs, profile mixed, seeds 500000..505000: 4080 ran to a value in eval, 0 schedules, 9131 rewrites, 0 distinct disagreements, 119.1 s
+5000 programs, profile tensor, seeds 510000..515000: 3849 ran to a value in eval, 0 schedules, 9688 rewrites, 0 distinct disagreements, 135.2 s
+400 programs, profile parallel, seeds 520000..520400: 400 ran to a value in eval, 2800 schedules, 0 rewrites, 0 distinct disagreements, 233.5 s
+evolve: 1500 programs from seed 530000, 91.5 s
+grad: 1488 graphs, 595 also as scripts, 0 new kinds of disagreement; oracles/grad.py against PyTorch, JAX and an 80-digit reference: exit 0, nothing new

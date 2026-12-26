@@ -174,14 +174,21 @@ pub mod kernel {
         }
     }
 
-    /// Approximate GELU: x * 0.5 * (1 + tanh(sqrt(2/pi) * (x + 0.044715 * x^3)))
+    /// GELU's tanh approximation, `x/2 (1 + tanh k)` with `k = sqrt(2/pi) (x + 0.044715 x^3)`,
+    /// computed as `x / (1 + e^-2k)`: `1 + tanh k` cancels for negative x and is 0 below -7.
+    #[inline]
+    pub fn gelu(x: f64) -> f64 {
+        let c: f64 = (2.0 / std::f64::consts::PI).sqrt();
+        let (a, b) = (-(c + c), 0.044715 * -c + 0.044715 * -c);
+        x / (1.0 + (x * (a + x * (x * b))).det_exp())
+    }
+
+    /// [`gelu`] on every element.
     #[inline]
     pub fn gelu_raw(data: &[f64], out: &mut [f64]) {
         debug_assert_eq!(data.len(), out.len());
-        let sqrt_2_over_pi: f64 = (2.0 / std::f64::consts::PI).sqrt();
         for (o, &x) in out.iter_mut().zip(data.iter()) {
-            let inner = sqrt_2_over_pi * (x + 0.044715 * x * x * x);
-            *o = 0.5 * x * (1.0 + inner.det_tanh());
+            *o = gelu(x);
         }
     }
 

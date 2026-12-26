@@ -1,0 +1,8 @@
+Scholium ce37d9f on 308759a with the new formulas, own ledger files; its four ledgers are unchanged.
+seed 20261117: sweep: 141 records — 141 pass, 0 fail, 0 error; tensor-sweep: 409 checks in 8 families, 1 not passing; ledger intact: 149 entries
+seed 1: sweep: 141 records — 141 pass, 0 fail, 0 error; tensor-sweep: 409 checks in 8 families, 1 not passing; ledger intact: 149 entries
+seed 42: sweep: 141 records — 141 pass, 0 fail, 0 error; tensor-sweep: 409 checks in 8 families, 1 not passing; ledger intact: 149 entries
+seed 987654321: sweep: 141 records — 141 pass, 0 fail, 0 error; tensor-sweep: 409 checks in 8 families, 1 not passing; ledger intact: 149 entries
+The one failure is the known argmax of an empty tensor (job 0006).
+Stability probes, 10 ops, value and slope: 18 of 20 passed before (gelu failed in both), 20 of 20 after.
+Self-tests before and after: 3 of 3 known-bad rules refuted, the known-bad VJP caught.

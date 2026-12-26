@@ -582,7 +582,7 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
   and both signs, the largest error is 3.15 ulp (sigmoid) and 3.07 ulp (tanh); before, the slopes were 0 at sigmoid x > 37
   and tanh |x| > 19 (`oracles/act_grad.py`). The 80-digit judge's job-0001 cases on the 1,468 fuzzer graphs that changed
   drop from 570 to 46, none in a plain sigmoid or tanh group (journal 0047).
-- **Scope:** sigmoid and tanh, including the fused layers. SiLU and GELU still lose digits in their tails. Costs one
+- **Scope:** sigmoid and tanh, including the fused layers. GELU and SiLU are C-97. Costs one
   exponential per element: `tanh` forward and backward is 1.44× slower than at `f0486bf`.
 
 ### C-64 "Second derivatives are exact up to rounding, with no step size"
@@ -605,7 +605,8 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
   cross-entropy, at signed zeros, subnormals, overflow edges, ±1e300, infinities and NaN. Against closed forms at 60
   digits, value, first and second derivative are within 1.8 ulp for every op except GELU's tails and sigmoid
   and SiLU below x = -745 (known, journal 0049), cross-entropy's gradient (2.7 ulp) and SiLU's slope (6.7 ulp at
-  x = 20, inside the 8 ulp tolerance; corrected in journal 0051, which first read "0.5 to 2.7 ulp for every op"). ChainRules 1.74.15 and JAX 0.4.35 run on the same cases; where no
+  x = 20, inside the 8 ulp tolerance; corrected in journal 0051, which first read "0.5 to 2.7 ulp for every op"). Since journal 0075 SiLU's slope is within 1.1 ulp there,
+  and GELU is off only at |x| >= 20. ChainRules 1.74.15 and JAX 0.4.35 run on the same cases; where no
   reference exists their outcome kinds are listed as conventions. Cross-entropy's gradient has Stan's form.
 - **Scope:** single ops at fixed points; graphs are C-62 to C-64's. Second derivatives where a zero tangent meets an
   infinite value use strong zeros (as JAX). abs, relu, clamp and pow(0) give gradient 0 at NaN.
@@ -808,7 +809,7 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 ### C-90 "`mish(x)` is within 4 ulp for x >= -700"
 - **Verdict:** WAS WRONG for negative x: all digits lost below about x = -37. SUPPORTED by tests since 2026-12-24 (journal 0069)
 - **As tested:** 35 points against a 60-digit reference, 5,000 points of the tail against `x e^x` (`tests/mish_accuracy.rs`); 42,000 random points, worst 3.23 ulp
-  (`bench_results/mish_tail/compare.txt`). Four planted mistakes caught.
+  (`bench_results/mish_tail/compare.txt`). Four planted mistakes caught. The formula changed in journal 0075; the 35 points and the tail were tested again, the 42,000 were not.
 - **Scope:** measured, not proved. Below x = -708 e^x is subnormal and digits are lost; below about -745 the result is -0.0. `mish(-inf)` is NaN.
 
 ### C-91 "`cjc-evolve` gives the same run for the same seed at any thread count"
@@ -824,12 +825,12 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **Scope:** the tool was tuned on these three targets. On a fourth, GELU's slope, that version failed on 8 of 8 seeds (journal 0072); C-94 is about the improved one.
 
 ### C-93 "The formulas found are faster: GELU 0.74, `mish` 0.34 of today's time"
-- **Verdict:** SUPPORTED by an interleaved A/B on 2026-12-25; the formulas are **not adopted** (journal 0071)
+- **Verdict:** SUPPORTED by an interleaved A/B on 2026-12-25; the formulas were adopted the same day (journal 0075)
 - **As measured:** tensors of 4,096 values in [-8, 8), 41 rounds, medians, A/A 1.01 and 1.00 (`bench_results/phase6_step2/speed.txt`). SiLU's slope: no difference.
 - **Scope:** one Windows machine, release build, through the tensor API. Accuracy on held-out points: `bench_results/phase6_step2/heldout.txt`.
 
 ### C-94 "`cjc-formula` repairs GELU's slope, which random search does not"
-- **Verdict:** SUPPORTED, with limits, by an experiment on 2026-12-25; the formula is **not adopted** (journal 0072)
+- **Verdict:** SUPPORTED, with limits, by an experiment on 2026-12-25; the formula was adopted the same day (journal 0075)
 - **As measured:** 8 seeds not used for tuning, 120,000 proposals each. A formula with at most 1.2 lost bits on 8 of 8 seeds, by random search with the same rules on none
   (`bench_results/phase6_slope/experiment.txt`). On held-out points the pick loses 1.15 bits, today's formula all 64. On GELU, SiLU's slope and `mish` it is cheaper than random search on 23 of 24 seeds, equal on one.
 - **Scope:** the tool is now tuned on four targets. No claim about others.
@@ -845,3 +846,9 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **As measured:** all 21 forms follow from what the search finds with 3 nodes (`tools/cjc-rules/tests/rules.rs`). 1,300 rules of up to 5 nodes that save work are proved by Z3, 502 are open, none is refuted
   (`bench_results/phase6_rules/rules_5_nodes.txt`). In 3,326 operators of real programs they apply at 23 places today, 21 of which constant folding does already, and at 66 at most if MIR knew all types (`uses.txt`).
 - **Scope:** Int, Float and Bool without `**`; one set of literals; two variables of a kind. The programs are mostly tests and demos.
+
+### C-97 "GELU, its slope and SiLU's slope keep their digits for every finite x of normal size"
+- **Verdict:** WAS WRONG: GELU was -0.0 below x = -7.2, its slope 0 there and NaN beyond 1e154. SUPPORTED · ENFORCED since 2026-12-25 (journal 0075, ADR-0067; `crates/cjc-ad/tests/gelu_silu_formulas.rs`)
+- **As tested:** 12,000 points in [-12, 12) against mpmath (`bench_results/phase6_adopt/compare.txt`): SiLU's slope 0.39 to 0.65 ulp on average away from its zero; GELU's value and slope below 0.6 ulp on average for x > -0.5,
+  and up to 47 on average in the left tail, where the rounding of `k` counts (worst 330). Scholium's stability probes of GELU failed before and pass now. 13 planted mistakes caught.
+- **Scope:** measured, not proved. The tanh approximation of GELU. Near a zero of the slope the relative error is large, as for any formula. SiLU underflows below x = -745. Slopes at infinity and GELU's second derivative at 1e300 are NaN.

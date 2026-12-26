@@ -78,8 +78,8 @@ op's first record in the sweep of `b01737e` (`bench_results/phase3_step6/ledger_
 | `Relu` | `max`, `Base/fastmath_able.jl:226` (NNlib `relu`) | A M F | 0 / 0 / 0 | `e5ebea59e8f6` (4) | verified; conventions 1, 2 |
 | `TanhAct` | `tanh`, `Base/fastmath_able.jl:42` | C H A M F | 0.39 / 0.95 / 1.2 | `9d17551383a4` (4) | verified |
 | `Clamp` | `clamp`, `Base/base.jl:228` | A M F | 0 / 0 / 0 | `82c2b161931f` (4) | verified; conventions 1, 2 |
-| `Gelu` | NNlib (`gelu`, tanh form) | C H A M F | 6.2 / 9.2 / inf at x = -2 and the tails | `ffa63dad1c64` (4) | known: Scholium job draft 0007 |
-| `Silu` | NNlib (`swish`) | C A M F | 1.2 / **6.7** / 1.1 | `5d5d72d31422` (4) | slope 6.7 ulp at x = 20 (§4); underflow below -745 |
+| `Gelu` | NNlib (`gelu`, tanh form) | C H A M F | 2.4 / 1.3 / 3.7 for \|x\| <= 2; at x = -20 the rounding of `k` counts | `ffa63dad1c64` (4), old formula | verified; new formula in journal 0075; h is NaN at ±1e300 (§4) |
+| `Silu` | NNlib (`swish`) | C A M F | 1.2 / 1.1 / 1.1 | `5d5d72d31422` (4), old slope | verified; new slope in journal 0075; underflow below -745 |
 | `Elu` | NNlib (`elu`) | C A M F | 0.39 / 0.43 / 0.43 | `172b2b274fa5` (4) | verified; expm1 since journal 0049 |
 | `Selu` | NNlib (`selu`) | C A M F | 1.1 / 1.1 / 1.1 | `4d80d3036dde` (4) | verified; expm1 since journal 0049 |
 | `Softmax` | NNlib (`softmax`) | A M F | 0.62 / 0 / 0 | `d3b11dc8540a` (4) | verified |
@@ -108,8 +108,7 @@ All pass the CAS check; moving them is step 7. Ops without a spec (`Add`, `Sub`,
 
 | Finding | Evidence | Next |
 |---|---|---|
-| GELU: value 6 ulp and slope 9 ulp at x = -2; 0 or NaN in the tails | `rules_after.md`; journals 0047, 0049 | Scholium job draft 0007 |
-| SiLU's slope `σ(1 + x(1 - σ))` loses digits as x grows (6.7 ulp at x = 20): `1 - σ` cancels | `cjc-difffuzz rules`, journal 0051 | `σ(x)(1 + x σ(-x))`, as sigmoid in job 0001; needs an owner decision |
+| GELU's second derivative is NaN at ±1e300. Value and slope: closed in journal 0075 | journal 0075 | documented here |
 | sigmoid and SiLU underflow just below x = -745 (true value about 1e-321); JAX does the same | journal 0049 | documented here |
 | (1/x)″ is +0 at x = ±0 (true limit ±inf, JAX ±inf) and NaN at ±inf (true 0) | `rules_after.md`, conventions table | not yet diagnosed |
 | No `CrossEntropy`, `BatchNorm` or shape-op records in Scholium | this table | step 7 |

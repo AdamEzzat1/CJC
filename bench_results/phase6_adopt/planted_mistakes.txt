@@ -1,0 +1,15 @@
+unchanged copy: passes
+caught | old GELU value | gelu_matches_the_reference, the_two_halves_fit_together
+caught | cubic once instead of twice | gelu_matches_the_reference
+caught | no explicit slope on Dual, x taken as constant | gelu_has_one_value_on_every_path, dual_tangent_agrees_with_the_pullback
+caught | GELU slope: one branch for all x | gelu_matches_the_reference, special_values, gelu_has_one_value_on_every_path, the_two_halves_fit_together
+caught | GELU slope: the other branch for all x | special_values, gelu_matches_the_reference, gelu_has_one_value_on_every_path
+caught | GELU slope: 0 * inf for a large x | special_values, gelu_has_one_value_on_every_path
+caught | GELU slope: q for 3q | gelu_matches_the_reference
+caught | GELU slope: a term lost for x < 0 | gelu_matches_the_reference, the_two_halves_fit_together
+caught | SiLU slope: old formula | silu_matches_the_reference, the_two_halves_fit_together
+caught | SiLU slope: right branch for x < 0 | silu_matches_the_reference, the_two_halves_fit_together, dual_tangent_agrees_with_the_pullback
+caught | mish: the older ln(1 + e^x) | mish_is_within_4_ulp_of_the_reference, the_left_tail_is_x_times_exp_x
+caught | mish: one branch for all x | special_values, mish_is_within_4_ulp_of_the_reference
+caught | mish: 2e^-2x becomes e^-2x | mish_is_within_4_ulp_of_the_reference
+13 of 13 caught

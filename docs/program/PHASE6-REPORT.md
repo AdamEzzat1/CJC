@@ -83,7 +83,7 @@ alone is not enough.
 
 **Decisions for you:**
 1. **Adopt the four formulas?** I recommend it. GELU loses all its digits for negative x, and its slope is NaN for huge x. It changes result bits of GELU, `mish` and two gradients, and the test
-   `shared_rules_keep_the_old_bits` must change with it. So far only the tests of `cjc-ad` and `cjc-runtime` ran with the patch, not the whole suite.
+   `shared_rules_keep_the_old_bits` must change with it. So far only the tests of `cjc-ad` and `cjc-runtime` ran with the patch, not the whole suite. **Done 2026-12-25:** journal 0075, ADR-0067.
 2. Merge this branch into `master`. It is 5 commits ahead of it and 0 behind, before this report.
 3. Should `cjcl run` use the MIR executor by default? Open since Phase 5.
 4. Scholium's PRs #2, #3 and #4 are still open.

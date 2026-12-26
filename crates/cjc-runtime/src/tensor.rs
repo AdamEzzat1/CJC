@@ -1269,15 +1269,22 @@ impl Tensor {
         Tensor::from_vec(result, &self.shape).unwrap()
     }
 
-    /// Mish activation: x * tanh(softplus(x)) = x * tanh(ln(1 + exp(x))).
+    /// Mish activation: x * tanh(softplus(x)) = x * tanh(ln(1 + exp(x))), computed from
+    /// `tanh(ln u) = (u^2 - 1) / (u^2 + 1)`, by the sign of x so that nothing cancels or overflows.
     ///
-    /// `ln_1p`, because `1 + exp(x)` rounds to 1 below x = -37 and loses digits
-    /// before that (journal 0069).
+    /// Found by `tools/cjc-formula` (ADR-0067). Within 4 ulp for x >= -700.
     pub fn mish(&self) -> Tensor {
         let data = self.to_vec();
         let result: Vec<f64> = data.iter().map(|&x| {
-            let sp = x.det_exp().det_ln_1p();
-            x * sp.det_tanh()
+            if x < 0.0 {
+                let e = x.det_exp();
+                let p = e * (2.0 + e);
+                x * (p / (2.0 + p))
+            } else {
+                let e = (-x).det_exp();
+                let p = 1.0 + (e + e);
+                x * (p / (p + e * (e + e)))
+            }
         }).collect();
         Tensor::from_vec(result, &self.shape).unwrap()
     }

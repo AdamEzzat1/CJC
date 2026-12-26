@@ -3,6 +3,8 @@
 - **CJC revision:** journal 0049's working tree (branch `claude/dapp-phase3-autodiff`, on `8a10c56`)
 - **Found by:** `oracles/rules.py` (CJC repo), 60-digit closed forms of f, f', f''; also journal 0047
 - **Status:** draft for Scholium; CAS-checked math exists (`specs/proposed/gelu_stable.json`); not implemented
+- **Update 2026-12-25:** done in CJC with a searched formula (journal 0075, ADR-0067), except the second derivative at ±1e300 and, at x = -20,
+  the ulp limits, which the rounding of `k` exceeds. Scholium's stability probes pass. A record in Scholium's ledger needs a pull request there.
 
 ## Problem
 

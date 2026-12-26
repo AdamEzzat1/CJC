@@ -122,10 +122,15 @@ fn shared_rules_keep_the_old_bits() {
         // Changed on purpose in journal 0047 (Scholium job 0001): the slopes
         // of sigmoid and tanh come from the input now, see
         // `sigmoid_tanh_tails.rs`. Their forward values keep their bits.
-        let slope_changed = matches!(op, Elementwise::Sigmoid | Elementwise::Tanh);
+        // Changed on purpose in journal 0075 (ADR-0067): GELU, and the slopes of
+        // GELU and SiLU, see `gelu_silu_formulas.rs`.
+        let slope_changed = matches!(
+            op,
+            Elementwise::Sigmoid | Elementwise::Tanh | Elementwise::Gelu | Elementwise::Silu
+        );
         // Changed on purpose in journal 0049: elu and selu take expm1 instead
         // of `e^x - 1`, see `edge_rules.rs`. Their slopes keep their bits.
-        let fwd_changed = matches!(op, Elementwise::Elu | Elementwise::Selu);
+        let fwd_changed = matches!(op, Elementwise::Elu | Elementwise::Selu | Elementwise::Gelu);
         for &x in &inputs() {
             let y = op.fwd(x);
             if !fwd_changed {

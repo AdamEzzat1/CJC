@@ -95,7 +95,7 @@ Each step ends with a stop, a journal entry and planted mistakes that its tests 
 - GELU and SiLU have hand-made answers already. They are the calibration: a search that cannot match them is not ready for an open problem.
 - `mish` is a third calibration: journal 0069 has a form that is as accurate as today's and about three times as fast. Will the search find it?
 - A winner changes result bits, so each one is a separate decision for you before it lands. `gelu` exists twice (`cjc-runtime`, `cjc-ad`); both change together.
-- **Done 2026-12-25:** journal 0071. Adopting the formulas is a separate decision. GELU's slope followed as a fourth target, the first without a known answer: journal 0072.
+- **Done 2026-12-25:** journal 0071. The formulas were adopted the same day (journal 0075). GELU's slope followed as a fourth target, the first without a known answer: journal 0072.
 
 ### Step 3: fuzz evolution
 - Turn the archive into a search: mutate and combine programs from rare cells instead of starting from nothing.

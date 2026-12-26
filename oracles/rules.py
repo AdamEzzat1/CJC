@@ -37,7 +37,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 # Accepted, documented differences: op -> (applies to input x, where it is recorded).
 KNOWN = {
-    "gelu": (lambda x: True, "GELU's tails, a Scholium job (journals 0047, 0049)"),
+    "gelu": (lambda x: abs(x) >= 20, "the rounding of k moves e^2k at x = -20; second derivative at 1e300 (journal 0075)"),
     "sigmoid": (lambda x: x <= -745, "underflow below x = -745, as JAX (journal 0049, spec)"),
     "silu": (lambda x: x <= -745, "underflow below x = -745, as JAX (journal 0049, spec)"),
 }
