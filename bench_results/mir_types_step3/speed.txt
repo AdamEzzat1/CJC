@@ -1,0 +1,9 @@
+old eda71d8da786 new b17713a6491c
+08_pinn_heat_equation.cjcl             old   1577.9 ms  new    248.0 ms  old/new 6.666 (5.821-7.698)  old/old 1.009 (0.858-1.193)  same output
+old eda71d8da786 new b17713a6491c
+01_mlp_xor.cjcl                        old     49.7 ms  new     50.8 ms  old/new 1.013 (0.828-1.324)  old/old 1.014 (0.876-1.236)  same output
+06_reinforcement_learning.cjcl         old     50.2 ms  new     49.7 ms  old/new 1.035 (0.828-1.231)  old/old 0.969 (0.784-1.276)  same output
+07_physics_informed_ml.cjcl            old     38.3 ms  new     40.8 ms  old/new 0.964 (0.752-1.314)  old/old 0.972 (0.632-1.217)  same output
+05_transformer_attention.cjcl          old     20.1 ms  new     20.3 ms  old/new 0.990 (0.803-1.144)  old/old 1.018 (0.789-1.297)  same output
+bench_nn_deep.cjcl                     old     24.3 ms  new     26.6 ms  old/new 0.994 (0.623-1.382)  old/old 1.025 (0.795-1.521)  OUTPUT DIFFERS
+bench_transformer_throughput.cjcl      old   2397.0 ms  new   2419.3 ms  old/new 0.991 (0.877-1.090)  old/old 0.989 (0.841-1.070)  OUTPUT DIFFERS

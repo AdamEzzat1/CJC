@@ -869,3 +869,9 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **As tested:** 2.2 billion comparisons over 208 programs of this repository and 3.1 million over 1,500 generated ones, 0 wrong; 14 of 14 planted mistakes caught.
 - **Scope:** not covered: 5 PINN programs that take longer than 25 s. A test result, not a proof. It holds for a program that runs by itself, not across lines of a REPL.
 - **Speed:** none claimed; an interpreted loop is as fast as before (ratio 0.997). The first number, 1.000, came from comparing a build with itself (journal 0077).
+
+### C-101 "Register code can be extended to functions that use arrays, and is then 6.7 times faster on the PINN example"
+- **Verdict:** SUPPORTED by a prototype that is NOT in the product (journal 0079, `bench_results/mir_types_step3/`)
+- **As tested:** `examples/08_pinn_heat_equation.cjcl` 1578 to 248 ms, ratio 6.67 (5.82 to 7.70), control 1.01. Six other programs, tensor programs among them: no measurable change. Same output, errors included, on 202 programs of the repository (17 more print timings
+  and cannot be compared; 5 slow PINN programs were left out), 45 edge cases and 3,600 generated programs.
+- **Scope:** `--mir-opt` only. Release build without LTO, one machine.

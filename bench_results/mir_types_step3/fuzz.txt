@@ -1,0 +1,3 @@
+1200 programs, profile all, seeds 1200000..1201200: 1000 ran to a value in eval, 168 schedules, 1508 rewrites, 0 distinct disagreements, 18.9 s
+1200 programs, profile all, seeds 1201500..1202700: 999 ran to a value in eval, 168 schedules, 1463 rewrites, 0 distinct disagreements, 19.2 s
+1200 programs, profile all, seeds 1203000..1204200: 1013 ran to a value in eval, 168 schedules, 1487 rewrites, 0 distinct disagreements, 19.7 s

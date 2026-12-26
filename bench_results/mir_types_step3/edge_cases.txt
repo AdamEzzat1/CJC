@@ -1,0 +1,46 @@
+ok   alias           raw 0 mixed 1 of 2: ["f"]                                      [9]
+ok   self_push       raw 0 mixed 1 of 2: ["f"]                                      [1, [1], 2]
+ok   push_other      raw 0 mixed 1 of 2: ["f"]                                      [[1, 2, 3], [1, 2]]
+ok   push_err        raw 0 mixed 1 of 2: ["f"]                                      runtime error: array_push: first arg must be Array
+ok   order           raw 0 mixed 2 of 3: ["f", "g"]                                 11
+ok   order_assign    raw 0 mixed 1 of 2: ["f"]                                      11
+ok   oob             raw 0 mixed 1 of 2: ["f"]                                      hint: for the full explanation: cjcl explain E8001
+ok   neg             raw 0 mixed 1 of 2: ["f"]                                      hint: for the full explanation: cjcl explain E8001
+ok   tneg            raw 0 mixed 1 of 2: ["f"]                                      runtime error: index 18446744073709551615 out of bounds for length 3
+ok   t2d             raw 0 mixed 1 of 2: ["f"]                                      runtime error: use multi-index for tensors with ndim > 1
+ok   multi           raw 0 mixed 1 of 2: ["f"]                                      runtime error: multi-index not supported on Array
+ok   multi_oob       raw 0 mixed 1 of 2: ["f"]                                      runtime error: index 2 out of bounds for length 2
+ok   badindex        raw 0 mixed 1 of 2: ["f"]                                      runtime error: cannot index Array with Float
+ok   badobj          raw 0 mixed 1 of 2: ["f"]                                      runtime error: cannot index String with Int
+ok   na_cond         raw 0 mixed 1 of 2: ["f"]                                      runtime error: if condition must be Bool, got Na
+ok   na_while        raw 0 mixed 1 of 2: ["f"]                                      runtime error: while condition must be Bool, got Na
+ok   na_eq           raw 0 mixed 1 of 2: ["f"]                                      [false, true, 3.5, -2.5]
+ok   wrong_arg       raw 0 mixed 1 of 2: ["f"]                                      runtime error: cannot apply `+` to Int and String
+ok   arity           raw 0 mixed 1 of 2: ["f"]                                      runtime error: function `f` expects 2 arguments, got 1
+ok   str             raw 0 mixed 1 of 2: ["f"]                                      runtime error: cannot apply `+` to String and Int
+ok   div0            raw 0 mixed 1 of 2: ["f"]                                      hint: for the full explanation: cjcl explain E8002
+ok   mod0            raw 0 mixed 1 of 2: ["f"]                                      runtime error: modulo by zero
+ok   deep            raw 0 mixed 1 of 2: ["f"]                                      9005
+ok   too_deep        raw 0 mixed 1 of 2: ["f"]                                      hint: for the full explanation: cjcl explain E8003
+ok   tail            raw 0 mixed 2 of 3: ["f", "g"]                                 7
+ok   mutual          raw 0 mixed 2 of 3: ["e", "o"]                                 2
+ok   void            raw 0 mixed 2 of 3: ["f", "g"]                                 void
+ok   void_let        raw 0 mixed 2 of 3: ["f", "h"]                                 void
+ok   nested          raw 0 mixed 1 of 2: ["f"]                                      6.5
+ok   breaks          raw 0 mixed 1 of 2: ["f"]                                      9
+ok   shadow          raw 1 mixed 2 of 4: ["f", "len"]                               [1.5, mine]
+ok   global_fn       raw 0 mixed 2 of 3: ["__closure_0", "f"]                       6
+ok   tensor          raw 0 mixed 1 of 2: ["f"]                                      [Tensor(shape=[2], data=[2.0, 3.0]), Tensor(shape=[2], data=[3.0, 4.0]), Tensor(
+ok   tensor_err      raw 0 mixed 1 of 2: ["f"]                                      runtime error: shape mismatch: expected 2 elements, got 3
+ok   map             raw 0 mixed 1 of 2: ["f"]                                      runtime error: undefined function `Map.insert`
+ok   reassign_param  raw 0 mixed 1 of 2: ["f"]                                      now a string
+ok   builtin_err     raw 0 mixed 1 of 2: ["f"]                                      runtime error: tanh requires a number or Tensor, got String
+ok   builtin_arity   raw 0 mixed 1 of 2: ["f"]                                      runtime error: max requires exactly 2 arguments
+ok   nan             raw 0 mixed 1 of 2: ["f"]                                      [false, true, true, 0, 0]
+ok   undefined       raw 0 mixed 1 of 2: ["f"]                                      runtime error: undefined function `nosuch`
+ok   argassign       raw 0 mixed 2 of 3: ["f", "g"]                                 [1, 2]
+ok   traced          raw 0 mixed 1 of 3: ["g"]                                      3
+ok   memo            raw 0 mixed 1 of 3: ["g"]                                      3
+ok   push_assign     raw 0 mixed 1 of 2: ["f"]                                      [1, 5]
+ok   rng             raw 0 mixed 1 of 2: ["f"]                                      -1.7588077031976466
+45 cases, 0 differ

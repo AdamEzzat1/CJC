@@ -1,0 +1,1370 @@
+diff --git a/crates/cjc-mir-exec/src/lib.rs b/crates/cjc-mir-exec/src/lib.rs
+index 47b2045..02cac0e 100644
+--- a/crates/cjc-mir-exec/src/lib.rs
++++ b/crates/cjc-mir-exec/src/lib.rs
+@@ -33,6 +33,7 @@
+ #[cfg(feature = "kind-check")]
+ pub mod kind_check;
+ mod regexec;
++mod mixexec;
+ pub mod trace;
+ pub use trace::{with_trace, TraceCollector};
+ 
+@@ -299,6 +300,9 @@ pub struct MirExecutor {
+     call_depth: usize,
+     max_call_depth: usize,
+     register_code: RegisterCode,
++    /// PROTOTYPE: functions compiled to mixed code, and its register windows.
++    mixed: BTreeMap<String, Rc<cjc_mir::mixcode::Func>>,
++    windows: Vec<mixexec::Window>,
+     /// Import-gated library set (e.g. "vizor").
+     libraries_enabled: std::collections::BTreeSet<String>,
+     /// Tier-0 inline cache: builtin name -> which satellite dispatcher
+@@ -556,6 +560,36 @@ fn modulo_by_zero() -> MirExecError {
+     MirExecError::Runtime("modulo by zero".to_string())
+ }
+ 
++/// `obj[idx]`
++fn index_values(obj: &Value, idx: &Value) -> MirExecResult {
++    match (obj, idx) {
++        (Value::Array(arr), Value::Int(i)) => {
++            let i = *i as usize;
++            arr.get(i).cloned().ok_or_else(|| {
++                MirExecError::Coded(
++                    cjc_diag::ErrorCode::E8001,
++                    format!("index {i} out of bounds for array of length {}", arr.len()),
++                )
++            })
++        }
++        (Value::Tensor(t), Value::Int(i)) => {
++            let i = *i as usize;
++            if t.ndim() == 1 {
++                Ok(Value::Float(t.get(&[i])?))
++            } else {
++                Err(MirExecError::Runtime(
++                    "use multi-index for tensors with ndim > 1".to_string(),
++                ))
++            }
++        }
++        _ => Err(MirExecError::Runtime(format!(
++            "cannot index {} with {}",
++            obj.type_name(),
++            idx.type_name()
++        ))),
++    }
++}
++
+ /// Register code for the functions that qualify (see [`cjc_mir::regcode`]).
+ #[derive(Default)]
+ struct RegisterCode {
+@@ -592,6 +626,8 @@ impl MirExecutor {
+             call_depth: 0,
+             max_call_depth: cjc_runtime::call_stack::MAX_CALL_DEPTH,
+             register_code: RegisterCode::default(),
++            mixed: BTreeMap::new(),
++            windows: Vec::new(),
+             libraries_enabled: std::collections::BTreeSet::new(),
+             call_cache: BTreeMap::new(),
+             frame: Vec::new(),
+@@ -1007,6 +1043,26 @@ impl MirExecutor {
+         };
+         code.index = code.funcs.iter().enumerate().map(|(i, f)| (f.name.clone(), i)).collect();
+ 
++        self.mixed.clear();
++        if !self.register_code.off && !self.trace_enabled && std::env::var_os("CJC_NO_MIXED").is_none() {
++            let kinds = cjc_mir::kinds::of_program(program);
++            let names = cjc_mir::mixcode::Names {
++                is_function: &|n| self.functions.contains_key(n),
++                is_builtin: &|n| self.is_known_builtin(n),
++            };
++            let compiled: Vec<_> = program
++                .functions
++                .iter()
++                .filter(|f| !self.register_code.index.contains_key(&f.name))
++                .filter_map(|f| cjc_mir::mixcode::compile(f, &kinds, &names))
++                .map(|f| (f.name.clone(), Rc::new(f)))
++                .collect();
++            self.mixed.extend(compiled);
++            if std::env::var_os("CJC_SHOW_MIXED").is_some() {
++                eprintln!("raw {} mixed {} of {}: {:?}", self.register_code.index.len(), self.mixed.len(), program.functions.len(), self.mixed.keys());
++            }
++        }
++
+         #[cfg(feature = "kind-check")]
+         if self.kind_check.is_some() {
+             self.kind_check = Some(Box::new(kind_check::KindCheck::new(program, &self.functions)));
+@@ -1908,6 +1964,11 @@ impl MirExecutor {
+             }
+         }
+ 
++        self.binary_values(op, lv, rv)
++    }
++
++    /// `lv op rv`, for every operator that evaluates both sides.
++    fn binary_values(&mut self, op: BinOp, lv: Value, rv: Value) -> MirExecResult {
+         // The operands are given away, so that a temporary can receive the result.
+         let (lv, rv) = match tensor_op(op) {
+             Some(op) => match cjc_runtime::tensor_arith::values(lv, rv, op) {
+@@ -2088,6 +2149,10 @@ impl MirExecutor {
+ 
+     fn eval_unary(&mut self, op: UnaryOp, operand: &MirExpr) -> MirExecResult {
+         let val = self.eval_expr(operand)?;
++        self.unary_value(op, val)
++    }
++
++    fn unary_value(&mut self, op: UnaryOp, val: Value) -> MirExecResult {
+         match (op, &val) {
+             // Wrapping, like binary `-`: `-i64::MIN` panics in debug builds.
+             (UnaryOp::Neg, Value::Int(v)) => Ok(Value::Int(v.wrapping_neg())),
+@@ -6055,6 +6120,20 @@ impl MirExecutor {
+                 self.finish_decorated(waiting, &result);
+                 return Ok(result);
+             }
++            if let Some(result) = self.run_mixed(&current_name, &current_args) {
++                match result {
++                    Ok(result) => {
++                        self.finish_decorated(waiting, &result);
++                        return Ok(result);
++                    }
++                    Err(MirExecError::TailCall { name, args }) => {
++                        current_name = Cow::Owned(name);
++                        current_args = Cow::Owned(args);
++                        continue;
++                    }
++                    Err(e) => return Err(e),
++                }
++            }
+ 
+             let func = self.functions.get(current_name.as_ref()).cloned().ok_or_else(|| {
+                 MirExecError::Runtime(format!("undefined function `{}`", current_name))
+@@ -6330,32 +6409,7 @@ impl MirExecutor {
+         let obj = self.eval_expr(object)?;
+         let idx = self.eval_expr(index)?;
+ 
+-        match (&obj, &idx) {
+-            (Value::Array(arr), Value::Int(i)) => {
+-                let i = *i as usize;
+-                arr.get(i).cloned().ok_or_else(|| {
+-                    MirExecError::Coded(
+-                        cjc_diag::ErrorCode::E8001,
+-                        format!("index {i} out of bounds for array of length {}", arr.len()),
+-                    )
+-                })
+-            }
+-            (Value::Tensor(t), Value::Int(i)) => {
+-                let i = *i as usize;
+-                if t.ndim() == 1 {
+-                    Ok(Value::Float(t.get(&[i])?))
+-                } else {
+-                    Err(MirExecError::Runtime(
+-                        "use multi-index for tensors with ndim > 1".to_string(),
+-                    ))
+-                }
+-            }
+-            _ => Err(MirExecError::Runtime(format!(
+-                "cannot index {} with {}",
+-                obj.type_name(),
+-                idx.type_name()
+-            ))),
+-        }
++        index_values(&obj, &idx)
+     }
+ 
+     fn eval_multi_index(&mut self, object: &MirExpr, indices: &[MirExpr]) -> MirExecResult {
+diff --git a/crates/cjc-mir-exec/src/mixexec.rs b/crates/cjc-mir-exec/src/mixexec.rs
+new file mode 100644
+index 0000000..1bd8f2a
+--- /dev/null
++++ b/crates/cjc-mir-exec/src/mixexec.rs
+@@ -0,0 +1,277 @@
++//! PROTOTYPE (MIR types, step 3): runs [`cjc_mir::mixcode`].
++
++use std::rc::Rc;
++
++use cjc_ast::BinOp;
++use cjc_mir::kinds::Kind;
++use cjc_mir::mixcode::{Func, Lit, Op, REGISTERS};
++use cjc_repro::dmath::{int_pow, DetMath};
++use cjc_runtime::Value;
++
++use crate::{MirExecError, MirExecResult, MirExecutor};
++
++/// The registers of one call. Kept for the next one.
++pub struct Window {
++    raw: Box<[u64; REGISTERS]>,
++    values: Vec<Value>,
++}
++
++fn has_kind(v: &Value, kind: Kind) -> bool {
++    match kind {
++        Kind::Int => matches!(v, Value::Int(_)),
++        Kind::Float => matches!(v, Value::Float(_)),
++        Kind::Bool => matches!(v, Value::Bool(_)),
++        Kind::Str => matches!(v, Value::String(_)),
++        Kind::Tensor => matches!(v, Value::Tensor(_)),
++        Kind::Array => matches!(v, Value::Array(_)),
++        Kind::Unknown => true,
++    }
++}
++
++impl MirExecutor {
++    /// Run `name` as mixed code, if it was compiled and the arguments have the declared kinds.
++    pub(crate) fn run_mixed(&mut self, name: &str, args: &[Value]) -> Option<MirExecResult> {
++        let f = Rc::clone(self.mixed.get(name)?);
++        if args.len() != f.params.len() || !args.iter().zip(&f.params).all(|(a, k)| has_kind(a, *k)) {
++            return None;
++        }
++        let mut w = self
++            .windows
++            .pop()
++            .unwrap_or_else(|| Window { raw: Box::new([0; REGISTERS]), values: Vec::new() });
++        w.values.resize(f.values, Value::Void);
++        for ((reg, arg), raw) in f.param_regs.iter().zip(args).zip(&f.raw_params) {
++            let r = *reg as usize;
++            match (*raw, arg) {
++                (true, Value::Int(x)) => w.raw[r] = *x as u64,
++                (true, Value::Float(x)) => w.raw[r] = x.to_bits(),
++                (true, Value::Bool(x)) => w.raw[r] = *x as u64,
++                _ => w.values[r] = arg.clone(),
++            }
++        }
++        let result = self.mixed_loop(&f, &mut w.raw, &mut w.values);
++        w.values.clear();
++        self.windows.push(w);
++        Some(result)
++    }
++
++    fn mixed_loop(&mut self, f: &Func, w: &mut [u64; REGISTERS], v: &mut [Value]) -> MirExecResult {
++        let mut pc = 0;
++        loop {
++            let i = f.code[pc];
++            pc += 1;
++            let (d, a, b) = (i.d as usize, i.a as usize, i.b as usize);
++            macro_rules! int {
++                (|$x:ident, $y:ident| $e:expr) => {{
++                    let ($x, $y) = (w[a] as i64, w[b] as i64);
++                    w[d] = $e as u64;
++                }};
++            }
++            macro_rules! float {
++                (|$x:ident, $y:ident| $e:expr) => {{
++                    let ($x, $y) = (f64::from_bits(w[a]), f64::from_bits(w[b]));
++                    w[d] = f64::to_bits($e);
++                }};
++            }
++            macro_rules! float_test {
++                (|$x:ident, $y:ident| $e:expr) => {{
++                    let ($x, $y) = (f64::from_bits(w[a]), f64::from_bits(w[b]));
++                    w[d] = $e as u64;
++                }};
++            }
++            match i.op {
++                Op::Const => w[d] = f.consts[i.x as usize],
++                Op::Copy => w[d] = w[a],
++                Op::ToF64 => w[d] = (w[a] as i64 as f64).to_bits(),
++                Op::AddI => int!(|x, y| x.wrapping_add(y)),
++                Op::SubI => int!(|x, y| x.wrapping_sub(y)),
++                Op::MulI => int!(|x, y| x.wrapping_mul(y)),
++                Op::DivI if w[b] == 0 => return Err(crate::division_by_zero()),
++                Op::DivI => int!(|x, y| x.wrapping_div(y)),
++                Op::ModI if w[b] == 0 => return Err(crate::modulo_by_zero()),
++                Op::ModI => int!(|x, y| x.wrapping_rem(y)),
++                Op::PowI => int!(|x, y| int_pow(x, y)),
++                Op::AndI => int!(|x, y| x & y),
++                Op::OrI => int!(|x, y| x | y),
++                Op::XorI => int!(|x, y| x ^ y),
++                Op::ShlI => int!(|x, y| x.wrapping_shl(y as u32)),
++                Op::ShrI => int!(|x, y| x.wrapping_shr(y as u32)),
++                Op::AddF => float!(|x, y| x + y),
++                Op::SubF => float!(|x, y| x - y),
++                Op::MulF => float!(|x, y| x * y),
++                Op::DivF => float!(|x, y| x / y),
++                Op::ModF => float!(|x, y| x % y),
++                Op::PowF => float!(|x, y| x.det_powf(y)),
++                Op::EqI => int!(|x, y| (x == y)),
++                Op::NeI => int!(|x, y| (x != y)),
++                Op::LtI => int!(|x, y| (x < y)),
++                Op::LeI => int!(|x, y| (x <= y)),
++                Op::EqF => float_test!(|x, y| (x == y)),
++                Op::NeF => float_test!(|x, y| (x != y)),
++                Op::LtF => float_test!(|x, y| (x < y)),
++                Op::LeF => float_test!(|x, y| (x <= y)),
++                Op::NegI => w[d] = (w[a] as i64).wrapping_neg() as u64,
++                Op::NotI => w[d] = !w[a],
++                Op::NegF => w[d] = (-f64::from_bits(w[a])).to_bits(),
++                Op::NotB => w[d] = w[a] ^ 1,
++
++                Op::Jump => pc = i.x as usize,
++                Op::JumpIf => {
++                    if w[a] != 0 {
++                        pc = i.x as usize;
++                    }
++                }
++                Op::JumpIfNot => {
++                    if w[a] == 0 {
++                        pc = i.x as usize;
++                    }
++                }
++                Op::ReturnI => return Ok(Value::Int(w[a] as i64)),
++                Op::ReturnF => return Ok(Value::Float(f64::from_bits(w[a]))),
++                Op::ReturnB => return Ok(Value::Bool(w[a] != 0)),
++                Op::ReturnV => return Ok(std::mem::replace(&mut v[a], Value::Void)),
++
++                Op::Lit => {
++                    v[d] = match &f.lits[i.x as usize] {
++                        Lit::Str(s) => Value::String(Rc::new(s.clone())),
++                        Lit::Na => Value::Na,
++                        Lit::Void => Value::Void,
++                    }
++                }
++                Op::BoxI => v[d] = Value::Int(w[a] as i64),
++                Op::BoxF => v[d] = Value::Float(f64::from_bits(w[a])),
++                Op::BoxB => v[d] = Value::Bool(w[a] != 0),
++                Op::CopyV => v[d] = take(v, a, f),
++                Op::UnboxI => match v[a] {
++                    Value::Int(x) => w[d] = x as u64,
++                    ref x => return Err(wrong_kind(f, x)),
++                },
++                Op::UnboxF => match v[a] {
++                    Value::Float(x) => w[d] = x.to_bits(),
++                    ref x => return Err(wrong_kind(f, x)),
++                },
++                Op::UnboxB => match v[a] {
++                    Value::Bool(x) => w[d] = x as u64,
++                    ref x => return Err(wrong_kind(f, x)),
++                },
++                Op::Bin(op) => {
++                    let quick = match (&v[a], &v[b]) {
++                        (Value::Float(x), Value::Float(y)) => match op {
++                            BinOp::Add => Some(x + y),
++                            BinOp::Sub => Some(x - y),
++                            BinOp::Mul => Some(x * y),
++                            BinOp::Div => Some(x / y),
++                            _ => None,
++                        },
++                        _ => None,
++                    };
++                    v[d] = match quick {
++                        Some(x) => Value::Float(x),
++                        None => {
++                            let l = take(v, a, f);
++                            let r = take(v, b, f);
++                            self.binary_values(op, l, r)?
++                        }
++                    };
++                }
++                Op::Un(op) => {
++                    let x = take(v, a, f);
++                    v[d] = self.unary_value(op, x)?;
++                }
++                Op::Index => {
++                    let i = w[b] as i64;
++                    let x = match &v[a] {
++                        Value::Array(items) => items.get(i as usize).cloned(),
++                        Value::Tensor(t) if t.ndim() == 1 => t.get(&[i as usize]).ok().map(Value::Float),
++                        _ => None,
++                    };
++                    v[d] = match x {
++                        Some(x) => x,
++                        None => crate::index_values(&v[a], &Value::Int(i))?,
++                    };
++                }
++                Op::IndexF => {
++                    w[d] = match crate::index_values(&v[a], &Value::Int(w[b] as i64))? {
++                        Value::Float(x) => x.to_bits(),
++                        x => return Err(wrong_kind(f, &x)),
++                    }
++                }
++                Op::IndexVV => v[d] = crate::index_values(&v[a], &v[b])?,
++                Op::IndexMulti => {
++                    let at: Vec<usize> =
++                        f.sites[i.x as usize].args.iter().map(|r| w[*r as usize] as i64 as usize).collect();
++                    match &v[a] {
++                        Value::Tensor(t) => w[d] = t.get(&at)?.to_bits(),
++                        x => {
++                            return Err(MirExecError::Runtime(format!(
++                                "multi-index not supported on {}",
++                                x.type_name()
++                            )))
++                        }
++                    }
++                }
++                Op::IfNot | Op::WhileNot => match &v[a] {
++                    Value::Bool(true) => {}
++                    Value::Bool(false) => pc = i.x as usize,
++                    x => {
++                        let what = if i.op == Op::IfNot { "if" } else { "while" };
++                        return Err(MirExecError::Runtime(format!(
++                            "{what} condition must be Bool, got {}",
++                            x.type_name()
++                        )));
++                    }
++                },
++                Op::Array => v[d] = Value::Array(Rc::new(args(f, i.x, v))),
++                Op::Builtin => {
++                    let site = &f.sites[i.x as usize];
++                    let result = match site.args.as_slice() {
++                        [one] => {
++                            let one = std::slice::from_ref(&v[*one as usize]);
++                            cjc_runtime::builtins::dispatch_builtin(&site.name, one)
++                        }
++                        _ => cjc_runtime::builtins::dispatch_builtin(&site.name, &args(f, i.x, v)),
++                    };
++                    v[d] = match result {
++                        Ok(Some(x)) => x,
++                        Ok(None) => self.dispatch_call(&site.name, args(f, i.x, v))?,
++                        Err(msg) => return Err(MirExecError::Runtime(msg)),
++                    };
++                }
++                Op::CallV => {
++                    let given = args(f, i.x, v);
++                    v[d] = self.dispatch_call(&f.sites[i.x as usize].name, given)?;
++                }
++                Op::TailCallV => {
++                    let name = f.sites[i.x as usize].name.clone();
++                    return Err(MirExecError::TailCall { name, args: args(f, i.x, v) });
++                }
++                Op::Push => {
++                    let mut given =
++                        [std::mem::replace(&mut v[d], Value::Void), std::mem::replace(&mut v[a], Value::Void)];
++                    match cjc_runtime::builtins::dispatch_builtin_owned("array_push", &mut given) {
++                        Ok(Some(x)) => v[d] = x,
++                        Ok(None) => unreachable!("array_push is an owned-argument builtin"),
++                        Err(msg) => return Err(MirExecError::Runtime(msg)),
++                    }
++                }
++            }
++        }
++    }
++}
++
++/// The value of register `r`: moved out of a temporary, which is read once, or cloned from a local.
++fn take(v: &mut [Value], r: usize, f: &Func) -> Value {
++    if r < f.slots {
++        v[r].clone()
++    } else {
++        std::mem::replace(&mut v[r], Value::Void)
++    }
++}
++
++fn args(f: &Func, site: u32, v: &mut [Value]) -> Vec<Value> {
++    f.sites[site as usize].args.iter().map(|r| take(v, *r as usize, f)).collect()
++}
++
++fn wrong_kind(f: &Func, v: &Value) -> MirExecError {
++    MirExecError::Runtime(format!("internal: wrong kind {} in `{}`", v.type_name(), f.name))
++}
+diff --git a/crates/cjc-mir/src/lib.rs b/crates/cjc-mir/src/lib.rs
+index 8df5e96..877acff 100644
+--- a/crates/cjc-mir/src/lib.rs
++++ b/crates/cjc-mir/src/lib.rs
+@@ -18,6 +18,7 @@ pub mod escape;
+ pub mod fusion_rewrite;
+ pub mod inspect;
+ pub mod kinds;
++pub mod mixcode;
+ pub mod loop_analysis;
+ pub mod monomorph;
+ pub mod nogc_verify;
+diff --git a/crates/cjc-mir/src/mixcode.rs b/crates/cjc-mir/src/mixcode.rs
+new file mode 100644
+index 0000000..eb2ace6
+--- /dev/null
++++ b/crates/cjc-mir/src/mixcode.rs
+@@ -0,0 +1,896 @@
++//! PROTOTYPE (MIR types, step 3): register code for functions that also hold `Value`s.
++//!
++//! A register is raw (as in `regcode`) or holds a `Value`; the inferred kind of a slot or an
++//! expression decides which, before lowering. An operation on a `Value` calls the interpreter's
++//! own function for it.
++
++use std::collections::BTreeSet;
++
++use cjc_ast::{BinOp, UnaryOp};
++
++use crate::regalloc::{linear_scan, Interval, Loc};
++use crate::kinds::{Kind, ProgramKinds};
++use crate::{MirBody, MirExpr, MirExprKind, MirFunction, MirStmt};
++
++/// Builtins that `cjc_runtime::builtins::dispatch_builtin` handles alone.
++const STATELESS: &[&str] = &["abs", "cos", "exp", "float", "int", "len", "ln", "log", "max", "min", "pow", "round", "sin", "sqrt", "tanh"];
++
++/// Registers in one window. A `u8` cannot name another one, so the executor needs no check.
++pub const REGISTERS: usize = 256;
++/// Marks a virtual register that holds a `Value`.
++const V: u32 = 1 << 31;
++/// A longer function is left to the interpreter; it keeps the liveness analysis small.
++const MAX_INSTS: usize = 10_000;
++
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub enum Ty {
++    I64,
++    F64,
++    Bool,
++    /// Any `Value`
++    Val,
++}
++
++impl Ty {
++    fn of(kind: Kind) -> Ty {
++        match kind {
++            Kind::Int => Ty::I64,
++            Kind::Float => Ty::F64,
++            Kind::Bool => Ty::Bool,
++            _ => Ty::Val,
++        }
++    }
++
++    pub fn raw(self) -> bool {
++        self != Ty::Val
++    }
++}
++
++/// A literal that is not raw.
++#[derive(Debug, Clone, PartialEq)]
++pub enum Lit {
++    Str(String),
++    Na,
++    Void,
++}
++
++/// What an instruction does. `d` is written; `a` and `b` are read; `x` is an index.
++#[derive(Debug, Clone, Copy, PartialEq)]
++#[rustfmt::skip]
++pub enum Op {
++    /// `d = consts[x]`
++    Const,
++    /// `d = a`
++    Copy,
++    /// `d = a as f64`, from an `i64`
++    ToF64,
++    // `d = a op b` on `i64`. `DivI` and `ModI` can fail.
++    AddI, SubI, MulI, DivI, ModI, PowI, AndI, OrI, XorI, ShlI, ShrI,
++    // `d = a op b` on `f64`
++    AddF, SubF, MulF, DivF, ModF, PowF,
++    // `d = a op b`, a `bool`. `EqI` and `NeI` also compare `bool`s.
++    EqI, NeI, LtI, LeI, EqF, NeF, LtF, LeF,
++    // `d = op a`
++    NegI, NotI, NegF, NotB,
++    /// Go to `x`
++    Jump,
++    /// Go to `x` if `a` is true / false
++    JumpIf, JumpIfNot,
++    /// Return `a`
++    ReturnI, ReturnF, ReturnB, ReturnV,
++
++    // Below, `v` is a register that holds a `Value`.
++    /// `v = lits[x]`
++    Lit,
++    /// `v = a`
++    BoxI, BoxF, BoxB, CopyV,
++    /// `d = v`; the kind has been proved.
++    UnboxI, UnboxF, UnboxB,
++    /// `v = v op v`
++    Bin(BinOp),
++    Un(UnaryOp),
++    /// `v = v[b]`, `b` raw
++    Index,
++    /// `d = v[b]`, `v` a tensor, `b` raw, `d` an `f64`
++    IndexF,
++    IndexVV,
++    /// `d = v[args]`, an `f64`; `sites[x]`
++    IndexMulti,
++    /// Go to `x` if the condition `v` is false. It must be a `Bool`.
++    IfNot, WhileNot,
++    /// `v = [args]`
++    Array,
++    /// `v = name(args)`; `sites[x]`
++    CallV,
++    /// The same for a stateless builtin that nothing shadows.
++    Builtin,
++    TailCallV,
++    /// `d = push(d, a)`
++    Push,
++}
++
++impl Op {
++    fn writes(self) -> bool {
++        use Op::*;
++        !matches!(self, Jump | JumpIf | JumpIfNot | ReturnI | ReturnF | ReturnB | ReturnV | IfNot | WhileNot | TailCallV)
++    }
++
++    /// How many of `a`, `b` are read.
++    fn reads(self) -> usize {
++        use Op::*;
++        match self {
++            Const | Lit | Jump | Array | CallV | Builtin | TailCallV => 0,
++            Copy | ToF64 | NegI | NotI | NegF | NotB | JumpIf | JumpIfNot => 1,
++            ReturnI | ReturnF | ReturnB | ReturnV | BoxI | BoxF | BoxB | CopyV | UnboxI | UnboxF | UnboxB => 1,
++            Un(_) | IfNot | WhileNot | IndexMulti | Push => 1,
++            _ => 2,
++        }
++    }
++
++    fn has_site(self) -> bool {
++        matches!(self, Op::Array | Op::CallV | Op::Builtin | Op::TailCallV | Op::IndexMulti)
++    }
++}
++
++/// One instruction over registers `R`: virtual (`u32`) before allocation, `u8` after.
++#[derive(Debug, Clone, Copy, PartialEq)]
++pub struct Inst<R> {
++    pub op: Op,
++    pub d: R,
++    pub a: R,
++    pub b: R,
++    pub x: u32,
++}
++
++/// The callee and the arguments of one call.
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub struct Site<R> {
++    pub name: String,
++    pub args: Vec<R>,
++}
++
++/// A compiled function.
++#[derive(Debug, Clone, PartialEq)]
++pub struct Func {
++    pub name: String,
++    /// What each argument must be, or the call runs in the interpreter.
++    pub params: Vec<Kind>,
++    pub code: Vec<Inst<u8>>,
++    pub consts: Vec<u64>,
++    pub lits: Vec<Lit>,
++    pub sites: Vec<Site<u8>>,
++    /// Where each argument goes: raw registers and `Value` registers are numbered separately.
++    pub param_regs: Vec<u8>,
++    /// Whether each argument goes to a raw register. A parameter that is assigned something
++    /// else is a `Value`, whatever its annotation says.
++    pub raw_params: Vec<bool>,
++    /// `Value` registers below this are locals, the others temporaries, which are read once.
++    pub slots: usize,
++    pub values: usize,
++}
++
++/// What the lowering must know about names.
++pub struct Names<'a> {
++    pub is_function: &'a dyn Fn(&str) -> bool,
++    pub is_builtin: &'a dyn Fn(&str) -> bool,
++}
++
++pub fn compile(f: &MirFunction, kinds: &ProgramKinds, names: &Names) -> Option<Func> {
++    let plain = f.type_params.is_empty()
++        && f.decorators.is_empty()
++        && f.name != "__main"
++        && f.local_count as usize >= f.params.len()
++        && f.params.iter().all(|p| p.default.is_none() && !p.is_variadic);
++    if !plain {
++        return None;
++    }
++    let of = kinds.functions.get(&f.name)?;
++    let types: Vec<Ty> = (0..f.local_count).map(|s| Ty::of(of.checked.get(s))).collect();
++    let n = f.local_count;
++    let mut lower = Lower {
++        f,
++        kinds,
++        names,
++        types,
++        regs: n,
++        temps: n,
++        values: n,
++        code: Vec::new(),
++        consts: Vec::new(),
++        lits: Vec::new(),
++        sites: Vec::new(),
++        loops: Vec::new(),
++    };
++    if lower.body(&f.body, Dest::Tail)? != Out::Never {
++        let v = lower.temp();
++        lower.lit(v, Lit::Void);
++        lower.emit(Op::ReturnV, 0, v, 0, 0);
++    }
++    let Lower { types, regs, values, code, consts, lits, sites, .. } = lower;
++    if code.len() > MAX_INSTS || values as usize > REGISTERS {
++        return None;
++    }
++    let raw_params: Vec<u32> = (0..f.params.len() as u32).filter(|p| types[*p as usize].raw()).collect();
++    let regs = regs as usize;
++    let intervals = live_intervals(&code, &sites, &raw_params, regs)?;
++    let used: Vec<usize> = (0..regs).filter(|&r| intervals[r].is_some()).collect();
++    let wanted: Vec<Interval> = used.iter().filter_map(|&r| intervals[r]).collect();
++    let mut locs = vec![0u8; regs.max(1)];
++    for (&r, loc) in used.iter().zip(linear_scan(&wanted, REGISTERS)) {
++        let Loc::Reg(reg) = loc else { return None };
++        locs[r] = u8::try_from(reg).ok()?;
++    }
++    let at = |r: u32| if r & V != 0 { (r & !V) as u8 } else { locs[r as usize] };
++    Some(Func {
++        name: f.name.clone(),
++        params: of.params.clone(),
++        code: code.iter().map(|i| Inst { op: i.op, d: at(i.d), a: at(i.a), b: at(i.b), x: i.x }).collect(),
++        consts,
++        lits,
++        sites: sites
++            .into_iter()
++            .map(|s| Site { name: s.name, args: s.args.into_iter().map(at).collect() })
++            .collect(),
++        param_regs: (0..f.params.len() as u32).map(|p| if types[p as usize].raw() { at(p) } else { p as u8 }).collect(),
++        raw_params: types[..f.params.len()].iter().map(|t| t.raw()).collect(),
++        slots: n as usize,
++        values: values as usize,
++    })
++}
++
++// ---------------------------------------------------------------------------
++// Lowering. `None` means that the function does not qualify.
++// ---------------------------------------------------------------------------
++
++/// Where the value of an expression or a body goes.
++#[derive(Clone, Copy)]
++enum Dest {
++    Nowhere,
++    Reg(Ty, u32),
++    /// It is the function's result.
++    Tail,
++}
++
++/// What a body leaves in its destination.
++#[derive(Clone, Copy, PartialEq, Eq)]
++enum Out {
++    Value,
++    /// `Void`, or a value in one branch only.
++    Void,
++    /// Control does not get here.
++    Never,
++}
++
++impl Out {
++    fn join(self, other: Out) -> Out {
++        match (self, other) {
++            (Out::Never, o) | (o, Out::Never) => o,
++            (a, b) if a == b => a,
++            _ => Out::Void,
++        }
++    }
++}
++
++struct Loop {
++    head: u32,
++    /// The jumps to patch with the end of the loop.
++    breaks: Vec<usize>,
++}
++
++struct Lower<'a> {
++    f: &'a MirFunction,
++    kinds: &'a ProgramKinds,
++    names: &'a Names<'a>,
++    /// The type of each slot. Slot `i` is register `i`, or `V | i`.
++    types: Vec<Ty>,
++    /// The next free virtual register.
++    regs: u32,
++    /// The next free `Value` register. Temporaries are given back after each statement.
++    temps: u32,
++    values: u32,
++    code: Vec<Inst<u32>>,
++    consts: Vec<u64>,
++    lits: Vec<Lit>,
++    sites: Vec<Site<u32>>,
++    loops: Vec<Loop>,
++}
++
++impl Lower<'_> {
++    fn ty(&self, e: &MirExpr) -> Ty {
++        Ty::of(self.kinds.of_expr(&self.f.name, true, e))
++    }
++
++    fn slot(&self, slot: u32) -> Option<(Ty, u32)> {
++        let ty = *self.types.get(slot as usize)?;
++        Some((ty, if ty.raw() { slot } else { V | slot }))
++    }
++
++    fn fresh(&mut self, ty: Ty) -> u32 {
++        if ty.raw() {
++            self.regs += 1;
++            self.regs - 1
++        } else {
++            self.temp()
++        }
++    }
++
++    fn temp(&mut self) -> u32 {
++        self.temps += 1;
++        self.values = self.values.max(self.temps);
++        V | (self.temps - 1)
++    }
++
++    fn emit(&mut self, op: Op, d: u32, a: u32, b: u32, x: u32) -> usize {
++        self.code.push(Inst { op, d, a, b, x });
++        self.code.len() - 1
++    }
++
++    fn lit(&mut self, d: u32, lit: Lit) {
++        self.lits.push(lit);
++        self.emit(Op::Lit, d, 0, 0, self.lits.len() as u32 - 1);
++    }
++
++    fn site(&mut self, name: &str, args: Vec<u32>) -> u32 {
++        self.sites.push(Site { name: name.to_string(), args });
++        self.sites.len() as u32 - 1
++    }
++
++    fn here(&self) -> u32 {
++        self.code.len() as u32
++    }
++
++    fn patch(&mut self, jump: usize) {
++        self.code[jump].x = self.here();
++    }
++
++    fn body(&mut self, body: &MirBody, dest: Dest) -> Option<Out> {
++        let mut last = Out::Void;
++        let n = body.stmts.len();
++        let mut ends = false;
++        for (i, stmt) in body.stmts.iter().enumerate() {
++            let is_result = body.result.is_none() && i + 1 == n;
++            let temps = self.temps;
++            last = self.stmt(stmt, if is_result { dest } else { Dest::Nowhere })?;
++            self.temps = temps;
++            ends |= last == Out::Never;
++        }
++        if let Some(result) = &body.result {
++            last = self.expr(result, dest)?;
++        }
++        Some(if ends { Out::Never } else { last })
++    }
++
++    fn stmt(&mut self, stmt: &MirStmt, dest: Dest) -> Option<Out> {
++        match stmt {
++            MirStmt::Let { init, slot, .. } => {
++                let (ty, d) = self.slot((*slot)?)?;
++                self.value(init, ty, d)?;
++                Some(Out::Void)
++            }
++            MirStmt::Expr(expr) => match self.expr(expr, Dest::Nowhere)? {
++                Out::Never => Some(Out::Never),
++                _ => Some(Out::Void),
++            },
++            MirStmt::If { cond, then_body, else_body } => self.if_(cond, then_body, else_body.as_ref(), dest),
++            MirStmt::While { cond, body } => {
++                let head = self.here();
++                let exit = self.unless(cond, Op::WhileNot)?;
++                self.loops.push(Loop { head, breaks: vec![exit] });
++                self.body(body, Dest::Nowhere)?;
++                self.emit(Op::Jump, 0, 0, 0, head);
++                for jump in self.loops.pop()?.breaks {
++                    self.patch(jump);
++                }
++                Some(Out::Void)
++            }
++            MirStmt::Return(None) => {
++                let v = self.temp();
++                self.lit(v, Lit::Void);
++                self.emit(Op::ReturnV, 0, v, 0, 0);
++                Some(Out::Never)
++            }
++            MirStmt::Return(Some(value)) => {
++                if let MirExprKind::Call { .. } = value.kind {
++                    return self.expr(value, Dest::Tail);
++                }
++                self.return_(value)
++            }
++            MirStmt::Break => {
++                let jump = self.emit(Op::Jump, 0, 0, 0, 0);
++                self.loops.last_mut()?.breaks.push(jump);
++                Some(Out::Never)
++            }
++            MirStmt::Continue => {
++                let head = self.loops.last()?.head;
++                self.emit(Op::Jump, 0, 0, 0, head);
++                Some(Out::Never)
++            }
++            MirStmt::NoGcBlock(body) => self.body(body, dest),
++        }
++    }
++
++    fn return_(&mut self, value: &MirExpr) -> Option<Out> {
++        let (ty, a) = self.operand(value, &[])?;
++        let op = match ty {
++            Ty::I64 => Op::ReturnI,
++            Ty::F64 => Op::ReturnF,
++            Ty::Bool => Op::ReturnB,
++            Ty::Val => Op::ReturnV,
++        };
++        self.emit(op, 0, a, 0, 0);
++        Some(Out::Never)
++    }
++
++    /// Jump if `cond` is false; the target is patched later.
++    fn unless(&mut self, cond: &MirExpr, checked: Op) -> Option<usize> {
++        let (ty, c) = self.operand(cond, &[])?;
++        match ty {
++            Ty::Bool => Some(self.emit(Op::JumpIfNot, 0, c, 0, 0)),
++            Ty::Val => Some(self.emit(checked, 0, c, 0, 0)),
++            _ => None,
++        }
++    }
++
++    fn if_(&mut self, cond: &MirExpr, then: &MirBody, else_: Option<&MirBody>, dest: Dest) -> Option<Out> {
++        let to_else = self.unless(cond, Op::IfNot)?;
++        let a = self.body(then, dest)?;
++        let Some(else_) = else_ else {
++            self.patch(to_else);
++            return Some(a.join(Out::Void));
++        };
++        let to_end = (a != Out::Never).then(|| self.emit(Op::Jump, 0, 0, 0, 0));
++        self.patch(to_else);
++        let b = self.body(else_, dest)?;
++        if let Some(jump) = to_end {
++            self.patch(jump);
++        }
++        Some(a.join(b))
++    }
++
++    fn expr(&mut self, expr: &MirExpr, dest: Dest) -> Option<Out> {
++        match (&expr.kind, dest) {
++            (MirExprKind::If { cond, then_body, else_body }, _) => {
++                self.if_(cond, then_body, else_body.as_ref(), dest)
++            }
++            (MirExprKind::Block(body), _) => self.body(body, dest),
++            (MirExprKind::Assign { target, value }, _) => {
++                let MirExprKind::VarLocal { slot, .. } = target.kind else { return None };
++                let (ty, d) = self.slot(slot)?;
++                if !self.push(slot, value)? {
++                    self.value(value, ty, d)?;
++                }
++                Some(Out::Void)
++            }
++            (MirExprKind::Call { callee, args }, Dest::Tail) => match &callee.kind {
++                MirExprKind::Var(name) if (self.names.is_function)(name) => {
++                    let args = self.args(args)?;
++                    let site = self.site(name, args);
++                    self.emit(Op::TailCallV, 0, 0, 0, site);
++                    Some(Out::Never)
++                }
++                _ => self.return_(expr),
++            },
++            (_, Dest::Tail) => self.return_(expr),
++            (_, Dest::Reg(ty, d)) => {
++                self.leaf(expr, ty, d)?;
++                Some(Out::Value)
++            }
++            (_, Dest::Nowhere) => {
++                self.operand(expr, &[])?;
++                Some(Out::Value)
++            }
++        }
++    }
++
++    /// `x = array_push(x, e)`, which may reuse the array. `false`: it is something else.
++    fn push(&mut self, slot: u32, value: &MirExpr) -> Option<bool> {
++        let MirExprKind::Call { callee, args } = &value.kind else { return Some(false) };
++        let MirExprKind::Var(name) = &callee.kind else { return Some(false) };
++        let [a, b] = args.as_slice() else { return Some(false) };
++        let same = matches!(a.kind, MirExprKind::VarLocal { slot: s, .. } if s == slot);
++        if name != "array_push" || (self.names.is_function)(name) || !same || assigns(b, slot) {
++            return Some(false);
++        }
++        let (ty, d) = self.slot(slot)?;
++        if ty.raw() {
++            return None;
++        }
++        let v = self.temp();
++        self.value(b, Ty::Val, v)?;
++        self.emit(Op::Push, d, v, 0, 0);
++        Some(true)
++    }
++
++    /// Lower `expr` into `d`; it must have a value.
++    fn value(&mut self, expr: &MirExpr, ty: Ty, d: u32) -> Option<()> {
++        (self.expr(expr, Dest::Reg(ty, d))? == Out::Value).then_some(())
++    }
++
++    /// Lower `expr` to some register. A local is read in place, unless `later`, which runs before
++    /// the value is used, assigns it.
++    fn operand(&mut self, expr: &MirExpr, later: &[&MirExpr]) -> Option<(Ty, u32)> {
++        if let MirExprKind::VarLocal { slot, .. } = expr.kind {
++            if !later.iter().any(|e| assigns(e, slot)) {
++                return self.slot(slot);
++            }
++        }
++        let ty = self.ty(expr);
++        let d = self.fresh(ty);
++        self.value(expr, ty, d)?;
++        Some((ty, d))
++    }
++
++    /// The same, as a `Value`.
++    fn operand_v(&mut self, expr: &MirExpr, later: &[&MirExpr]) -> Option<u32> {
++        let (ty, r) = self.operand(expr, later)?;
++        Some(if ty.raw() {
++            let v = self.temp();
++            self.copy(Ty::Val, v, ty, r)?;
++            v
++        } else {
++            r
++        })
++    }
++
++    /// The arguments of a call. They are cloned or moved into it when all have been evaluated.
++    fn args(&mut self, args: &[MirExpr]) -> Option<Vec<u32>> {
++        (0..args.len())
++            .map(|i| self.operand_v(&args[i], &args[i + 1..].iter().collect::<Vec<_>>()))
++            .collect()
++    }
++
++    /// `d = a`
++    fn copy(&mut self, dt: Ty, d: u32, at: Ty, a: u32) -> Option<()> {
++        let op = match (dt, at) {
++            (Ty::Val, Ty::Val) => Op::CopyV,
++            (Ty::Val, Ty::I64) => Op::BoxI,
++            (Ty::Val, Ty::F64) => Op::BoxF,
++            (Ty::Val, Ty::Bool) => Op::BoxB,
++            (Ty::I64, Ty::Val) => Op::UnboxI,
++            (Ty::F64, Ty::Val) => Op::UnboxF,
++            (Ty::Bool, Ty::Val) => Op::UnboxB,
++            (x, y) if x == y => Op::Copy,
++            _ => return None,
++        };
++        self.emit(op, d, a, 0, 0);
++        Some(())
++    }
++
++    /// Anything but control flow and assignments. `d` is written by the last instruction only.
++    fn leaf(&mut self, expr: &MirExpr, dt: Ty, d: u32) -> Option<()> {
++        match &expr.kind {
++            MirExprKind::VarLocal { slot, .. } => {
++                let (ty, a) = self.slot(*slot)?;
++                return self.copy(dt, d, ty, a);
++            }
++            MirExprKind::StringLit(s) if dt == Ty::Val => {
++                self.lit(d, Lit::Str(s.clone()));
++                return Some(());
++            }
++            MirExprKind::NaLit if dt == Ty::Val => {
++                self.lit(d, Lit::Na);
++                return Some(());
++            }
++            _ => {}
++        }
++        // A raw result for a `Value` register, or the reverse, goes through a temporary.
++        let ty = self.produces(expr);
++        if ty == dt {
++            return self.compute(expr, ty, d);
++        }
++        let t = self.fresh(ty);
++        self.compute(expr, ty, t)?;
++        self.copy(dt, d, ty, t)
++    }
++
++    /// The type that [`Self::compute`] gives. It may be `Val` although the kind is known.
++    fn produces(&self, expr: &MirExpr) -> Ty {
++        let raw = |e: &MirExpr| self.ty(e).raw();
++        match &expr.kind {
++            MirExprKind::Binary { left, right, .. } if raw(left) && raw(right) => self.ty(expr),
++            MirExprKind::Unary { operand, .. } if raw(operand) => self.ty(expr),
++            MirExprKind::IntLit(_) | MirExprKind::FloatLit(_) | MirExprKind::BoolLit(_) => self.ty(expr),
++            MirExprKind::MultiIndex { .. } => Ty::F64,
++            MirExprKind::Index { object, index } if self.is_tensor(object) && self.ty(index) == Ty::I64 => Ty::F64,
++            _ => Ty::Val,
++        }
++    }
++
++    fn is_tensor(&self, e: &MirExpr) -> bool {
++        self.kinds.of_expr(&self.f.name, true, e) == Kind::Tensor
++    }
++
++    /// `d` has the type that [`Self::produces`] says.
++    fn compute(&mut self, expr: &MirExpr, ty: Ty, d: u32) -> Option<()> {
++        let bits = match &expr.kind {
++            MirExprKind::IntLit(v) => *v as u64,
++            MirExprKind::FloatLit(v) => v.to_bits(),
++            MirExprKind::BoolLit(v) => *v as u64,
++            MirExprKind::Unary { op, operand } => {
++                let (at, a) = self.operand(operand, &[])?;
++                let op = match (op, at) {
++                    (op, Ty::Val) => Op::Un(*op),
++                    (UnaryOp::Neg, Ty::I64) => Op::NegI,
++                    (UnaryOp::Neg, Ty::F64) => Op::NegF,
++                    (UnaryOp::Not, Ty::Bool) => Op::NotB,
++                    (UnaryOp::BitNot, Ty::I64) => Op::NotI,
++                    _ => return None,
++                };
++                self.emit(op, d, a, 0, 0);
++                return Some(());
++            }
++            MirExprKind::Binary { op: op @ (BinOp::And | BinOp::Or), left, right } => {
++                if self.ty(left) != Ty::Bool || self.ty(right) != Ty::Bool || ty != Ty::Bool {
++                    return None;
++                }
++                let t = self.fresh(Ty::Bool);
++                self.value(left, Ty::Bool, t)?;
++                let skip = if *op == BinOp::And { Op::JumpIfNot } else { Op::JumpIf };
++                let jump = self.emit(skip, 0, t, 0, 0);
++                self.value(right, Ty::Bool, t)?;
++                self.patch(jump);
++                self.emit(Op::Copy, d, t, 0, 0);
++                return Some(());
++            }
++            MirExprKind::Binary { op, left, right } => {
++                if matches!(op, BinOp::Match | BinOp::NotMatch) {
++                    return None;
++                }
++                if ty.raw() {
++                    return (self.binary(*op, left, right, d)? == ty).then_some(());
++                }
++                let a = self.operand_v(left, &[right])?;
++                let b = self.operand_v(right, &[])?;
++                self.emit(Op::Bin(*op), d, a, b, 0);
++                return Some(());
++            }
++            MirExprKind::Index { object, index } => {
++                let a = self.operand_v(object, &[index])?;
++                let (it, b) = self.operand(index, &[])?;
++                let op = match it {
++                    Ty::I64 if ty == Ty::F64 => Op::IndexF,
++                    Ty::I64 => Op::Index,
++                    Ty::Val => Op::IndexVV,
++                    _ => return None,
++                };
++                self.emit(op, d, a, b, 0);
++                return Some(());
++            }
++            MirExprKind::MultiIndex { object, indices } => {
++                let later: Vec<&MirExpr> = indices.iter().collect();
++                let a = self.operand_v(object, &later)?;
++                let mut regs = Vec::new();
++                for (i, e) in indices.iter().enumerate() {
++                    let (it, r) = self.operand(e, &later[i + 1..])?;
++                    if it != Ty::I64 {
++                        return None;
++                    }
++                    regs.push(r);
++                }
++                let site = self.site("", regs);
++                self.emit(Op::IndexMulti, d, a, 0, site);
++                return Some(());
++            }
++            MirExprKind::ArrayLit(items) => {
++                let args = self.args(items)?;
++                let site = self.site("", args);
++                self.emit(Op::Array, d, 0, 0, site);
++                return Some(());
++            }
++            MirExprKind::Call { callee, args } => {
++                let (name, stateless) = match &callee.kind {
++                    MirExprKind::Var(name) => {
++                        let known = (self.names.is_builtin)(name) && !(self.names.is_function)(name);
++                        (name.clone(), known && STATELESS.contains(&name.as_str()))
++                    }
++                    MirExprKind::Field { object, name } => {
++                        let MirExprKind::Var(owner) = &object.kind else { return None };
++                        let name = format!("{owner}.{name}");
++                        if !(self.names.is_builtin)(&name) && !(self.names.is_function)(&name) {
++                            return None;
++                        }
++                        (name, false)
++                    }
++                    _ => return None,
++                };
++                let args = self.args(args)?;
++                let site = self.site(&name, args);
++                self.emit(if stateless { Op::Builtin } else { Op::CallV }, d, 0, 0, site);
++                return Some(());
++            }
++            _ => return None,
++        };
++        let x = self.consts.iter().position(|c| *c == bits).unwrap_or_else(|| {
++            self.consts.push(bits);
++            self.consts.len() - 1
++        });
++        self.emit(Op::Const, d, 0, 0, x as u32);
++        Some(())
++    }
++
++    fn binary(&mut self, op: BinOp, left: &MirExpr, right: &MirExpr, d: u32) -> Option<Ty> {
++        let (lt, mut a) = self.operand(left, &[right])?;
++        let (rt, mut b) = self.operand(right, &[])?;
++        if op == BinOp::Gt || op == BinOp::Ge {
++            // `a > b` is `b < a`, also for NaN. Both operands have been evaluated.
++            std::mem::swap(&mut a, &mut b);
++        }
++        let (op, ty) = match (lt, rt) {
++            (Ty::I64, Ty::I64) => match op {
++                BinOp::Add => (Op::AddI, Ty::I64),
++                BinOp::Sub => (Op::SubI, Ty::I64),
++                BinOp::Mul => (Op::MulI, Ty::I64),
++                BinOp::Div => (Op::DivI, Ty::I64),
++                BinOp::Mod => (Op::ModI, Ty::I64),
++                BinOp::Pow => (Op::PowI, Ty::I64),
++                BinOp::BitAnd => (Op::AndI, Ty::I64),
++                BinOp::BitOr => (Op::OrI, Ty::I64),
++                BinOp::BitXor => (Op::XorI, Ty::I64),
++                BinOp::Shl => (Op::ShlI, Ty::I64),
++                BinOp::Shr => (Op::ShrI, Ty::I64),
++                BinOp::Eq => (Op::EqI, Ty::Bool),
++                BinOp::Ne => (Op::NeI, Ty::Bool),
++                BinOp::Lt | BinOp::Gt => (Op::LtI, Ty::Bool),
++                BinOp::Le | BinOp::Ge => (Op::LeI, Ty::Bool),
++                BinOp::And | BinOp::Or | BinOp::Match | BinOp::NotMatch => return None,
++            },
++            (Ty::Bool, Ty::Bool) => match op {
++                BinOp::Eq => (Op::EqI, Ty::Bool),
++                BinOp::Ne => (Op::NeI, Ty::Bool),
++                _ => return None,
++            },
++            (Ty::Bool | Ty::Val, _) | (_, Ty::Bool | Ty::Val) => return None,
++            // At least one is a float; the other is converted, as in the interpreter.
++            _ => {
++                let swapped = matches!(op, BinOp::Gt | BinOp::Ge);
++                let (at, bt) = if swapped { (rt, lt) } else { (lt, rt) };
++                for (ty, reg) in [(at, &mut a), (bt, &mut b)] {
++                    if ty == Ty::I64 {
++                        let t = self.fresh(Ty::F64);
++                        self.emit(Op::ToF64, t, *reg, 0, 0);
++                        *reg = t;
++                    }
++                }
++                match op {
++                    BinOp::Add => (Op::AddF, Ty::F64),
++                    BinOp::Sub => (Op::SubF, Ty::F64),
++                    BinOp::Mul => (Op::MulF, Ty::F64),
++                    BinOp::Div => (Op::DivF, Ty::F64),
++                    BinOp::Mod => (Op::ModF, Ty::F64),
++                    BinOp::Pow => (Op::PowF, Ty::F64),
++                    BinOp::Eq => (Op::EqF, Ty::Bool),
++                    BinOp::Ne => (Op::NeF, Ty::Bool),
++                    BinOp::Lt | BinOp::Gt => (Op::LtF, Ty::Bool),
++                    BinOp::Le | BinOp::Ge => (Op::LeF, Ty::Bool),
++                    _ => return None,
++                }
++            }
++        };
++        self.emit(op, d, a, b, 0);
++        Some(ty)
++    }
++}
++
++/// Whether running `expr` may assign `slot`. Kinds that never qualify count as "yes".
++fn assigns(expr: &MirExpr, slot: u32) -> bool {
++    let body = |b: &MirBody| body_assigns(b, slot);
++    match &expr.kind {
++        MirExprKind::IntLit(_) | MirExprKind::FloatLit(_) | MirExprKind::BoolLit(_) => false,
++        MirExprKind::Var(_) | MirExprKind::VarLocal { .. } => false,
++        MirExprKind::Unary { operand, .. } => assigns(operand, slot),
++        MirExprKind::Binary { left, right, .. } => assigns(left, slot) || assigns(right, slot),
++        MirExprKind::Call { args, .. } => args.iter().any(|a| assigns(a, slot)),
++        MirExprKind::Assign { target, value } => {
++            !matches!(target.kind, MirExprKind::VarLocal { slot: s, .. } if s != slot) || assigns(value, slot)
++        }
++        MirExprKind::StringLit(_) | MirExprKind::NaLit | MirExprKind::Field { .. } => false,
++        MirExprKind::Index { object, index } => assigns(object, slot) || assigns(index, slot),
++        MirExprKind::MultiIndex { object, indices } => {
++            assigns(object, slot) || indices.iter().any(|e| assigns(e, slot))
++        }
++        MirExprKind::ArrayLit(items) => items.iter().any(|e| assigns(e, slot)),
++        MirExprKind::Block(b) => body(b),
++        MirExprKind::If { cond, then_body, else_body } => {
++            assigns(cond, slot) || body(then_body) || else_body.as_ref().is_some_and(body)
++        }
++        _ => true,
++    }
++}
++
++fn body_assigns(body: &MirBody, slot: u32) -> bool {
++    let nested = |b: &MirBody| body_assigns(b, slot);
++    body.result.as_ref().is_some_and(|e| assigns(e, slot))
++        || body.stmts.iter().any(|stmt| match stmt {
++            MirStmt::Let { init, .. } => assigns(init, slot),
++            MirStmt::Expr(e) => assigns(e, slot),
++            MirStmt::If { cond, then_body, else_body } => {
++                assigns(cond, slot) || nested(then_body) || else_body.as_ref().is_some_and(nested)
++            }
++            MirStmt::While { cond, body } => assigns(cond, slot) || nested(body),
++            MirStmt::Return(e) => e.as_ref().is_some_and(|e| assigns(e, slot)),
++            MirStmt::Break | MirStmt::Continue => false,
++            MirStmt::NoGcBlock(b) => nested(b),
++        })
++}
++
++// ---------------------------------------------------------------------------
++// Live intervals
++// ---------------------------------------------------------------------------
++
++/// The live interval of each virtual register, or `None` for one that is never written.
++///
++/// Instruction `i` reads at `2 * i` and writes at `2 * i + 1` (see [`Interval`]). A register is live
++/// where its value may still be read, along every path including the jump back in a loop, so a
++/// value carried around a loop covers the whole loop. Parameters are written before position 0 and
++/// are all live there.
++///
++/// Returns `None` if a register other than a parameter may be read before it is written.
++fn live_intervals(
++    code: &[Inst<u32>],
++    sites: &[Site<u32>],
++    params: &[u32],
++    regs: usize,
++) -> Option<Vec<Option<Interval>>> {
++    let n = code.len();
++    let reads = |i: usize| -> BTreeSet<u32> {
++        let inst = &code[i];
++        let mut all: BTreeSet<u32> = [inst.a, inst.b][..inst.op.reads()].iter().copied().collect();
++        if inst.op.has_site() {
++            all.extend(&sites[inst.x as usize].args);
++        }
++        all.retain(|r| r & V == 0);
++        all
++    };
++    // `live[i]`: registers live just before instruction `i`. Grow until nothing changes.
++    let mut live: Vec<BTreeSet<u32>> = vec![BTreeSet::new(); n + 1];
++    let after = |live: &[BTreeSet<u32>], i: usize| -> BTreeSet<u32> {
++        let target = code[i].x as usize;
++        match code[i].op {
++            Op::ReturnI | Op::ReturnF | Op::ReturnB | Op::ReturnV | Op::TailCallV => BTreeSet::new(),
++            Op::Jump => live[target].clone(),
++            Op::JumpIf | Op::JumpIfNot | Op::IfNot | Op::WhileNot => &live[i + 1] | &live[target],
++            _ => live[i + 1].clone(),
++        }
++    };
++    let mut changed = true;
++    while changed {
++        changed = false;
++        for i in (0..n).rev() {
++            let mut now = after(&live, i);
++            if code[i].op.writes() && code[i].d & V == 0 {
++                now.remove(&code[i].d);
++            }
++            now.extend(reads(i));
++            if now != live[i] {
++                live[i] = now;
++                changed = true;
++            }
++        }
++    }
++    if live[0].iter().any(|r| !params.contains(r)) {
++        return None;
++    }
++
++    let mut intervals: Vec<Option<Interval>> = vec![None; regs];
++    let mut at = |r: u32, position: u32| {
++        let i = intervals[r as usize].get_or_insert(Interval { start: position, end: position });
++        i.start = i.start.min(position);
++        i.end = i.end.max(position);
++    };
++    for &r in params {
++        at(r, 0);
++    }
++    for i in 0..n {
++        let position = 2 * i as u32;
++        for &r in &live[i] {
++            at(r, position);
++        }
++        for r in after(&live, i) {
++            at(r, position + 1);
++        }
++        if code[i].op.writes() && code[i].d & V == 0 {
++            at(code[i].d, position + 1);
++        }
++    }
++    Some(intervals)
++}

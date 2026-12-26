@@ -1,0 +1,8 @@
+Planted mistakes in the prototype | edge cases that differ from the interpreter
+mistake 0: 44 cases, 0 differ 
+mistake 1: order_assign argassign 44 cases, 2 differ 
+mistake 2: alias self_push push_other order order_assign na_while na_eq str tensor 44 cases, 9 differ 
+mistake 3: wrong_arg 44 cases, 1 differ 
+mistake 4: 44 cases, 0 differ 
+mistake 5: na_while 44 cases, 1 differ 
+mistake 4, with one more case: push_assign 45 cases, 1 differ 

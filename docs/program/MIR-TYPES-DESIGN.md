@@ -126,6 +126,8 @@ Each step ends with a stop, a journal entry, planted mistakes that the tests mus
   slowdown beyond noise on the second: stop, and keep steps 1 and 2.
 - I do not know what it will give. 22x is the ceiling for pure arithmetic, and arithmetic on array elements will take the slower generic path.
 
+- **Done 2026-12-26 (journal 0079). The gate is passed: 6.7x** (5.8 to 7.7) on the PINN program; no measurable change on six others. The prototype is in `bench_results/mir_types_step3/prototype.patch.txt`, not in the product. Step 4 waits for the owner's decision.
+
 ### Step 4, only if step 3 passes: build it
 A separate design, because it is the largest change here: order of evaluation, errors, call depth, and moving a value on its last use (ADR-0048) must all match the interpreter.
 
