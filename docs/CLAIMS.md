@@ -875,3 +875,8 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **As tested:** `examples/08_pinn_heat_equation.cjcl` 1578 to 248 ms, ratio 6.67 (5.82 to 7.70), control 1.01. Six other programs, tensor programs among them: no measurable change. Same output, errors included, on 202 programs of the repository (17 more print timings
   and cannot be compared; 5 slow PINN programs were left out), 45 edge cases and 3,600 generated programs.
 - **Scope:** `--mir-opt` only. Release build without LTO, one machine.
+
+### C-102 "With `--mir-opt`, functions with arrays, tensors and strings run as register code, with the same results; the PINN example is 8.6 times faster"
+- **Verdict:** SUPPORTED (journal 0080, ADR-0069, `bench_results/mir_types_step4a/`)
+- **As tested:** `examples/08_pinn_heat_equation.cjcl` 1763 to 200 ms, ratio 8.6 (6.4 to 9.3), control 1.00. No measurable slowdown on numeric code or on six tensor and example programs. Same output on 202 programs of the repository, 45 edge cases and 149,397 runs of generated programs; 15 of 15 planted mistakes caught.
+- **Scope:** `--mir-opt` only. One program with this gain; one that spends its time inside tensor builtins gains nothing. Release build, one machine. A test result, not a proof. 17 programs print timings and could not be compared; 5 slow PINN programs were left out.

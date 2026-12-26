@@ -122,19 +122,36 @@ impl ProgramKinds {
         let (slots, calls) = if checked { (&f.checked, &self.checked) } else { (&f.unchecked, &self.unchecked) };
         View { slots, calls: Some(calls) }.expr(expr).unwrap_or(Kind::Unknown)
     }
+
+    /// The kind of what `function` returns, if its arguments have the kinds of the annotations.
+    pub fn result(&self, function: &str) -> Kind {
+        self.checked.results.get(function).copied().flatten().unwrap_or(Kind::Unknown)
+    }
+}
+
+/// Whether arguments of these kinds certainly match the annotated kinds `params`, so that nothing
+/// has to be checked when the function is called.
+pub fn accepts(params: &[Kind], args: &[Kind]) -> bool {
+    params.len() == args.len() && params.iter().zip(args).all(|(p, a)| *p == Kind::Unknown || p == a)
 }
 
 pub fn of_program(program: &MirProgram) -> ProgramKinds {
+    of_functions(&program.functions.iter().collect::<Vec<_>>(), true)
+}
+
+/// [`of_program`] for these functions. If not `closed`, other code has run or will run with the
+/// same globals, as in the REPL: then nothing is known about a name that is not one of them.
+pub fn of_functions(functions: &[&MirFunction], closed: bool) -> ProgramKinds {
     let run = |mut search: Search, checked: bool| {
-        let all = |s: &mut Search| program.functions.iter().for_each(|f| s.function(f, checked));
+        let all = |s: &mut Search| functions.iter().for_each(|f| s.function(f, checked));
         all(&mut search);
         search.finish(all);
         search
     };
     let params = |f: &MirFunction| f.params.iter().map(annotated).collect::<Vec<_>>();
 
-    let mut calls = Calls::default();
-    for f in &program.functions {
+    let mut calls = Calls { open: !closed, names_fixed: !closed, ..Calls::default() };
+    for f in functions {
         let sig = Signature { params: params(f), fixed: !f.params.iter().any(|p| p.is_variadic) };
         calls.signatures.insert(f.name.clone(), sig);
         calls.results.insert(f.name.clone(), None);
@@ -151,7 +168,7 @@ pub fn of_program(program: &MirProgram) -> ProgramKinds {
     calls.unchecked_results = Some(first.results.clone());
     let checked = run(Search::new(Some(calls)), true);
 
-    let functions = program.functions.iter().map(|f| {
+    let functions = functions.iter().map(|f| {
         let slots = |s: &BTreeMap<String, Slots>| s.get(&f.name).cloned().unwrap_or_default();
         let kinds = FunctionKinds { unchecked: slots(&unchecked.slots), checked: slots(&checked.slots), params: params(f) };
         (f.name.clone(), kinds)
@@ -179,20 +196,19 @@ struct Calls {
     /// Variables that are found by name. One entry for all variables of that name.
     names: BTreeMap<String, Option<Kind>>,
     names_fixed: bool,
+    /// Names may mean something that is not seen here.
+    open: bool,
 }
 
 impl Calls {
     fn result(&self, name: &str, args: &[Kind]) -> Option<Kind> {
         let Some(sig) = self.signatures.get(name) else {
-            let shadowed = self.names.contains_key(name);
+            let shadowed = self.open || self.names.contains_key(name);
             return Some(if shadowed { Kind::Unknown } else { builtin_result(name, args) });
         };
         let results = match &self.unchecked_results {
             Some(unchecked) => {
-                let sure = sig.fixed
-                    && sig.params.len() == args.len()
-                    && sig.params.iter().zip(args).all(|(p, a)| *p == Kind::Unknown || p == a);
-                if sure { &self.results } else { unchecked }
+                if sig.fixed && accepts(&sig.params, args) { &self.results } else { unchecked }
             }
             None => &self.results,
         };
@@ -223,7 +239,10 @@ impl View<'_> {
             // An array holds anything; a tensor only numbers.
             Index { object, .. } if self.expr(object)? == Kind::Tensor => Kind::Float,
             VarLocal { slot, .. } => return self.slots.view(*slot),
-            Var(name) => return self.calls.and_then(|c| c.names.get(name).copied()).unwrap_or(Some(Kind::Unknown)),
+            Var(name) => {
+                let calls = self.calls.filter(|c| !c.open);
+                return calls.and_then(|c| c.names.get(name).copied()).unwrap_or(Some(Kind::Unknown));
+            }
             Unary { op, operand } => unary(*op, self.expr(operand)?),
             Binary { op, left, right } => binary(*op, self.expr(left)?, self.expr(right)?),
             Call { callee, args } => return self.call(callee, args),

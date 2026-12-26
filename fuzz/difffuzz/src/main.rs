@@ -21,7 +21,7 @@ usage:
   cjc-difffuzz cases --profile teacher|tidy --out FILE [--seed N] [--count N]
   cjc-difffuzz grad --out FILE [--seed N] [--count N]
   cjc-difffuzz rules --out FILE
-  cjc-difffuzz numeric [--seed N] [--count N]
+  cjc-difffuzz numeric|values [--seed N] [--count N]
   cjc-difffuzz kinds [--profile P] [--seed N] [--count N] | kinds FILE
   cjc-difffuzz archive --profile P|all --out FILE [--seed N] [--count N]
 
@@ -37,6 +37,8 @@ grad   check random gradient graphs against themselves, and write them for
        oracles/grad.py
 numeric  check programs of numeric functions, also with register code; stop at
        the first disagreement. It also fails if a function is not compiled
+values   the same with arrays, tensors, strings and output, and calls to and from
+         functions that cannot be compiled
 kinds    compare the kind of value that the optimizer infers for each expression with
          the real value, in generated programs or in one .cjcl file
 archive  count the kinds of programs a profile reaches, and write the
@@ -110,7 +112,8 @@ fn main() -> ExitCode {
             std::panic::set_hook(Box::new(|_| {}));
             std::fs::write(&args[2], rules::all()).map_err(|e| format!("{}: {e}", args[2])).map(|_| false)
         }
-        Some("numeric") => cjc_runtime::call_stack::with_deep_stack(|| parse(&args[1..]).and_then(|a| numeric_functions(&a))),
+        Some("numeric") => cjc_runtime::call_stack::with_deep_stack(|| parse(&args[1..]).and_then(|a| functions(&a, numeric::generate))),
+        Some("values") => cjc_runtime::call_stack::with_deep_stack(|| parse(&args[1..]).and_then(|a| functions(&a, numeric::generate_values))),
         Some("kinds") => cjc_runtime::call_stack::with_deep_stack(|| match &args[1..] {
             [file] if !file.starts_with("--") => {
                 let src = std::fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?;
@@ -137,12 +140,12 @@ fn main() -> ExitCode {
     }
 }
 
-fn numeric_functions(a: &Args) -> Result<bool, String> {
+fn functions(a: &Args, generate: fn(u64) -> numeric::Program) -> Result<bool, String> {
     let start = Instant::now();
     let mut r = numeric::Report::default();
     let mut seed = a.seed;
     while seed < a.seed.saturating_add(a.count) && r.found.is_none() {
-        numeric::check(&numeric::generate(seed), &mut r)
+        numeric::check(&generate(seed), &mut r)
             .map_err(|e| format!("seed {seed} does not parse (generator bug): {e}"))?;
         seed += 1;
     }
@@ -155,7 +158,7 @@ fn numeric_functions(a: &Args) -> Result<bool, String> {
     }
     if r.compiled < r.functions {
         // Agreement would mean little: those functions never ran as register code.
-        println!("not every function was compiled");
+        println!("not every function was compiled: {}", r.missed.as_deref().unwrap_or(""));
     }
     Ok(r.found.is_some() || r.compiled < r.functions)
 }

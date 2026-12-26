@@ -556,14 +556,57 @@ fn modulo_by_zero() -> MirExecError {
     MirExecError::Runtime("modulo by zero".to_string())
 }
 
+fn condition_not_bool(what: &str, v: &Value) -> MirExecError {
+    MirExecError::Runtime(format!("{what} condition must be Bool, got {}", v.type_name()))
+}
+
+/// `obj[at]`, with several indices
+fn multi_index_value(obj: &Value, at: &[usize]) -> Result<f64, MirExecError> {
+    match obj {
+        Value::Tensor(t) => Ok(t.get(at)?),
+        _ => Err(MirExecError::Runtime(format!("multi-index not supported on {}", obj.type_name()))),
+    }
+}
+
+/// `obj[idx]`
+fn index_values(obj: &Value, idx: &Value) -> MirExecResult {
+    match (obj, idx) {
+        (Value::Array(arr), Value::Int(i)) => {
+            let i = *i as usize;
+            arr.get(i).cloned().ok_or_else(|| {
+                MirExecError::Coded(
+                    cjc_diag::ErrorCode::E8001,
+                    format!("index {i} out of bounds for array of length {}", arr.len()),
+                )
+            })
+        }
+        (Value::Tensor(t), Value::Int(i)) => {
+            let i = *i as usize;
+            if t.ndim() == 1 {
+                Ok(Value::Float(t.get(&[i])?))
+            } else {
+                Err(MirExecError::Runtime(
+                    "use multi-index for tensors with ndim > 1".to_string(),
+                ))
+            }
+        }
+        _ => Err(MirExecError::Runtime(format!(
+            "cannot index {} with {}",
+            obj.type_name(),
+            idx.type_name()
+        ))),
+    }
+}
+
 /// Register code for the functions that qualify (see [`cjc_mir::regcode`]).
 #[derive(Default)]
 struct RegisterCode {
     /// Every function runs in the tree interpreter.
     off: bool,
-    funcs: Vec<cjc_mir::regcode::Func>,
+    funcs: Rc<Vec<cjc_mir::regcode::Func>>,
     index: BTreeMap<String, usize>,
-    stack: regexec::Stack,
+    /// Not in use now. A run that starts inside another needs its own.
+    stacks: Vec<regexec::Stack>,
 }
 
 impl MirExecutor {
@@ -990,6 +1033,7 @@ impl MirExecutor {
 
         // Register all functions and struct defs
         // P1-5: Store as Rc to avoid cloning bodies on every call.
+        let first = self.functions.is_empty() && self.scopes.iter().all(BTreeMap::is_empty);
         for func in &program.functions {
             self.functions
                 .insert(func.name.clone(), Rc::new(func.clone()));
@@ -999,13 +1043,22 @@ impl MirExecutor {
         }
 
         // Not when tracing: the events describe the interpreter's statements.
-        let code = &mut self.register_code;
-        code.funcs = if code.off || self.trace_enabled {
+        let funcs = if self.register_code.off || self.trace_enabled {
             Vec::new()
         } else {
-            cjc_mir::regcode::compile(self.functions.values().map(|f| &**f))
+            // With functions of an earlier run too, because these may call them.
+            let functions: Vec<&MirFunction> = self.functions.values().map(|f| &**f).collect();
+            let kinds = cjc_mir::kinds::of_functions(&functions, first);
+            let names = cjc_mir::regcode::Names {
+                is_function: &|name| self.functions.contains_key(name),
+                is_builtin: &|name| self.is_known_builtin(name),
+                is_in_place: &|name| cjc_runtime::builtins::is_owned_arg_builtin(name) && self.is_known_builtin(name),
+            };
+            cjc_mir::regcode::compile(&functions, &kinds, &names)
         };
-        code.index = code.funcs.iter().enumerate().map(|(i, f)| (f.name.clone(), i)).collect();
+        let code = &mut self.register_code;
+        code.index = funcs.iter().enumerate().map(|(i, f)| (f.name.clone(), i)).collect();
+        code.funcs = Rc::new(funcs);
 
         #[cfg(feature = "kind-check")]
         if self.kind_check.is_some() {
@@ -1143,10 +1196,7 @@ impl MirExecutor {
         let cond_bool = match cond_val {
             Value::Bool(b) => b,
             other => {
-                return Err(MirExecError::Runtime(format!(
-                    "if condition must be Bool, got {}",
-                    other.type_name()
-                )));
+                return Err(condition_not_bool("if", &other));
             }
         };
         if cond_bool {
@@ -1254,10 +1304,7 @@ impl MirExecutor {
                 let cond_bool = match cond_val {
                     Value::Bool(b) => b,
                     other => {
-                        return Err(MirExecError::Runtime(format!(
-                            "if condition must be Bool, got {}",
-                            other.type_name()
-                        )));
+                        return Err(condition_not_bool("if", &other));
                     }
                 };
                 // Option B: branch resolution — record which way the
@@ -1279,10 +1326,7 @@ impl MirExecutor {
                     let cond_bool = match cond_val {
                         Value::Bool(b) => b,
                         other => {
-                            return Err(MirExecError::Runtime(format!(
-                                "while condition must be Bool, got {}",
-                                other.type_name()
-                            )));
+                            return Err(condition_not_bool("while", &other));
                         }
                     };
                     if !cond_bool {
@@ -1908,6 +1952,11 @@ impl MirExecutor {
             }
         }
 
+        self.binary_values(op, lv, rv)
+    }
+
+    /// `lv op rv`, for the operators that always evaluate both sides, except `~=` and `!~`.
+    fn binary_values(&mut self, op: BinOp, lv: Value, rv: Value) -> MirExecResult {
         // The operands are given away, so that a temporary can receive the result.
         let (lv, rv) = match tensor_op(op) {
             Some(op) => match cjc_runtime::tensor_arith::values(lv, rv, op) {
@@ -2088,6 +2137,10 @@ impl MirExecutor {
 
     fn eval_unary(&mut self, op: UnaryOp, operand: &MirExpr) -> MirExecResult {
         let val = self.eval_expr(operand)?;
+        self.unary_value(op, val)
+    }
+
+    fn unary_value(&mut self, op: UnaryOp, val: Value) -> MirExecResult {
         match (op, &val) {
             // Wrapping, like binary `-`: `-i64::MIN` panics in debug builds.
             (UnaryOp::Neg, Value::Int(v)) => Ok(Value::Int(v.wrapping_neg())),
@@ -5992,7 +6045,7 @@ impl MirExecutor {
         self.max_call_depth = limit;
     }
 
-    /// Whether the next [`Self::exec`] compiles numeric functions to register code (the default).
+    /// Whether the next [`Self::exec`] compiles functions to register code (the default).
     /// Results, errors and output are the same without it.
     pub fn set_register_code(&mut self, on: bool) {
         self.register_code.off = !on;
@@ -6001,18 +6054,6 @@ impl MirExecutor {
     /// The functions that the last [`Self::exec`] compiled to register code, sorted.
     pub fn compiled_functions(&self) -> impl Iterator<Item = &str> {
         self.register_code.index.keys().map(String::as_str)
-    }
-
-    /// Run `name` as register code, if it was compiled and the arguments have the declared types.
-    /// This call is already counted in `call_depth`.
-    fn run_register_code(&mut self, name: &str, args: &[Value]) -> Option<MirExecResult> {
-        let code = &mut self.register_code;
-        let entry = *code.index.get(name)?;
-        let func = &code.funcs[entry];
-        let args = regexec::encode(func, args)?;
-        let result =
-            regexec::run(&code.funcs, entry, &args, &mut code.stack, self.call_depth, self.max_call_depth);
-        Some(result.map(|bits| regexec::decode(func.ret, bits)))
     }
 
     fn call_function(&mut self, name: &str, args: &[Value]) -> MirExecResult {
@@ -6050,10 +6091,18 @@ impl MirExecutor {
         let mut waiting: Vec<DecoratedCall> = Vec::new();
 
         loop {
-            if let Some(result) = self.run_register_code(&current_name, &current_args) {
-                let result = result?;
-                self.finish_decorated(waiting, &result);
-                return Ok(result);
+            match self.run_register_code(&current_name, &current_args) {
+                Some(Ok(result)) => {
+                    self.finish_decorated(waiting, &result);
+                    return Ok(result);
+                }
+                Some(Err(MirExecError::TailCall { name, args })) => {
+                    current_name = Cow::Owned(name);
+                    current_args = Cow::Owned(args);
+                    continue;
+                }
+                Some(Err(e)) => return Err(e),
+                None => {}
             }
 
             let func = self.functions.get(current_name.as_ref()).cloned().ok_or_else(|| {
@@ -6330,32 +6379,7 @@ impl MirExecutor {
         let obj = self.eval_expr(object)?;
         let idx = self.eval_expr(index)?;
 
-        match (&obj, &idx) {
-            (Value::Array(arr), Value::Int(i)) => {
-                let i = *i as usize;
-                arr.get(i).cloned().ok_or_else(|| {
-                    MirExecError::Coded(
-                        cjc_diag::ErrorCode::E8001,
-                        format!("index {i} out of bounds for array of length {}", arr.len()),
-                    )
-                })
-            }
-            (Value::Tensor(t), Value::Int(i)) => {
-                let i = *i as usize;
-                if t.ndim() == 1 {
-                    Ok(Value::Float(t.get(&[i])?))
-                } else {
-                    Err(MirExecError::Runtime(
-                        "use multi-index for tensors with ndim > 1".to_string(),
-                    ))
-                }
-            }
-            _ => Err(MirExecError::Runtime(format!(
-                "cannot index {} with {}",
-                obj.type_name(),
-                idx.type_name()
-            ))),
-        }
+        index_values(&obj, &idx)
     }
 
     fn eval_multi_index(&mut self, object: &MirExpr, indices: &[MirExpr]) -> MirExecResult {
@@ -6373,13 +6397,7 @@ impl MirExecutor {
                 }
             }
         }
-        match &obj {
-            Value::Tensor(t) => Ok(Value::Float(t.get(&idx_vals)?)),
-            _ => Err(MirExecError::Runtime(format!(
-                "multi-index not supported on {}",
-                obj.type_name()
-            ))),
-        }
+        multi_index_value(&obj, &idx_vals).map(Value::Float)
     }
 
     // -- Assignment ---------------------------------------------------------

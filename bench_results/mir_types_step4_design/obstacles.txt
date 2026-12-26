@@ -1,0 +1,59 @@
+217 programs; interpreted steps: today 387456067 , with the prototype 42713145
+
+by exact set of obstacles (share of today's steps, functions):
+  4.80%    55  method
+  4.56%     2  fn_value,method
+  1.07%    11  global_read,global_write,method,toplevel
+  0.28%    14  global_read,global_write,toplevel
+  0.27%     3  index_write
+  0.03%     3  global_read,global_write,index_write,method,toplevel
+  0.00%    11  match
+  0.00%     3  field_read,method
+  0.00%    17  global_read,method,toplevel
+  0.00%     1  match,method
+  0.00%    16  global_read,toplevel
+  0.00%   146  toplevel
+  0.00%     1  global_read,method,struct_lit,toplevel
+  0.00%     5  enum_lit,global_read,match,toplevel
+
+functions with each obstacle: {'toplevel': 217, 'method': 94, 'global_read': 77, 'global_write': 28, 'match': 19, 'field_read': 13, 'enum_lit': 9, 'struct_lit': 6, 'index_write': 6, 'fn_value': 6, 'call_local': 3, 'regex': 3, 'field_write': 1, 'decorator': 1, 'tuple': 1}
+
+greedy, without the top level | share of steps, mean share per program, functions; start 0.0% 0.5% 0
+  + method                         4.8%  15.9%   55
+  + fn_value                       9.4%  18.1%   61
+  + match                          9.4%  20.1%   73
+  + field_read                     9.4%  21.8%   82
+  + index_write                    9.6%  23.2%   85
+  + regex                          9.6%  24.1%   88
+  + struct_lit                     9.6%  25.0%   90
+  + tuple                          9.6%  25.5%   91
+  + decorator                      9.6%  25.9%   92
+
+greedy, with the top level | share of steps, mean share per program, functions; start 0.0% 6.2% 146
+  + method                         4.8%  21.7%  201
+  + global_read                    4.8%  36.1%  241
+  + global_write                   6.2%  47.0%  266
+  + fn_value                      10.7%  49.1%  272
+  + enum_lit+match                10.7%  53.3%  292
+  + index_write                   11.0%  54.9%  298
+  + field_read+struct_lit         11.0%  58.5%  312
+  + regex                         11.0%  59.4%  315
+  + tuple                         11.0%  59.9%  316
+
+compile time us (kinds, all, functions): max (355, 27395, 6) median 74
+
+most work left:
+  16070112 bench_1m.cjcl::main ('tree', ('fn_value', 'method'))
+   7800007 map_scalar.cjcl::f ('tree', ('method',))
+   3910013 map_nested.cjcl::f ('tree', ('method',))
+   2015882 bench_transformer_throughput.cjcl::__main ('tree', ('global_read', 'global_write', 'method', 'toplevel'))
+   1614102 bench_100k.cjcl::main ('tree', ('fn_value', 'method'))
+   1280055 tset16000.cjcl::f ('tree', ('method',))
+   1200006 div_16.cjcl::f ('tree', ('method',))
+   1083389 memory_pressure.cjcl::__main ('tree', ('global_read', 'global_write', 'method', 'toplevel'))
+   1083090 bench_gc_boundary.cjcl::__main ('tree', ('global_read', 'global_write', 'toplevel'))
+    938214 06_reinforcement_learning.cjcl::main ('tree', ('method',))
+    752249 bench_cnn_signal.cjcl::__main ('tree', ('global_read', 'global_write', 'method', 'toplevel'))
+    750031 chain_64.cjcl::main ('tree', ('method',))
+    640056 arr8000.cjcl::f ('tree', ('index_write',))
+    640055 tset8000.cjcl::f ('tree', ('method',))

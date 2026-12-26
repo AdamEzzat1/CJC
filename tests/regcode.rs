@@ -120,7 +120,7 @@ fn unary_and_logical_operators() {
 #[test]
 fn a_float_result_is_compared_by_its_bits() {
     for v in ["0.0", "-0.0", "(0.0 / 0.0)"] {
-        check(&format!("fn f(a: f64) -> f64 {{ a * 1.0 }}\nfn main() -> Any {{ f({v}) }}"), &["f"]);
+        check(&format!("fn f(a: f64) -> f64 {{ a * 1.0 }}\nfn main() -> Any {{ f({v}) }}"), &["f", "main"]);
     }
 }
 
@@ -237,7 +237,7 @@ fn call_depth_is_counted_like_the_interpreter_does() {
         for n in [16, 17, 18, 19, 20, 21] {
             for call in ["down", "via", "outer"] {
                 let arg = if call == "outer" { "\"\", " } else { "" };
-                let out = check_at(&format!("{f}\nprint({call}({arg}{n}));"), &["down", "via"], 20);
+                let out = check_at(&format!("{f}\nprint({call}({arg}{n}));"), &["down", "outer", "via"], 20);
                 let extra = ["down", "via", "outer"].iter().position(|c| *c == call).unwrap();
                 assert_eq!(out.contains("E8003"), n + 1 + extra > 20, "{call} {n}: {out}");
             }
@@ -271,6 +271,39 @@ fn arguments_of_another_type_run_in_the_interpreter() {
 #[test]
 fn functions_that_do_not_qualify() {
     for src in [
+        "let top = 5; fn f(x: i64) -> i64 { x + top }\nprint(f(1));",
+        "fn f(x: i64, y: i64 = 2) -> i64 { x + y }\nprint(f(1), f(1, 1));",
+        "fn f(...xs: i64) -> i64 { 1 }\nprint(f(1, 2));",
+        "@memoize fn f(x: i64) -> i64 { x + 1 }\nprint(f(1), f(1));",
+        "@trace fn f(x: i64) -> i64 { x + 1 }\nprint(f(1));",
+        "fn f(x: i64) -> bool { x && true }\nf(1);",
+        // This one can only fail.
+        "fn f(x: i64) -> i64 { if x { 1 } else { 2 } }\nf(1);",
+        "fn f(x: i64) -> i64 { match x { 1 => 5, _ => 6 } }\nprint(f(1), f(2));",
+        "struct P { a: i64 }\nfn f(x: i64) -> Any { let p = P { a: x }; p.a }\nprint(f(1));",
+        "fn f(x: i64) -> Any { let a = [x, 2]; a[0] = 9; a }\nprint(f(1));",
+        "fn f(x: Any) -> Any { x.sum() }\nprint(f(Tensor.ones([3])));",
+        "fn f(x: i64) -> Any { let g = |y: i64| x + y; g(2) }\nprint(f(1));",
+        "fn f<T>(x: T) -> T { x }\nprint(f(1));",
+    ] {
+        let (_, names) = observe(src, false, true, 60);
+        assert!(!names.iter().any(|n| n == "f"), "{src}");
+        check(src, &names.iter().map(String::as_str).collect::<Vec<_>>());
+    }
+    // A caller of such a function is compiled, and a call of it goes through the interpreter.
+    check(
+        "fn a(x: i64) -> i64 { match x { _ => x } } fn b(x: i64) -> i64 { a(x) } fn c(x: i64) -> i64 { b(x) + 1 }
+         fn ok(x: i64) -> i64 { x * 2 }
+         print(c(ok(2)));",
+        &["b", "c", "ok"],
+    );
+}
+
+/// None of these is a function of numbers only, or its annotations are wrong. Until ADR-0069 they
+/// were left to the interpreter.
+#[test]
+fn functions_that_do_not_keep_to_numbers_are_compiled_too() {
+    for src in [
         "fn f(x: Any) -> i64 { 1 }\nprint(f(1));",
         "fn f(x: i64) { x; }\nprint(f(1));",
         "fn f(x: i64) -> i64 { }\nprint(f(1));",
@@ -282,27 +315,13 @@ fn functions_that_do_not_qualify() {
         "fn f(x: i64) -> i64 { let s = \"a\"; if s == \"b\" { 1 } else { x } }\nprint(f(1));",
         "fn f(x: i64) -> f64 { sqrt(4.0) }\nprint(f(1));",
         "fn f(x: i64) -> i64 { print(x); x }\nprint(f(1));",
-        "let top = 5; fn f(x: i64) -> i64 { x + top }\nprint(f(1));",
-        "fn f(x: i64, y: i64 = 2) -> i64 { x + y }\nprint(f(1), f(1, 1));",
-        "fn f(...xs: i64) -> i64 { 1 }\nprint(f(1, 2));",
-        "@memoize fn f(x: i64) -> i64 { x + 1 }\nprint(f(1), f(1));",
-        "@trace fn f(x: i64) -> i64 { x + 1 }\nprint(f(1));",
         "fn f(x: bool) -> bool { x < true }\nf(true);",
-        "fn f(x: i64) -> i64 { if x { 1 } else { 2 } }\nf(1);",
-        "fn f(x: i64) -> bool { x && true }\nf(1);",
         "fn f(x: f64) -> f64 { x & 1.0 }\nf(1.0);",
         "fn f(x: i64) -> i64 { f(1.5) }\nprint(1);",
         "fn f(x: i64) -> i64 { f(x, x) }\nf(1);",
     ] {
-        check(src, &[]);
+        check(src, &["f"]);
     }
-    // Calling a function that does not qualify disqualifies the caller, however long the chain.
-    check(
-        "fn a(x: i64) -> i64 { print(x); x } fn b(x: i64) -> i64 { a(x) } fn c(x: i64) -> i64 { b(x) + 1 }
-         fn ok(x: i64) -> i64 { x * 2 }
-         print(c(ok(2)));",
-        &["ok"],
-    );
 }
 
 #[test]
@@ -344,10 +363,11 @@ fn a_computed_local_that_is_never_assigned_is_compiled() {
     // The error comes from the same place.
     let out = check("fn f(n: i64) -> i64 { let q = 10 / n; let r = q + 1; r }\nf(0);", &["f"]);
     assert!(out.contains("division by zero"), "{out}");
-    // What really lives on the heap still keeps a function out, unless the optimizer removes it.
+    // What really lives on the heap.
     for body in ["let s = \"a\" + \"b\"; n", "let a = [n, n]; n", "let t = (n, 1); n"] {
         let src = format!("fn f(n: i64) -> i64 {{ {body} }}\nprint(f(3));");
         assert!(arena(&src), "{src}");
-        assert!(observe(&src, false, true, 60).1.is_empty(), "{src}");
+        let tuple = body.contains("(n, 1)");
+        assert_eq!(observe(&src, false, true, 60).1.is_empty(), tuple, "{src}");
     }
 }

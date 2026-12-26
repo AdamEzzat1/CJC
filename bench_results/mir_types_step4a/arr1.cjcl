@@ -1,0 +1,4 @@
+fn get(a: Any, i: i64) -> f64 { return a[i] * 1.0; }
+fn dot(a: Any, b: Any, n: i64) -> f64 { let s: f64 = 0.0; let i = 0; while i < n { s = s + get(a, i) * get(b, i); i = i + 1; } return s; }
+fn build(n: i64) -> Any { let a = []; let i = 0; while i < n { a = array_push(a, i * 0.5); i = i + 1; } return a; }
+fn main() -> Any { let a = build(300000); print(dot(a, a, 300000)); }

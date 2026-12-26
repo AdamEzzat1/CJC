@@ -1,0 +1,2 @@
+loop1.cjcl raw loop 768.2 ms, mixed loop 812.3 ms, mixed/raw 1.08 (0.73-1.41), control 0.99 (0.71-1.11)
+call1.cjcl raw loop 82.3 ms, mixed loop 269.9 ms, mixed/raw 3.27 (2.69-4.79), control 0.93 (0.78-1.45)

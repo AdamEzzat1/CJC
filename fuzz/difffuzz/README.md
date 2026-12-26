@@ -12,8 +12,9 @@ Generates well-typed CJC-Lang programs and checks each one, to the bit. Design:
 - **E:** both backward passes, `reforward` and the script builtins give one gradient. PyTorch, JAX, a
   high-precision reference and Scholium judge it. Written by `grad`, judged by `oracles/grad.py`.
 - **Register code (Phase 5):** eval, MIR and optimized MIR agree on programs of numeric functions, with and
-  without register code, also on errors and the recursion limit. Run by `numeric`. The other commands also run
-  register code, but few of their functions can be compiled.
+  without register code, also on errors and the recursion limit. Run by `numeric`; `values` adds arrays,
+  tensors, strings, output and functions that cannot be compiled. Known gap: the optimizer deletes an unused
+  computation that would have been a type error.
 
 ```
 cargo run --release -p cjc-difffuzz -- run --seed 0 --count 10000 --profile mixed
@@ -44,7 +45,7 @@ several statements to line up, `run` at some that need one rare expression (`doc
 | `src/teach.rs` | One case per operation, with its exact inputs, for the teachers |
 | `src/tidy.rs` | Random data-frame chains, for R |
 | `src/grad.rs` | Random autodiff graphs and their checks against themselves |
-| `src/numeric.rs` | Programs of numeric functions, for register code |
+| `src/numeric.rs` | Programs for register code: functions of numbers (`numeric`), and with arrays, tensors and strings (`values`) |
 | `src/evolve.rs` | The breeding search: kinds of behaviour, the choice of parents |
 | `src/mutate.rs` | Edits of a program, and the repair that makes the result valid |
 | `src/supervise.rs` | `evolve`: the child process and the one that watches it |

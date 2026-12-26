@@ -1,0 +1,8 @@
+programs over 1 ms: 18 of 219
+(15962, 'fuzz/difffuzz/corpus/cells.cjcl', [])
+(6474, 'jupyter/examples/pinn_burgers.cjcl', ['SLOW main insts 435 regs 170 liveness 2442 us'])
+(4389, 'examples/08_pinn_heat_equation.cjcl', ['SLOW main insts 361 regs 144 liveness 2182 us'])
+(3231, 'lib/bastion/tsa.cjcl', ['SLOW pacf insts 81 regs 39 liveness 562 us'])
+(2149, 'examples/physics_informed_learning/02_heat_1d_analytic_residual.cjcl', ['SLOW main insts 226 regs 92 liveness 1279 us'])
+(2059, 'demos/state_space_chess/demo.cjcl', [])
+(2046, 'lib/bastion/resampling.cjcl', [])

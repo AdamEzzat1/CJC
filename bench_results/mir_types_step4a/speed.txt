@@ -1,0 +1,16 @@
+old efe40f2698fe new 4f4053e129d6
+08_pinn_heat_equation.cjcl             old   1763.0 ms  new    200.5 ms  old/new 8.603 (6.400-9.262)  old/old 0.998 (0.860-1.050)  same output
+loop1.cjcl                             old    595.8 ms  new    534.6 ms  old/new 1.040 (0.913-1.222)  old/old 1.009 (0.930-1.167)  same output
+fib1.cjcl                              old    213.2 ms  new    201.5 ms  old/new 1.051 (0.993-1.219)  old/old 0.991 (0.941-1.107)  same output
+call1.cjcl                             old    182.5 ms  new    173.9 ms  old/new 1.061 (0.985-1.117)  old/old 1.014 (0.964-1.081)  same output
+arr1.cjcl                              old    378.1 ms  new    114.4 ms  old/new 3.110 (2.686-3.399)  old/old 1.002 (0.795-1.091)  same output
+bench_transformer_throughput.cjcl      old   3098.1 ms  new   3230.1 ms  old/new 0.963 (0.866-1.152)  old/old 1.002 (0.883-1.126)  OUTPUT DIFFERS
+01_mlp_xor.cjcl                        old     51.9 ms  new     51.3 ms  old/new 1.008 (0.925-1.055)  old/old 1.026 (0.972-1.110)  same output
+05_transformer_attention.cjcl          old     17.2 ms  new     16.9 ms  old/new 0.952 (0.920-1.157)  old/old 1.011 (0.961-1.127)  same output
+06_reinforcement_learning.cjcl         old     47.7 ms  new     48.5 ms  old/new 0.995 (0.926-1.328)  old/old 0.991 (0.707-1.319)  same output
+07_physics_informed_ml.cjcl            old     40.1 ms  new     39.1 ms  old/new 1.024 (0.789-1.252)  old/old 1.062 (0.921-1.259)  same output
+bench_nn_deep.cjcl                     old     22.9 ms  new     23.1 ms  old/new 0.982 (0.880-1.183)  old/old 0.993 (0.967-1.255)  OUTPUT DIFFERS
+
+loop1.cjcl     lold  524.3/ 537.0 lnew  505.8/ 521.3
+fib1.cjcl      lold  198.0/ 212.0 lnew  187.4/ 195.7
+call1.cjcl     lold  177.8/ 180.1 lnew  166.1/ 170.9

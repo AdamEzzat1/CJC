@@ -1,0 +1,43 @@
+def load(p): return open(p,encoding="utf8",newline="").read().replace("\r\n","\n")
+def save(p,s): open(p,"w",encoding="utf8",newline="\n").write(s)
+def sub(s,a,b):
+    assert s.count(a)==1,(s.count(a),a); return s.replace(a,b)
+p="crates/cjc-mir/src/kinds.rs"; s=load(p)
+s=sub(s,"zip(args).all(|(p, a)| *p == Kind::Unknown || p == a)","zip(args).all(|(p, a)| *p == Kind::Unknown || p == a || (mutant(1) && *a == Kind::Unknown))")
+s+='''
+pub fn mutant(n: u32) -> bool {
+    static M: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *M.get_or_init(|| std::env::var("MUT").ok().and_then(|v| v.parse().ok()).unwrap_or(0)) == n
+}
+'''
+save(p,s)
+p="crates/cjc-mir/src/regcode.rs"; s=load(p); s=sub(s,"use crate::kinds::{accepts,","use crate::kinds::{mutant, accepts,")
+s=sub(s,"if ty == Ty::Val && !matches!(expr.kind, MirExprKind::VarLocal { .. }) {","if !mutant(3) && ty == Ty::Val && !matches!(expr.kind, MirExprKind::VarLocal { .. }) {")
+s=sub(s,"while walk(&mut |_, _, _| {}).0 {}","while walk(&mut |_, _, _| {}).0 && !mutant(8) {}")
+s=sub(s,"again(e) || assigns(e, slot)) {","again(e) || (assigns(e, slot) && !mutant(10))) {")
+s=sub(s,"if !later.iter().any(|e| assigns(e, slot)) {","if mutant(12) || !later.iter().any(|e| assigns(e, slot)) {")
+s=sub(s,"Callee::Direct(sig) if sig.ret == self.ret =>","Callee::Direct(sig) if sig.ret == self.ret || mutant(13) =>")
+s=sub(s,"if !(self.names.is_in_place)(name) ||","if !(self.names.is_in_place)(name) || (mutant(15) && name != \"array_push\") ||")
+save(p,s)
+p="crates/cjc-mir-exec/src/lib.rs"; s=load(p); s=sub(s,"kinds::of_functions(&functions, first)","kinds::of_functions(&functions, first || cjc_mir::kinds::mutant(9))"); save(p,s)
+p="crates/cjc-mir-exec/src/regexec.rs"; s=load(p); s=sub(s,"use cjc_mir::kinds::Kind;","use cjc_mir::kinds::{mutant, Kind};")
+s=sub(s,"    if r as usize >= f.locals {\n","    if r as usize >= f.locals && !mutant(2) {\n")
+s=sub(s,"    if r < f.locals { v[r].clone() }","    if r < f.locals && !mutant(4) { v[r].clone() }")
+s=sub(s,'''                        self.call_depth = depth;
+                        break 'run''','''                        if !mutant(5) { self.call_depth = depth; }
+                        break 'run''')
+s=sub(s,'''                        if own {
+                            values.truncate(value_base);
+                            v = &mut values[caller.values..];''','''                        if own && !mutant(6) {
+                            values.truncate(value_base);
+                            v = &mut values[caller.values..];''')
+s=sub(s,'''                            if own {
+                                values.truncate(value_base);
+                            }
+                            own = true;''','''                            if own || mutant(7) {
+                                values.truncate(value_base);
+                            }
+                            own = true;''')
+s=sub(s,"if callers.is_empty() {\n                            return Err(MirExecError::TailCall","if callers.is_empty() || mutant(11) {\n                            return Err(MirExecError::TailCall")
+s=sub(s,"                        depth += 1;\n","                        depth += usize::from(!mutant(14));\n")
+save(p,s)

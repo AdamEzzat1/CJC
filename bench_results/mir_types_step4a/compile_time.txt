@@ -1,0 +1,4 @@
+08_pinn_heat_equation.cjcl                  4 of    5 functions; median kinds 80 us, compile 147 us; first time 660 us
+pinn_burgers.cjcl                           5 of    6 functions; median kinds 92 us, compile 193 us; first time 339 us
+255 of 571 functions in 212 programs of the repository are compiled
+cells.cjcl of the fuzzer, as 245 separate programs: 98 of 634, the same counts as the prototype (as one file, its programs share 6 function names)

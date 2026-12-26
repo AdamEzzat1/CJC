@@ -202,6 +202,16 @@ fn a_push_does_not_copy_the_array() {
 }
 
 #[test]
+fn a_pop_or_reverse_does_not_copy_the_array() {
+    let setup = "let mut a: Any = []; let mut k = 0; while k < 5000 { a = array_push(a, k); k = k + 1; }";
+    for body in ["a = array_pop(a); a = a.1;", "a = array_reverse(a);"] {
+        for (count, bytes) in per_turn(setup, body, 1024) {
+            assert!(bytes < 2000.0, "{body}: {count} allocations, {bytes} bytes");
+        }
+    }
+}
+
+#[test]
 fn a_method_call_allocates_no_name() {
     let setup = "let t: Any = Tensor.ones([2]); let mut n = 0;";
     let base = per_turn(setup, "n = i;", 64);

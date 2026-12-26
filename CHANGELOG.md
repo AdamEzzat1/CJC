@@ -15,6 +15,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 #### `--mir-opt`: the optimizer knows what a local variable holds (ADR-0068)
 - It can now simplify `i * 1` or `i + 0` when it has proved that `i` is a number. Results do not change. New developer command: `cjc-difffuzz kinds`.
 
+#### `--mir-opt`: functions with arrays, tensors and strings run as register code (ADR-0069)
+- Until now only functions of numbers did. `examples/08_pinn_heat_equation.cjcl` takes 0.12 of the time. Programs that spend their time inside tensor builtins do not change. Results, errors and output are the same.
+- New developer command: `cjc-difffuzz values`.
+
 #### `--mir-opt`: more numeric functions run as register code (ADR-0065)
 - A computed local such as `let i = k * 3;` could keep a numeric function in the interpreter, about 17 times slower. It no longer does. Results do not change.
 

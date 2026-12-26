@@ -222,3 +222,20 @@ fn programs_contain_compound_assignments() {
     }
     assert!(short > 20 && long > 20, "{short} compound, {long} written out");
 }
+
+/// Register code against the interpreters, on functions that are all compiled.
+#[test]
+fn compiled_functions_agree() {
+    use cjc_difffuzz::numeric::{check, generate, generate_values, Report};
+    cjc_runtime::call_stack::with_deep_stack(|| {
+        for (generate, seeds) in [(generate as fn(u64) -> _, 0..60), (generate_values, 0..200)] {
+            let mut r = Report::default();
+            for seed in seeds {
+                check(&generate(seed), &mut r).unwrap();
+                assert!(r.found.is_none(), "seed {seed}\n{}", r.found.unwrap());
+                assert!(r.missed.is_none(), "seed {seed}: not compiled: {}", r.missed.unwrap());
+            }
+            assert!(r.functions > 80 && r.values > r.runs / 2, "{r:?}");
+        }
+    });
+}

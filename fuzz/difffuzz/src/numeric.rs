@@ -2,7 +2,8 @@
 //!
 //! The functions of `gen` are single expressions, mostly over arrays and tensors, so few of them
 //! can be compiled. These are written to be: typed scalars, loops, early exits, recursion, and
-//! assignments inside operands.
+//! assignments inside operands. [`generate_values`] adds arrays, tensors, strings, values of a type
+//! that is not known, output, and functions that cannot be compiled, to call and be called by.
 
 use cjc_mir_exec::{lower_to_mir, MirExecutor};
 
@@ -14,13 +15,22 @@ enum Ty {
     Int,
     Float,
     Bool,
+    Array,
+    /// Three elements
+    Tensor,
+    Str,
+    /// Mostly an element of an array
+    Any,
 }
 
 const TYPES: [Ty; 3] = [Ty::Int, Ty::Float, Ty::Bool];
+const VALUES: [Ty; 9] =
+    [Ty::Int, Ty::Float, Ty::Bool, Ty::Int, Ty::Float, Ty::Array, Ty::Tensor, Ty::Str, Ty::Any];
 
 impl Ty {
     fn name(self) -> &'static str {
-        ["i64", "f64", "bool"][self as usize]
+        // There is no annotation for an array that says so.
+        ["i64", "f64", "bool", "Any", "Tensor", "str", "Any"][self as usize]
     }
 }
 
@@ -36,12 +46,16 @@ struct Fun {
 pub struct Program {
     pub functions: String,
     pub calls: Vec<String>,
-    /// How many functions there are; all should compile.
-    pub count: usize,
+    /// The functions that should compile.
+    pub compiled: Vec<String>,
 }
 
 struct Gen {
     rng: Rng,
+    /// The types to choose from
+    types: &'static [Ty],
+    /// Functions that cannot be compiled
+    opaque: Vec<String>,
     done: Vec<Fun>,
     /// Name, type, and whether it may be assigned.
     scope: Vec<(String, Ty, bool)>,
@@ -53,9 +67,21 @@ struct Gen {
     own: Option<Fun>,
 }
 
+/// Functions of numbers only.
 pub fn generate(seed: u64) -> Program {
+    generate_with(seed, &TYPES)
+}
+
+/// Functions with other values too.
+pub fn generate_values(seed: u64) -> Program {
+    generate_with(seed, &VALUES)
+}
+
+fn generate_with(seed: u64, types: &'static [Ty]) -> Program {
     let mut g = Gen {
         rng: Rng::new(seed),
+        types,
+        opaque: vec![],
         done: vec![],
         scope: vec![],
         ret: Ty::Int,
@@ -79,13 +105,16 @@ pub fn generate(seed: u64) -> Program {
                     _ if k == 0 && recursive => g.rng.pick(&["0", "1", "3", "5", "100"]).to_string(),
                     // Annotations are not enforced; this call must run in the interpreter.
                     Ty::Float if g.rng.chance(10) => "3".into(),
+                    Ty::Tensor | Ty::Str if g.rng.chance(10) => "2".into(),
                     _ => g.literal(ty),
                 })
                 .collect();
             calls.push(format!("{name}({})", args.join(", ")));
         }
     }
-    Program { functions: functions.join("\n"), calls, count }
+    let names = (0..count).map(|i| format!("f{i}"));
+    let compiled = names.filter(|f| !g.opaque.contains(f)).collect();
+    Program { functions: functions.join("\n"), calls, compiled }
 }
 
 impl Gen {
@@ -97,7 +126,7 @@ impl Gen {
         let (body, ret) = match callee {
             Some((callee, ret)) => (format!("{callee}()"), ret),
             None => {
-                let ret = *self.rng.pick(&TYPES);
+                let ret = *self.rng.pick(self.types);
                 (self.literal(ret), ret)
             }
         };
@@ -110,17 +139,22 @@ impl Gen {
             return self.forwarder(i);
         }
         let recursive = self.rng.chance(40);
-        let mut params: Vec<Ty> = (0..self.rng.below(5)).map(|_| *self.rng.pick(&TYPES)).collect();
+        let mut params: Vec<Ty> = (0..self.rng.below(5)).map(|_| *self.rng.pick(self.types)).collect();
         if recursive {
             params.resize(params.len().max(1), Ty::Int);
             params[0] = Ty::Int;
         }
-        self.ret = *self.rng.pick(&TYPES);
+        self.ret = *self.rng.pick(self.types);
         let name = format!("f{i}");
         self.scope = params.iter().enumerate().map(|(k, &t)| (format!("p{k}"), t, !(recursive && k == 0))).collect();
         self.calls = 2;
+        let values = self.values();
         self.own = recursive.then(|| Fun { name: name.clone(), params: params.clone(), ret: self.ret, recursive });
         let mut body = String::new();
+        if values && self.rng.chance(20) {
+            body += "let no = match 1 { _ => 0 };\n";
+            self.opaque.push(name.clone());
+        }
         if recursive {
             let v = self.leaf(self.ret);
             body += &format!("if p0 <= 0 {{ return {v}; }}\n");
@@ -140,7 +174,7 @@ impl Gen {
         body += &match self.rng.below(4) {
             0 => format!("return {};", self.expr(ret, 0)),
             1 => {
-                let c = self.expr(Ty::Bool, 1);
+                let c = self.cond(1);
                 let a = self.expr(ret, 0);
                 format!("if {c} {{ {a} }} else {{ {} }}", self.expr(ret, 0))
             }
@@ -150,6 +184,10 @@ impl Gen {
         let text = format!("fn {name}({}) -> {} {{\n{body}\n}}", list.join(", "), ret.name());
         self.done.push(Fun { name, params, ret, recursive });
         text
+    }
+
+    fn values(&self) -> bool {
+        self.types.len() > TYPES.len()
     }
 
     fn fresh(&mut self) -> String {
@@ -171,10 +209,19 @@ impl Gen {
     }
 
     fn stmt(&mut self, depth: usize) -> String {
+        if self.values() && self.rng.chance(25) {
+            let ty = *self.rng.pick(self.types);
+            return match self.rng.below(4) {
+                // The value is dropped.
+                0 => format!("{};\n", self.expr(ty, 1)),
+                1 => format!("print({});\n", self.expr(ty, 2)),
+                _ => self.push().unwrap_or_default(),
+            };
+        }
         let choice = if depth >= 3 { self.rng.below(4) } else { self.rng.below(9) };
         match choice {
             0 | 1 => {
-                let ty = *self.rng.pick(&TYPES);
+                let ty = *self.rng.pick(self.types);
                 let e = self.expr(ty, 0);
                 // Shadowing, possibly with another type.
                 let locals: Vec<String> =
@@ -189,7 +236,7 @@ impl Gen {
             }
             2 | 3 => self.assign().unwrap_or_default(),
             4 => {
-                let c = self.expr(Ty::Bool, 1);
+                let c = self.cond(1);
                 let then = self.block(depth);
                 if self.rng.chance(50) {
                     return format!("if {c} {{\n{then}}}\n");
@@ -213,13 +260,41 @@ impl Gen {
             }
             7 if self.loops > 0 => {
                 let word = self.rng.pick(&["break", "continue"]).to_string();
-                format!("if {} {{ {word}; }}\n", self.expr(Ty::Bool, 1))
+                format!("if {} {{ {word}; }}\n", self.cond(1))
             }
             _ => {
-                let c = self.expr(Ty::Bool, 1);
+                let c = self.cond(1);
                 format!("if {c} {{ return {}; }}\n", self.expr(self.ret, 1))
             }
         }
+    }
+
+    /// `NA < 1` is `NA`, so a comparison of unknown values may turn out not to be a condition.
+    fn cond(&mut self, depth: usize) -> String {
+        if !self.values() || self.rng.chance(60) {
+            return self.expr(Ty::Bool, depth);
+        }
+        let op = self.rng.pick(&["<", ">=", "=="]).to_string();
+        let a = self.expr(Ty::Any, depth + 1);
+        format!("({a} {op} {})", self.expr(Ty::Int, depth + 1))
+    }
+
+    /// Something to put in an array. Not something that may contain the array: in a loop, that
+    /// would double it each time.
+    fn item(&mut self, depth: usize) -> String {
+        match *self.rng.pick(self.types) {
+            ty @ (Ty::Array | Ty::Str | Ty::Any) => self.literal(ty),
+            ty => self.expr(ty, depth),
+        }
+    }
+
+    /// `a = array_push(a, ..)` or another builtin that may change the array in place.
+    fn push(&mut self) -> Option<String> {
+        let (name, _) = self.target(Some(Ty::Array))?;
+        Some(match *self.rng.pick(&["array_push", "push", "array_reverse"]) {
+            "array_reverse" => format!("{name} = array_reverse({name});\n"),
+            push => format!("{name} = {push}({name}, {});\n", self.item(2)),
+        })
     }
 
     fn assign(&mut self) -> Option<String> {
@@ -255,6 +330,10 @@ impl Gen {
             Ty::Int => self.rng.pick(&["0", "1", "2", "3", "7", "64", "(-1)", "(-5)", "9223372036854775807"]),
             Ty::Float => self.rng.pick(&["0.0", "(-0.0)", "1.0", "0.1", "2.5", "(-3.7)", "1e300", "1e-300"]),
             Ty::Bool => self.rng.pick(&["true", "false"]),
+            Ty::Array => self.rng.pick(&["[]", "[1, 2]", "[0.5, 3]", "[[1], 2.5]", "[true, \"s\", 4]", "[1, NA]"]),
+            Ty::Tensor => self.rng.pick(&["Tensor.ones([3])", "Tensor.from_vec([0.5, (-0.0), 1e300], [3])"]),
+            Ty::Str => self.rng.pick(&["\"\"", "\"a\"", "\"bc\""]),
+            Ty::Any => self.rng.pick(&["[1.5][0]", "[2, 3][1]", "[NA][0]", "[\"t\"][0]", "[0.1, 7][0]"]),
         }
         .to_string()
     }
@@ -278,10 +357,10 @@ impl Gen {
             return self.leaf(ty);
         }
         let d = depth + 1;
-        if ty != Ty::Bool && self.rng.chance(10) {
+        if matches!(ty, Ty::Int | Ty::Float | Ty::Any) && self.rng.chance(10) {
             // Read a variable, then assign it in the other operand: the old value counts.
             if let Some((v, _)) = self.target(Some(ty)) {
-                let c = self.expr(Ty::Bool, d);
+                let c = self.cond(d);
                 let e = self.expr(ty, d);
                 let op = self.rng.pick(&["+", "-", "*"]).to_string();
                 return format!("({v} {op} (if {c} {{ {v} = {e}; {v} }} else {{ {} }}))", self.expr(ty, d));
@@ -290,7 +369,7 @@ impl Gen {
         match self.rng.below(10) {
             0 => {
                 // An assignment inside an operand: what was read before it must not change.
-                let c = self.expr(Ty::Bool, d);
+                let c = self.cond(d);
                 let set = self.assign().unwrap_or_default().replace('\n', " ");
                 let a = self.expr(ty, d);
                 return format!("(if {c} {{ {set}{a} }} else {{ {} }})", self.expr(ty, d));
@@ -302,7 +381,74 @@ impl Gen {
             }
             _ => {}
         }
+        if self.values() && self.rng.chance(30) {
+            // A number out of a value.
+            match ty {
+                Ty::Int => return format!("len({})", self.expr(Ty::Array, d)),
+                Ty::Float => {
+                    let t = self.expr(Ty::Tensor, d);
+                    return match self.rng.below(4) {
+                        0 => format!("float({})", self.expr(Ty::Int, d)),
+                        1 => format!("{}({})", self.rng.pick(&["sin", "tanh", "exp"]).to_string(), self.expr(Ty::Float, d)),
+                        2 => format!("Tensor.from_vec([1.5, 2.0], [1, 2])[0, {}]", self.index()),
+                        _ => format!("{t}[{}]", self.index()),
+                    };
+                }
+                Ty::Bool => {
+                    let a = self.expr(Ty::Any, d);
+                    return format!("({a} == {})", self.expr(Ty::Any, d));
+                }
+                _ => {}
+            }
+        }
         match ty {
+            Ty::Array => {
+                if self.rng.chance(40) {
+                    let a = self.expr(ty, d);
+                    return format!("array_push({a}, {})", self.item(d));
+                }
+                // One item may be anything.
+                let first = *self.rng.pick(self.types);
+                let mut items = vec![self.expr(first, d)];
+                for _ in 0..self.rng.below(3) {
+                    items.push(self.item(d));
+                }
+                format!("[{}]", items.join(", "))
+            }
+            Ty::Tensor => {
+                if self.rng.chance(15) {
+                    return format!("(-{})", self.expr(ty, d));
+                }
+                let op = self.rng.pick(&["+", "-", "*", "/"]).to_string();
+                let (l, r) = *self.rng.pick(&[(ty, ty), (ty, Ty::Float), (Ty::Float, ty), (ty, Ty::Int)]);
+                let a = self.expr(l, d);
+                format!("({a} {op} {})", self.expr(r, d))
+            }
+            Ty::Str => {
+                // Not two expressions: `s = s + s` in a loop doubles it each time.
+                let a = self.expr(ty, d);
+                format!("({a} + {})", self.literal(ty))
+            }
+            Ty::Any => match self.rng.below(4) {
+                0 | 1 => {
+                    let a = self.expr(Ty::Array, d);
+                    format!("{a}[{}]", self.index())
+                }
+                2 => {
+                    let op = self.rng.pick(&["+", "-", "*", "/"]).to_string();
+                    let r = *self.rng.pick(&[Ty::Any, Ty::Int, Ty::Float]);
+                    let a = self.expr(ty, d);
+                    let r = if r == Ty::Any { self.literal(r) } else { self.expr(r, d) };
+                    format!("({a} {op} {r})")
+                }
+                _ => {
+                    // The two branches give different types.
+                    let c = self.cond(d);
+                    let (l, r) = *self.rng.pick(&[(Ty::Int, Ty::Float), (Ty::Str, Ty::Any), (Ty::Array, Ty::Tensor)]);
+                    let a = self.expr(l, d);
+                    format!("(if {c} {{ {a} }} else {{ {} }})", self.expr(r, d))
+                }
+            },
             Ty::Int => match self.rng.below(8) {
                 0 => format!("(-{})", self.expr(ty, d)),
                 1 => format!("(~{})", self.expr(ty, d)),
@@ -341,6 +487,14 @@ impl Gen {
                 }
             },
         }
+    }
+
+    /// Mostly one that exists.
+    fn index(&mut self) -> String {
+        if self.rng.chance(15) {
+            return self.expr(Ty::Int, 3);
+        }
+        self.rng.pick(&["0", "0", "1"]).to_string()
     }
 
     fn call(&mut self, ty: Ty, d: usize) -> Option<String> {
@@ -382,6 +536,8 @@ pub struct Report {
     pub values: usize,
     pub functions: usize,
     pub compiled: usize,
+    /// The first program with a function that should have been compiled.
+    pub missed: Option<String>,
     /// The first program whose runs differ, and how.
     pub found: Option<String>,
 }
@@ -389,7 +545,7 @@ pub struct Report {
 /// Run every call of a program in eval, MIR, optimized MIR, and both with register code. They must
 /// give the same bits or the same error text.
 pub fn check(p: &Program, r: &mut Report) -> Result<(), String> {
-    r.functions += p.count;
+    r.functions += p.compiled.len();
     for (i, call) in p.calls.iter().enumerate() {
         let src = format!("{}\nfn main() -> Any {{ {call} }}\n", p.functions);
         let (program, diags) = cjc_parser::parse_source(&src);
@@ -398,19 +554,21 @@ pub fn check(p: &Program, r: &mut Report) -> Result<(), String> {
         }
         let mut eval = cjc_eval::Interpreter::new(42);
         eval.set_max_call_depth(DEPTH);
-        let show = |v: Result<cjc_runtime::Value, String>| match v {
-            Ok(v) => format!("{:?}", Canon::of(&v)),
-            Err(e) => format!("error: {e}"),
+        let show = |v: Result<cjc_runtime::Value, String>, output: &[String]| match v {
+            Ok(v) => format!("{:?}, printed {output:?}", Canon::of(&v)),
+            Err(e) => format!("error: {e}, printed {output:?}"),
         };
-        let want = show(eval.exec(&program).map_err(|e| e.to_string()));
+        let want = eval.exec(&program).map_err(|e| e.to_string());
         r.runs += 1;
-        r.values += usize::from(!want.starts_with("error"));
+        r.values += usize::from(want.is_ok());
+        let want = show(want, &eval.output);
 
         let mut plain = lower_to_mir(&program);
         let mut optimized = cjc_mir::optimize::optimize_program(&plain);
         // As `cjcl run` does; `lower_to_mir` leaves it out.
         cjc_mir::escape::annotate_program(&mut plain);
         cjc_mir::escape::annotate_program(&mut optimized);
+        let mut optimized_gives = String::new();
         for (name, mir, registers) in [
             ("mir", &plain, false),
             ("mir-opt", &optimized, false),
@@ -420,13 +578,30 @@ pub fn check(p: &Program, r: &mut Report) -> Result<(), String> {
             let mut exec = MirExecutor::new(42);
             exec.set_max_call_depth(DEPTH);
             exec.set_register_code(registers);
-            let got = show(exec.exec(mir).map_err(|e| e.to_string()));
-            if got != want {
-                r.found = Some(format!("eval: {want}\n{name}: {got}\n{src}"));
+            let got = exec.exec(mir).map_err(|e| e.to_string());
+            let got = show(got, &exec.output);
+            // Known gap: the optimizer deletes a computation that is not used, also one that would
+            // have been a type error. The two runs of the optimized program must still agree.
+            let gap = name.ends_with("-opt") && want.starts_with("error") && want.contains("cannot apply");
+            let expected = match name {
+                _ if !gap => &want,
+                "mir-opt" => {
+                    optimized_gives.clone_from(&got);
+                    continue;
+                }
+                _ => &optimized_gives,
+            };
+            if got != *expected {
+                r.found = Some(format!("expected: {expected}\n{name}: {got}\n{src}"));
                 return Ok(());
             }
             if i == 0 && name == "registers" {
-                r.compiled += exec.compiled_functions().filter(|f| *f != "main").count();
+                let (yes, no): (Vec<&String>, Vec<&String>) =
+                    p.compiled.iter().partition(|f| exec.compiled_functions().any(|g| g == *f));
+                r.compiled += yes.len();
+                if !no.is_empty() && r.missed.is_none() {
+                    r.missed = Some(format!("{no:?}\n{src}"));
+                }
             }
         }
     }

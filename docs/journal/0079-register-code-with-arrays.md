@@ -48,7 +48,7 @@ In the repository's programs, 270 of 757 functions are compiled instead of 57.
 
 - One instruction set instead of two copies of the same loop.
 - Tests in the repository, the fuzzer writing functions with arrays, and the check that a function really was compiled.
-- A decision on what to add first. By the list above, `a[i] = x` and structs are the natural candidates; that is not measured.
+- A decision on what to add first. Measured since: method calls, not `a[i] = x` or structs (`docs/program/MIXED-CODE-DESIGN.md`, M-2).
 
 ## Interview version
 

@@ -1,0 +1,161 @@
+diff --git a/../s3/crates/cjc-mir-exec/src/lib.rs b/crates/cjc-mir-exec/src/lib.rs
+index 02cac0e..bae27fb 100644
+--- a/../s3/crates/cjc-mir-exec/src/lib.rs
++++ b/crates/cjc-mir-exec/src/lib.rs
+@@ -303,6 +303,8 @@ pub struct MirExecutor {
+     /// PROTOTYPE: functions compiled to mixed code, and its register windows.
+     mixed: BTreeMap<String, Rc<cjc_mir::mixcode::Func>>,
+     windows: Vec<mixexec::Window>,
++    steps: u64,
++    steps_of: BTreeMap<String, u64>,
+     /// Import-gated library set (e.g. "vizor").
+     libraries_enabled: std::collections::BTreeSet<String>,
+     /// Tier-0 inline cache: builtin name -> which satellite dispatcher
+@@ -628,6 +630,8 @@ impl MirExecutor {
+             register_code: RegisterCode::default(),
+             mixed: BTreeMap::new(),
+             windows: Vec::new(),
++            steps: 0,
++            steps_of: BTreeMap::new(),
+             libraries_enabled: std::collections::BTreeSet::new(),
+             call_cache: BTreeMap::new(),
+             frame: Vec::new(),
+@@ -1036,7 +1040,7 @@ impl MirExecutor {
+ 
+         // Not when tracing: the events describe the interpreter's statements.
+         let code = &mut self.register_code;
+-        code.funcs = if code.off || self.trace_enabled {
++        code.funcs = if code.off || self.trace_enabled || std::env::var_os("CJC_NO_RAW").is_some() {
+             Vec::new()
+         } else {
+             cjc_mir::regcode::compile(self.functions.values().map(|f| &**f))
+@@ -1050,6 +1054,9 @@ impl MirExecutor {
+                 is_function: &|n| self.functions.contains_key(n),
+                 is_builtin: &|n| self.is_known_builtin(n),
+             };
++            let t0 = std::time::Instant::now();
++            let kinds2 = cjc_mir::kinds::of_program(program);
++            let t1 = t0.elapsed();
+             let compiled: Vec<_> = program
+                 .functions
+                 .iter()
+@@ -1058,6 +1065,15 @@ impl MirExecutor {
+                 .map(|f| (f.name.clone(), Rc::new(f)))
+                 .collect();
+             self.mixed.extend(compiled);
++            if std::env::var_os("CJC_WHY").is_some() {
++                eprintln!("TIME kinds {} us, all {} us, functions {}", t1.as_micros(), t0.elapsed().as_micros(), program.functions.len());
++                for f in &program.functions {
++                    let how = if self.register_code.index.contains_key(&f.name) { "raw" } else if self.mixed.contains_key(&f.name) { "mixed" } else { "tree" };
++                    let mut why = std::collections::BTreeSet::new();
++                    if how == "tree" { mixexec::obstacles(f, &kinds2, &|n| self.functions.contains_key(n), &|n| self.is_known_builtin(n), &mut why); }
++                    eprintln!("WHY {} {} {}", f.name, how, why.into_iter().collect::<Vec<_>>().join(","));
++                }
++            }
+             if std::env::var_os("CJC_SHOW_MIXED").is_some() {
+                 eprintln!("raw {} mixed {} of {}: {:?}", self.register_code.index.len(), self.mixed.len(), program.functions.len(), self.mixed.keys());
+             }
+@@ -1068,6 +1084,9 @@ impl MirExecutor {
+             self.kind_check = Some(Box::new(kind_check::KindCheck::new(program, &self.functions)));
+         }
+ 
++        struct Dump(*const MirExecutor);
++        impl Drop for Dump { fn drop(&mut self) { if std::env::var_os("CJC_WHY").is_some() { let e = unsafe { &*self.0 }; eprintln!("STEPS __main {}", e.steps); for (k, v) in &e.steps_of { eprintln!("STEPS {k} {v}"); } } } }
++        let _dump = Dump(self as *const _);
+         // Execute __main
+         let main_fn = self.functions.get("__main").cloned();
+         if let Some(main_fn) = main_fn {
+@@ -1435,6 +1454,7 @@ impl MirExecutor {
+     }
+ 
+     fn eval_expr_inner(&mut self, expr: &MirExpr) -> MirExecResult {
++        self.steps += 1;
+         match &expr.kind {
+             MirExprKind::IntLit(v) => Ok(Value::Int(*v)),
+             MirExprKind::FloatLit(v) => Ok(Value::Float(*v)),
+@@ -6290,7 +6310,10 @@ impl MirExecutor {
+                 let slots = if pushed_frame { &self.frame[frame_base..] } else { &[] };
+                 check.enter(&current_name, slots.iter());
+             }
++            let outer = std::mem::replace(&mut self.steps, 0);
+             let body_result = self.exec_body_in(&func.body, true);
++            let steps = std::mem::replace(&mut self.steps, outer);
++            if let Some(n) = self.steps_of.get_mut(current_name.as_ref()) { *n += steps; } else { self.steps_of.insert(current_name.to_string(), steps); }
+             #[cfg(feature = "kind-check")]
+             if let Some(check) = &mut self.kind_check {
+                 check.leave();
+diff --git a/../s3/crates/cjc-mir-exec/src/mixexec.rs b/crates/cjc-mir-exec/src/mixexec.rs
+index 1bd8f2a..d956a08 100644
+--- a/../s3/crates/cjc-mir-exec/src/mixexec.rs
++++ b/crates/cjc-mir-exec/src/mixexec.rs
+@@ -275,3 +275,53 @@ fn args(f: &Func, site: u32, v: &mut [Value]) -> Vec<Value> {
+ fn wrong_kind(f: &Func, v: &Value) -> MirExecError {
+     MirExecError::Runtime(format!("internal: wrong kind {} in `{}`", v.type_name(), f.name))
+ }
++
++/// Scratch: every construct that keeps `f` out of mixed code.
++pub fn obstacles(f: &cjc_mir::MirFunction, k: &cjc_mir::kinds::ProgramKinds, is_fn: &dyn Fn(&str) -> bool, is_b: &dyn Fn(&str) -> bool, why: &mut std::collections::BTreeSet<&'static str>) {
++    use cjc_mir::MirExprKind as E;
++    if f.name == "__main" { why.insert("toplevel"); }
++    if !f.decorators.is_empty() { why.insert("decorator"); }
++    if !f.type_params.is_empty() { why.insert("generic"); }
++    if f.params.iter().any(|p| p.default.is_some()) { why.insert("default"); }
++    if f.params.iter().any(|p| p.is_variadic) { why.insert("variadic"); }
++    let mut callees: std::collections::BTreeSet<*const cjc_mir::MirExpr> = Default::default();
++    cjc_mir::kinds::for_each_expr(f, &mut |e| {
++        if let E::Call { callee, .. } = &e.kind {
++            callees.insert(&**callee as *const _);
++            if let E::Field { object, name } = &callee.kind {
++                if let E::Var(o) = &object.kind {
++                    let q = format!("{o}.{name}");
++                    if is_b(&q) || is_fn(&q) { callees.insert(&**object as *const _); } else { why.insert("method"); }
++                } else { why.insert("method"); }
++            } else if let E::VarLocal { .. } = &callee.kind { why.insert("call_local"); }
++        }
++        if let E::Assign { target, .. } = &e.kind {
++            match &target.kind {
++                E::VarLocal { .. } => {}
++                E::Var(_) => { why.insert("global_write"); callees.insert(&**target as *const _); }
++                E::Index { .. } | E::MultiIndex { .. } => { why.insert("index_write"); callees.insert(&**target as *const _); }
++                E::Field { .. } => { why.insert("field_write"); callees.insert(&**target as *const _); }
++                _ => { why.insert("other_write"); }
++            }
++        }
++    });
++    let bool_ = |e: &cjc_mir::MirExpr| k.of_expr(&f.name, true, e) == Kind::Bool;
++    cjc_mir::kinds::for_each_expr(f, &mut |e| {
++        if callees.contains(&(e as *const _)) { return; }
++        match &e.kind {
++            E::Var(n) => { why.insert(if is_fn(n) { "fn_value" } else { "global_read" }); }
++            E::Field { .. } => { why.insert("field_read"); }
++            E::StructLit { .. } => { why.insert("struct_lit"); }
++            E::VariantLit { .. } => { why.insert("enum_lit"); }
++            E::Match { .. } => { why.insert("match"); }
++            E::MakeClosure { .. } | E::Lambda { .. } => { why.insert("closure"); }
++            E::TupleLit(_) => { why.insert("tuple"); }
++            E::TensorLit { .. } => { why.insert("tensor_lit"); }
++            E::Binary { op: BinOp::And | BinOp::Or, left, right } if !bool_(left) || !bool_(right) => { why.insert("and_or"); }
++            E::Binary { op: BinOp::Match | BinOp::NotMatch, .. } => { why.insert("regex"); }
++            E::MultiIndex { indices, .. } if indices.iter().any(|i| k.of_expr(&f.name, true, i) != Kind::Int) => { why.insert("multi_index_any"); }
++            _ => {}
++        }
++    });
++    if why.is_empty() { why.insert("unexplained"); }
++}
+diff --git a/../s3/crates/cjc-mir/src/mixcode.rs b/crates/cjc-mir/src/mixcode.rs
+index eb2ace6..f91478c 100644
+--- a/../s3/crates/cjc-mir/src/mixcode.rs
++++ b/crates/cjc-mir/src/mixcode.rs
+@@ -210,9 +210,12 @@ pub fn compile(f: &MirFunction, kinds: &ProgramKinds, names: &Names) -> Option<F
+     if code.len() > MAX_INSTS || values as usize > REGISTERS {
+         return None;
+     }
++    let t0 = std::time::Instant::now();
++    let n_code = code.len();
+     let raw_params: Vec<u32> = (0..f.params.len() as u32).filter(|p| types[*p as usize].raw()).collect();
+     let regs = regs as usize;
+     let intervals = live_intervals(&code, &sites, &raw_params, regs)?;
++    if t0.elapsed().as_micros() > 500 { eprintln!("SLOW {} insts {} regs {} liveness {} us", f.name, n_code, regs, t0.elapsed().as_micros()); }
+     let used: Vec<usize> = (0..regs).filter(|&r| intervals[r].is_some()).collect();
+     let wanted: Vec<Interval> = used.iter().filter_map(|&r| intervals[r]).collect();
+     let mut locs = vec![0u8; regs.max(1)];
