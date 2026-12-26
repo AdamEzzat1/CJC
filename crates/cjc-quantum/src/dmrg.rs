@@ -30,7 +30,10 @@
 use cjc_repro::dmath;
 use cjc_runtime::complex::ComplexF64;
 
-use crate::mps::{svd_sign_stabilized, DenseMatrix, Mps, MpsTensor, SvdResult};
+use crate::mps::{
+    left_accumulate, left_env_conj, right_accumulate, right_env_conj, svd_sign_stabilized,
+    DenseMatrix, Mps, MpsTensor, SvdResult,
+};
 use crate::vqe::{mps_full_heisenberg_energy, mps_heisenberg_energy};
 
 // ---------------------------------------------------------------------------
@@ -395,33 +398,22 @@ fn transfer_left_op(
     env: &[Vec<ComplexF64>],
     op: &[[ComplexF64; 2]; 2],
 ) -> Vec<Vec<ComplexF64>> {
-    let bl = tensor.bond_left;
     let br = tensor.bond_right;
     let mut result = vec![vec![ComplexF64::ZERO; br]; br];
 
+    // Two passes, O(chi^3): X^{s_bra} = env^T · conj(A^{s_bra}) is computed
+    // once per bra index and reused for every nonzero Op[s_bra][s_ket].
     for s_bra in 0..2 {
+        if op[s_bra].iter().all(|o| o.re == 0.0 && o.im == 0.0) {
+            continue;
+        }
+        let x = left_env_conj(&tensor.a[s_bra], env);
         for s_ket in 0..2 {
             let o = op[s_bra][s_ket];
             if o.re == 0.0 && o.im == 0.0 {
                 continue;
             }
-            for j in 0..bl {
-                for jp in 0..bl {
-                    let e = env[j][jp];
-                    if e.re == 0.0 && e.im == 0.0 {
-                        continue;
-                    }
-                    let eo = e.mul_fixed(o);
-                    for a in 0..br {
-                        let ca = tensor.a[s_bra].get(j, a).conj();
-                        let eoa = eo.mul_fixed(ca);
-                        for b in 0..br {
-                            let v = tensor.a[s_ket].get(jp, b);
-                            result[a][b] = result[a][b].add(eoa.mul_fixed(v));
-                        }
-                    }
-                }
-            }
+            left_accumulate(&mut result, &x, &tensor.a[s_ket], Some(o));
         }
     }
 
@@ -437,32 +429,21 @@ fn transfer_right_op(
     op: &[[ComplexF64; 2]; 2],
 ) -> Vec<Vec<ComplexF64>> {
     let bl = tensor.bond_left;
-    let br = tensor.bond_right;
     let mut result = vec![vec![ComplexF64::ZERO; bl]; bl];
 
+    // Two passes, O(chi^3): W^{s_bra}[a',j] = Σ_a env[a,a'] conj(A^{s_bra}[j,a])
+    // is computed once per bra index and reused for every nonzero Op entry.
     for s_bra in 0..2 {
+        if op[s_bra].iter().all(|o| o.re == 0.0 && o.im == 0.0) {
+            continue;
+        }
+        let w = right_env_conj(&tensor.a[s_bra], env);
         for s_ket in 0..2 {
             let o = op[s_bra][s_ket];
             if o.re == 0.0 && o.im == 0.0 {
                 continue;
             }
-            for a in 0..br {
-                for ap in 0..br {
-                    let e = env[a][ap];
-                    if e.re == 0.0 && e.im == 0.0 {
-                        continue;
-                    }
-                    let eo = e.mul_fixed(o);
-                    for j in 0..bl {
-                        let ca = tensor.a[s_bra].get(j, a).conj();
-                        let eoa = eo.mul_fixed(ca);
-                        for jp in 0..bl {
-                            let v = tensor.a[s_ket].get(jp, ap);
-                            result[j][jp] = result[j][jp].add(eoa.mul_fixed(v));
-                        }
-                    }
-                }
-            }
+            right_accumulate(&mut result, &w, &tensor.a[s_ket], Some(o));
         }
     }
 

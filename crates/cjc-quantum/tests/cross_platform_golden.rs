@@ -170,7 +170,14 @@ fn outputs() -> Vec<Value> {
 ///   Windows 11 and confirmed identical on ubuntu-latest (x86_64) and
 ///   macos-latest (aarch64) in CI run 37246735503 (commit 24376e0), the first
 ///   run in which the workspace test job compiled and ran on those systems.
-const GOLDEN: u64 = 0x5957_1534_8913_7325;
+/// - `0x60ef_f45f_a638_2d1f`: the MPS transfer-matrix contractions (vqe.rs,
+///   qaoa.rs, dmrg.rs) went from one O(chi^4) loop to two O(chi^3) passes
+///   (mps.rs `left_env_conj` / `left_accumulate` and the right-hand pair).
+///   The new summation order moves two `qml_train` loss values by ~1.4e-15
+///   relative (a few ulps); the `qaoa_maxcut` and `vqe_heisenberg` outputs
+///   hashed here are bit-identical. Recorded on Windows 11 only; not yet
+///   confirmed on Linux or macOS CI.
+const GOLDEN: u64 = 0x60ef_f45f_a638_2d1f;
 
 #[test]
 fn quantum_outputs_are_bit_identical_across_platforms() {

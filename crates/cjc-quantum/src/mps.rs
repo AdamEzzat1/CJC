@@ -429,6 +429,132 @@ impl MpsTensor {
 }
 
 // ---------------------------------------------------------------------------
+// Environment transfer kernels (two-pass, O(chi^3))
+// ---------------------------------------------------------------------------
+//
+// A transfer step T[a,b] = Σ_{s,j,j'} o_s · env[j,j'] · conj(A^s[j,a]) · A^s[j',b]
+// is evaluated as two matrix products instead of one four-deep loop:
+//
+//   pass 1:  X^s[j',a] = Σ_j env[j,j'] · conj(A^s[j,a])         (env^T · conj(A^s))
+//   pass 2:  T[a,b]   += o_s · Σ_{j'} X^s[j',a] · A^s[j',b]
+//
+// Both passes are plain loops with a fixed nesting order, so every output
+// element accumulates its terms in the same order on every run. Products use
+// `mul_fixed` (no FMA). They are deliberately not routed through
+// `cjc_runtime::contraction`: at the bond dimensions MPS code runs at
+// (chi <= 16), the engine's per-call setup dominates (ADR-0056, phase C6).
+
+/// Pass 1 of a left-to-right transfer.
+///
+/// `env` is `bond_left × bond_left`, stored `[bra][ket]`. Returns `X` as a
+/// flat row-major `bond_left × bond_right` buffer with
+/// `X[j'*bond_right + a] = Σ_j env[j][j'] · conj(m[j, a])`, the sum taken in
+/// ascending `j`.
+pub(crate) fn left_env_conj(m: &DenseMatrix, env: &[Vec<ComplexF64>]) -> Vec<ComplexF64> {
+    let bl = m.rows;
+    let br = m.cols;
+    debug_assert_eq!(env.len(), bl);
+    let mut x = vec![ComplexF64::ZERO; bl * br];
+    for j in 0..bl {
+        let m_row = &m.data[j * br..(j + 1) * br];
+        for jp in 0..bl {
+            let e = env[j][jp];
+            if e.re == 0.0 && e.im == 0.0 {
+                continue;
+            }
+            let x_row = &mut x[jp * br..(jp + 1) * br];
+            for a in 0..br {
+                x_row[a] = x_row[a].add(e.mul_fixed(m_row[a].conj()));
+            }
+        }
+    }
+    x
+}
+
+/// Pass 2 of a left-to-right transfer: `out[a][b] += factor · Σ_{j'} x[j'][a] · m[j', b]`,
+/// the sum taken in ascending `j'`. `factor == None` means 1 with no multiply.
+pub(crate) fn left_accumulate(
+    out: &mut [Vec<ComplexF64>],
+    x: &[ComplexF64],
+    m: &DenseMatrix,
+    factor: Option<ComplexF64>,
+) {
+    let bl = m.rows;
+    let br = m.cols;
+    debug_assert_eq!(x.len(), bl * br);
+    for jp in 0..bl {
+        let m_row = &m.data[jp * br..(jp + 1) * br];
+        for a in 0..br {
+            let mut xa = x[jp * br + a];
+            if let Some(f) = factor {
+                xa = xa.mul_fixed(f);
+            }
+            if xa.re == 0.0 && xa.im == 0.0 {
+                continue;
+            }
+            let out_row = &mut out[a];
+            for b in 0..br {
+                out_row[b] = out_row[b].add(xa.mul_fixed(m_row[b]));
+            }
+        }
+    }
+}
+
+/// Pass 1 of a right-to-left transfer.
+///
+/// `env` is `bond_right × bond_right`, stored `[bra][ket]`. Returns `W` as a
+/// flat row-major `bond_right × bond_left` buffer with
+/// `W[a'*bond_left + j] = Σ_a env[a][a'] · conj(m[j, a])`, the sum taken in
+/// ascending `a`.
+pub(crate) fn right_env_conj(m: &DenseMatrix, env: &[Vec<ComplexF64>]) -> Vec<ComplexF64> {
+    let bl = m.rows;
+    let br = m.cols;
+    debug_assert_eq!(env.len(), br);
+    let mut w = vec![ComplexF64::ZERO; br * bl];
+    for a in 0..br {
+        for ap in 0..br {
+            let e = env[a][ap];
+            if e.re == 0.0 && e.im == 0.0 {
+                continue;
+            }
+            let w_row = &mut w[ap * bl..(ap + 1) * bl];
+            for j in 0..bl {
+                w_row[j] = w_row[j].add(e.mul_fixed(m.data[j * br + a].conj()));
+            }
+        }
+    }
+    w
+}
+
+/// Pass 2 of a right-to-left transfer: `out[j][j'] += factor · Σ_{a'} w[a'][j] · m[j', a']`,
+/// the sum taken in ascending `a'`. `factor == None` means 1 with no multiply.
+pub(crate) fn right_accumulate(
+    out: &mut [Vec<ComplexF64>],
+    w: &[ComplexF64],
+    m: &DenseMatrix,
+    factor: Option<ComplexF64>,
+) {
+    let bl = m.rows;
+    let br = m.cols;
+    debug_assert_eq!(w.len(), br * bl);
+    for ap in 0..br {
+        for j in 0..bl {
+            let mut wj = w[ap * bl + j];
+            if let Some(f) = factor {
+                wj = wj.mul_fixed(f);
+            }
+            if wj.re == 0.0 && wj.im == 0.0 {
+                continue;
+            }
+            let out_row = &mut out[j];
+            for jp in 0..bl {
+                out_row[jp] = out_row[jp].add(wj.mul_fixed(m.data[jp * br + ap]));
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Matrix Product State
 // ---------------------------------------------------------------------------
 
