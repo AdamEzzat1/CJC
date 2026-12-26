@@ -50,6 +50,18 @@ pub(crate) trait GradValue: Clone {
     /// `rule`'s pullback with `self` the input, `y` the output, `g` the
     /// incoming gradient.
     fn elementwise_pullback(&self, rule: Elementwise, y: &Self, g: &Self) -> Self;
+
+    /// `f(args)` for an `f` that is linear in each argument separately: an
+    /// `einsum`, or the gradient of one with respect to an operand (ADR-0056
+    /// C3). On [`Tensor`] it is `f(args)`, bits unchanged. On [`DualTensor`]
+    /// the value is `f` of the values and the tangent is
+    /// `Σ_j f(v_0, .., t_j, .., v_n)`, summed in argument order; an argument
+    /// whose tangent is all zero contributes nothing (a whole-tensor
+    /// [`strong`] zero).
+    fn multilinear(
+        args: &[&Self],
+        f: &dyn Fn(&[&Tensor]) -> Result<Tensor, String>,
+    ) -> Result<Self, String>;
 }
 
 impl GradValue for Tensor {
@@ -75,6 +87,12 @@ impl GradValue for Tensor {
     fn elementwise_fwd(&self, rule: Elementwise) -> Self { rule.fwd_tensor(self) }
     fn elementwise_pullback(&self, rule: Elementwise, y: &Self, g: &Self) -> Self {
         rule.pullback_tensor(self, y, g)
+    }
+    fn multilinear(
+        args: &[&Self],
+        f: &dyn Fn(&[&Tensor]) -> Result<Tensor, String>,
+    ) -> Result<Self, String> {
+        f(args)
     }
 }
 
@@ -181,6 +199,28 @@ impl GradValue for DualTensor {
         let (xs, ys, gs) = (self.scalars(), y.scalars(), g.scalars());
         let out = xs.into_iter().zip(ys).zip(gs).map(|((x, y), g)| rule.pullback(x, y, g)).collect();
         Self::from_scalars(out, self.shape())
+    }
+    fn multilinear(
+        args: &[&Self],
+        f: &dyn Fn(&[&Tensor]) -> Result<Tensor, String>,
+    ) -> Result<Self, String> {
+        let values: Vec<&Tensor> = args.iter().map(|a| &a.value).collect();
+        let value = f(&values)?;
+        let mut tangent: Option<Tensor> = None;
+        for (j, a) in args.iter().enumerate() {
+            if a.tangent.with_slice(|t| t.iter().all(|&x| x == 0.0)) {
+                continue;
+            }
+            let mut with_t = values.clone();
+            with_t[j] = &a.tangent;
+            let term = f(&with_t)?;
+            tangent = Some(match tangent {
+                None => term,
+                Some(acc) => acc.add_unchecked(&term),
+            });
+        }
+        let tangent = tangent.unwrap_or_else(|| Tensor::zeros(value.shape()));
+        Ok(DualTensor::new(value, tangent))
     }
 }
 

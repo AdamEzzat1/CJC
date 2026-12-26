@@ -104,16 +104,17 @@ impl TensorTrainPayload {
         out
     }
 
-    /// Reconstruct the rank-truncated tensor by contracting cores in
-    /// sequence. Output is flat row-major `prod(shape)` length.
+    /// Reconstruct the rank-truncated tensor. Output is flat row-major
+    /// `prod(shape)` length.
     ///
-    /// Per-entry contraction: for each tensor index `(i_0, ..., i_{n-1})`,
-    /// chain-multiply the per-axis slices
-    /// `G_0[0, i_0, :] @ G_1[:, i_1, :] @ ... @ G_{n-1}[:, i_{n-1}, 0]`.
-    /// O(N · Σ r_k · r_{k+1}) total; simple and obviously correct (the
-    /// optimized "scan one axis at a time" variant tripped a subtle
-    /// indexing bug on 3+-axis tensors).
+    /// The cores form a chain `G_0 — G_1 — … — G_{n-1}` and are contracted
+    /// left to right with the deterministic contraction engine
+    /// (`cjc_runtime::contraction`, ADR-0056) along a pinned path. Each
+    /// step's entries are exact dot products rounded once. Cost
+    /// `Σ_k (d_0⋯d_k)·r_k·r_{k+1}`, against `N·Σ_k r_k·r_{k+1}` for
+    /// contracting every entry separately.
     pub fn reconstruct(&self) -> Vec<f64> {
+        use cjc_runtime::contraction::{contract_network, DenseOperand, Label};
         let n = self.shape.len();
         if n == 0 {
             return Vec::new();
@@ -122,20 +123,40 @@ impl TensorTrainPayload {
         if self.cores.is_empty() {
             return vec![0.0; total];
         }
-        let mut out = Vec::with_capacity(total);
-        let mut coords = vec![0usize; n];
-        for _ in 0..total {
-            out.push(self.contract_at(&coords));
-            // Increment coords (row-major: rightmost varies fastest).
-            for axis in (0..n).rev() {
-                coords[axis] += 1;
-                if coords[axis] < self.shape[axis] {
-                    break;
-                }
-                coords[axis] = 0;
+        // Labels: physical axis k is k; bond k (between cores k-1 and k) is
+        // n + k, with the boundary bonds 0 and n of size 1.
+        let bond = |k: usize| -> usize {
+            if k == 0 || k == n {
+                1
+            } else {
+                self.bond_dims[k - 1]
+            }
+        };
+        let operands: Vec<DenseOperand<f64>> = (0..n)
+            .map(|k| DenseOperand {
+                data: self.cores[k].clone(),
+                shape: vec![bond(k), self.shape[k], bond(k + 1)],
+                labels: vec![(n + k) as Label, k as Label, (n + k + 1) as Label],
+            })
+            .collect();
+        if (0..=n).any(|k| bond(k) == 0) {
+            return vec![0.0; total];
+        }
+        // Left-to-right sweep: contract the first two, then always the next
+        // core (position 0) with the running result (last position).
+        let mut path = Vec::with_capacity(n);
+        if n == 1 {
+            path.push(vec![0]);
+        } else {
+            path.push(vec![0, 1]);
+            for remaining in (2..n).rev() {
+                path.push(vec![0, remaining - 1]);
             }
         }
-        out
+        let output: Vec<Label> = (0..n as Label).collect();
+        contract_network(operands, &output, Some(&path))
+            .expect("tensor-train chain is a valid network")
+            .data
     }
 
     fn contract_at(&self, coords: &[usize]) -> f64 {

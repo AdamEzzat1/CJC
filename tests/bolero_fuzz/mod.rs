@@ -256,7 +256,8 @@ fn fuzz_quantum_dispatch_no_panic() {
         "q_fermion_h2", "q_fermion_new", "q_fermion_expectation", "q_trotter_evolve",
         "q_trotter_error", "q_zne_mitigate", "q_zne_linear", "q_scale_noise",
         "q_expect_pauli", "q_fermion_add_term", "density_from_state", "q_copy",
-        "q_to_qasm", "q_from_qasm",
+        "q_to_qasm", "q_from_qasm", "qtn_circuit", "qtn_amplitude", "qtn_expectation",
+        "qtn_cost",
     ];
     fn state(k: u8) -> Value {
         let ok = |n: &str, a: &[Value]| dispatch_quantum(n, a).unwrap().unwrap();

@@ -32,7 +32,7 @@ This is the hub for the ML / tensor / scientific computing cluster. CJC-Lang's t
 From README, survey, and performance manifesto:
 
 - **Tensor construction**: `zeros`, `ones`, `randn`, `eye`, tensor literals
-- **Shape ops**: `reshape`, `slice`, `broadcast`, `transpose`, `squeeze`, `unsqueeze`, `einsum`
+- **Shape ops**: `reshape`, `slice`, `broadcast`, `transpose`, `squeeze`, `unsqueeze`, `einsum` (contraction engine, pinnable order: [[ADR-0056 Deterministic Tensor-Contraction Engine]]), `einsum_path`
 - **Linear algebra**: `matmul`, `dot`, `det`, `solve`, `lstsq`, `eigh`, `svd`, `qr`, `cholesky`, sparse matmul
 - **Reductions**: `sum`, `mean`, `prod`, `min`, `max`, `cumsum`, `diff` — all Kahan/binned
 - **ML layers**: `relu`, `gelu`, `sigmoid`, `softmax`, `tanh`, `attention`, `conv1d`, `conv2d`, `batch_norm`, `dropout_mask`, `embedding`

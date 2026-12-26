@@ -18,7 +18,7 @@ use std::rc::Rc;
 use cjc_quantum::dispatch_quantum;
 use cjc_runtime::value::Value;
 
-/// Every builtin name `dispatch_quantum` handles (84, incl. aliases).
+/// Every builtin name `dispatch_quantum` handles (89, incl. aliases).
 const BUILTINS: &[&str] = &[
     "qubits", "q_h", "q_x", "q_y", "q_z", "q_s", "q_t", "q_rx", "q_ry", "q_rz", "q_cx",
     "q_cnot", "q_cz", "q_swap", "q_toffoli", "q_ccx", "q_run", "q_measure", "q_probs",
@@ -35,7 +35,8 @@ const BUILTINS: &[&str] = &[
     "qml_predict", "quantum_inspect", "q_fermion_h2", "q_fermion_lih", "q_fermion_new",
     "q_fermion_n_terms", "q_fermion_expectation", "q_trotter_evolve", "q_trotter_error",
     "q_zne_mitigate", "q_zne_linear", "q_scale_noise", "q_expect_pauli", "q_fermion_add_term",
-    "density_from_state", "q_copy", "q_to_qasm", "q_from_qasm",
+    "density_from_state", "q_copy", "q_to_qasm", "q_from_qasm", "qtn_circuit",
+    "qtn_amplitude", "qtn_amplitudes", "qtn_expectation", "qtn_cost",
 ];
 
 fn splitmix64(s: &mut u64) -> u64 {
@@ -195,6 +196,8 @@ fn fuzz_dispatch_size_caps_are_errors_not_aborts() {
         ("qaoa_graph_cycle", vec![Value::Int(2)]),
         ("qec_surface_code", vec![Value::Int(1_000_000)]),
         ("q_fermion_new", vec![Value::Int(40)]),
+        ("qtn_circuit", vec![Value::Int(0)]),
+        ("qtn_circuit", vec![Value::Int(1_000_000)]),
     ];
     for (name, args) in cases {
         let r = catch_unwind(AssertUnwindSafe(|| dispatch_quantum(name, &args)));

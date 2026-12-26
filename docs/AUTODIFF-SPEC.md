@@ -91,6 +91,7 @@ op's first record in the sweep of `b01737e` (`bench_results/phase3_step6/ledger_
 | `TransposeOp` | `transpose`, `LinearAlgebra/structured.jl:191` | L (`transpose_transpose`) A F | | `7c0e5250043a` (2) | verified |
 | `CatOp` | `cat`, `Base/array.jl:363` | F | | none | verified by F only |
 | `GatherOp` | `getindex`, `Base/indexing.jl:59` | F | | none | verified by F only |
+| `Einsum` | none (ChainRules has no einsum; OMEinsum's rule, not installed) | | | none | verified by `tests/test_einsum_grad.rs` only: finite differences of an independent naive einsum, exact closed-form gradients and H·v (ADR-0056 C3); not yet in Scholium or the fuzzer |
 | `StructField` | none (ChainRulesCore's no-rule fallback) | F | | none | verified by F only |
 | `MapLookup` | none (ChainRulesCore's no-rule fallback) | F | | none | verified by F only |
 | `MlpLayer` | composite: `*`, `+`, activation | F | | none | fused and unfused bit-identical (`one_rule_per_op.rs`) |
