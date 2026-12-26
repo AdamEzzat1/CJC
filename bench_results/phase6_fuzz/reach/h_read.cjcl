@@ -1,0 +1,13 @@
+let x = 2.0;
+let mut s = 0.0;
+if (x > 1.0) {
+    let mut k = 0;
+    while k < 2 {
+        s = (s + x);
+        let x = 7.0;
+        s = (s + x);
+        k = k + 1;
+    }
+}
+let out = [s];
+fn main() -> Any { out }

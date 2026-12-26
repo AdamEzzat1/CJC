@@ -1,0 +1,6 @@
+let mut x = 2.0;
+let x = (x * 3.0);
+let b = (x * 3.0);
+let o0 = (b + 0.5);
+let out = [o0];
+fn main() -> Any { out }

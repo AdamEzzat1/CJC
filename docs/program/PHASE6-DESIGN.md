@@ -103,6 +103,7 @@ Each step ends with a stop, a journal entry and planted mistakes that its tests 
   The hard ones are `licm` (0 of 20 starts), `cse` (1 of 20) and `zero` (13 of 20).
 - Programs run in a child process with a time limit, because a program can crash the process.
 - Real finds become fixes here and proposed Scholium cases, as normal pull requests.
+- **Done 2026-12-25 (journal 0073).** The edits find `cse` and `licm`; preferring rare programs is not shown to help, nor is a gain on unseen faults. No real fault found. Both searches stay.
 
 ### Step 4: rule discovery (needs Q2)
 - Enumerate terms, group them by behaviour, drop rules that follow from known ones (the e-graph does this), and certify the rest with Z3.

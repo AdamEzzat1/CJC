@@ -226,6 +226,8 @@ pub struct Report {
     pub rewrites: usize,
     /// Signature of the first failure. Equal signatures are one bug.
     pub found: Option<String>,
+    /// What the program did in `cjc-eval`.
+    pub outcome: Option<Outcome>,
 }
 
 /// Tier A, then B for programs with large tensors or C for all others. B and
@@ -234,7 +236,11 @@ pub struct Report {
 pub fn check(p: &Program, avoid_gaps: bool) -> Result<Report, String> {
     let src = p.source();
     let outcomes = run_all(&src)?;
-    let mut r = Report { ran: matches!(outcomes[0], Outcome::Value(_)), ..Report::default() };
+    let mut r = Report {
+        ran: matches!(outcomes[0], Outcome::Value(_)),
+        outcome: Some(outcomes[0].clone()),
+        ..Report::default()
+    };
     r.found = disagreement(&outcomes);
     if r.found.is_some() || !r.ran {
         return Ok(r);

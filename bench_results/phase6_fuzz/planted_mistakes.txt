@@ -1,0 +1,39 @@
+34 mistakes planted one at a time in the evolving search; its tests (`--lib --test evolve`) run on each.
+The first run caught 27. Six more were caught after checks were added, marked (added).
+
+caught | mutate.rs | no repair | children_are_valid_and_agree, a_crash_and_a_hang_are_reported_and_the_search_goes_on
+caught | mutate.rs | a break outside a loop is kept | repair_gives_every_name_a_meaning, children_are_valid_and_agree, a_crash_and_a_hang_are_reported_and_the_search_goes_on
+caught | mutate.rs | an index past the end is kept | repair_checks_types_lengths_and_counters (added)
+caught | mutate.rs | a write may change a variable's type | repair_checks_types_lengths_and_counters (added)
+caught | mutate.rs | a write to a loop counter is kept | repair_checks_types_lengths_and_counters (added)
+caught | mutate.rs | strings may grow in loops | children_are_valid_and_agree
+caught | mutate.rs | no limit on concatenations | children_are_valid_and_agree
+caught | mutate.rs | loops do not count their passes | mutate::tests::a_child_stays_small_and_short
+caught | mutate.rs | no limit on size | mutate::tests::a_child_stays_small_and_short, (no end within 240 s)
+caught | mutate.rs | names stay visible after their block | children_are_valid_and_agree
+caught | mutate.rs | a loop counter stays visible | children_are_valid_and_agree
+caught | mutate.rs | the repair forgets that a loop ended | children_are_valid_and_agree, a_crash_and_a_hang_are_reported_and_the_search_goes_on
+caught | mutate.rs | the schedule seed is not random | a_seed_repeats_its_search
+harmless | gen.rs | edits may write known gaps | edits never fail on purpose, so none arises: 0 in 218,771 binary operations
+caught | gen.rs | concatenations in helpers do not count | a_call_counts_the_concatenations_of_its_helper (added)
+caught | evolve.rs | a failing program is a parent | a_failing_program_is_no_parent
+caught | evolve.rs | a program that raised an error is a parent | a_failing_program_is_no_parent
+caught | evolve.rs | the commonest kind is the parent | evolve::tests::a_rare_kind_is_the_parent_more_often
+caught | evolve.rs | the largest program stays | evolve::tests::the_smallest_program_of_a_kind_stays
+caught | evolve.rs | occurrences are not counted | evolve::tests::the_smallest_program_of_a_kind_stays
+caught | evolve.rs | other seeds are large | a_seed_repeats_its_search
+caught | evolve.rs | everything comes from the generator | a_seed_repeats_its_search
+caught | evolve.rs | nothing comes from the generator | a_seed_repeats_its_search
+caught | evolve.rs | the search without a guide breeds | a_seed_repeats_its_search
+caught | evolve.rs | a write does not mark what was computed | an_expression_computed_again_after_a_write_is_its_own_kind
+caught | evolve.rs | a loop with one pass has a next one | the_end_of_a_loop_meets_its_start
+caught | evolve.rs | dead statements count | an_expression_computed_again_after_a_write_is_its_own_kind
+caught | evolve.rs | -0.0 counts as 0.0 | special_values_and_operand_pairs_are_kinds (added)
+caught | evolve.rs | top level and functions are mixed up | an_expression_computed_again_after_a_write_is_its_own_kind
+caught | supervise.rs | a program that crashed runs again | a_crash_and_a_hang_are_reported_and_the_search_goes_on
+caught | supervise.rs | a crash is not a failure | a_crash_and_a_hang_are_reported_and_the_search_goes_on
+caught | supervise.rs | the first crash does not end --first | a_crash_and_a_hang_are_reported_and_the_search_goes_on
+caught | supervise.rs | the time limit is ignored | (no end within 240 s)
+caught | supervise.rs | the program shown is not the one that crashed | a_crash_and_a_hang_are_reported_and_the_search_goes_on (added)
+
+33 of 34 caught, 1 harmless

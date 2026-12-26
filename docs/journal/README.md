@@ -79,3 +79,4 @@ not copied, and an interview version that serves as the answer key for the learn
 | [0070](0070-search-engine.md) | a search engine that gives the same run twice | 2026-12-25 | C-91 |
 | [0071](0071-formula-search.md) | a search that finds the formulas people found | 2026-12-25 | C-92, C-93 |
 | [0072](0072-gelu-slope.md) | GELU's slope, a target without a known answer | 2026-12-25 | C-94 |
+| [0073](0073-breeding-programs.md) | breeding test programs, and what that did not improve | 2026-12-25 | C-95 |

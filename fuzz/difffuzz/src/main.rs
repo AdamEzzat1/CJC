@@ -8,10 +8,14 @@ use std::time::Instant;
 
 use cjc_difffuzz::{archive, ast::Program, gen, grad, numeric, rules, run, shrink, teach, tidy};
 
+mod supervise;
+
 const USAGE: &str = "\
 usage:
   cjc-difffuzz run [--seed N] [--count N] [--profile all|mixed|scalar|tensor|parallel|stats]
                    [--with-gaps] [--first] [--no-shrink] [--out DIR] [--trace FILE]
+  cjc-difffuzz evolve [--seed N] [--count N] [--guide rare|any|none] [--with-gaps] [--first]
+                      [--no-shrink] [--out DIR] [--limit SECONDS]
   cjc-difffuzz show --seed N [--profile P] [--with-gaps]
   cjc-difffuzz probe FILE
   cjc-difffuzz cases --profile teacher|tidy --out FILE [--seed N] [--count N]
@@ -22,6 +26,9 @@ usage:
 
 run    check seeds N, N+1, ... and print one minimized program per bug.
        `all` leaves out `stats`, so that its seeds keep their programs
+evolve like `run --profile all`, but most programs are edits of rare earlier ones. It runs in a
+       child process: a program that crashes it or takes longer than --limit (60 s) is reported,
+       and the search goes on. `--guide any` edits any earlier program, `none` only generates
 show   print the program for a seed
 probe  run one .cjcl file in every executor, side by side (tier A only)
 cases  write what CJC computed, one operation per line, for oracles/fuzz.py
@@ -89,6 +96,7 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.first().map(String::as_str) {
         Some("run") => parse(&args[1..]).and_then(|a| run_many(&a)),
+        Some("evolve") => supervise::evolve(&args[1..]),
         Some("show") => parse(&args[1..]).map(|a| {
             print!("{}", gen::generate(a.seed, &a.profile, a.avoid_gaps).source());
             false

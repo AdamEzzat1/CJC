@@ -7,13 +7,16 @@
 //! while it keeps failing the same way. `teach` and `tidy` write cases that
 //! `oracles/fuzz.py` gives to NumPy, Julia and R. `grad` does the same for
 //! gradients, with PyTorch and JAX. `numeric` compares register code with the
-//! interpreters. `archive` measures how varied programs are.
+//! interpreters. `archive` measures how varied programs are, and `evolve` breeds new programs from
+//! rare ones with the edits of `mutate`.
 
 pub mod archive;
 pub mod ast;
+pub mod evolve;
 pub mod gen;
 pub mod grad;
 pub mod meta;
+pub mod mutate;
 pub mod numeric;
 pub mod rng;
 pub mod rules;

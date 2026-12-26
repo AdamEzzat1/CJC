@@ -2,6 +2,7 @@
 """How many programs the fuzzer needs until it finds a known fault.
 
   python fuzz/difffuzz/baseline.py EXE --faults a,b,c --out report.md
+  python fuzz/difffuzz/baseline.py EXE --faults a,b,c --guide rare --out report.md    the same for `evolve`
   python fuzz/difffuzz/baseline.py EXE --cost 20000 --out report.md    what a program costs; run it alone
 
 EXE is a cjc-difffuzz with switchable faults (env MUTANT). Every fault is searched
@@ -23,6 +24,7 @@ ap.add_argument("--faults", default="")
 ap.add_argument("--cost", type=int, default=0, metavar="PROGRAMS")
 ap.add_argument("--out", required=True)
 ap.add_argument("--profile", default="all")
+ap.add_argument("--guide", choices=["rare", "any", "none"], help="run `evolve` with this guide, not `run`")
 ap.add_argument("--seed", type=int, default=200_000_000)
 ap.add_argument("--starts", type=int, default=20)
 ap.add_argument("--cap", type=int, default=4000, help="programs per start")
@@ -63,19 +65,21 @@ def cost():
 def search(job):
     fault, k = job
     start = args.seed + k * args.cap
-    r = subprocess.run([args.exe, "run", "--first", "--profile", args.profile, "--seed", str(start), "--count", str(args.cap)],
+    how = ["evolve", "--guide", args.guide] if args.guide else ["run", "--profile", args.profile]
+    r = subprocess.run([args.exe, *how, "--first", "--seed", str(start), "--count", str(args.cap)],
                        capture_output=True, text=True, encoding="utf-8", errors="replace", env=dict(os.environ, MUTANT=fault))
-    hit = re.search(r"^#0 .* first seed (\d+) \| (.*)", r.stdout, re.M)
+    # `evolve` counts programs from 0, `run` names the seed.
+    hit = re.search(r"^(?:#0 .* first seed|@found) (\d+)", r.stdout, re.M)
     if r.returncode != (1 if hit else 0):
         raise SystemExit(f"{fault}, start {start}: exit code {r.returncode}\n{r.stdout[-500:]}{r.stderr[-500:]}")
-    return fault, int(hit[1]) - start + 1 if hit else None
+    return fault, int(hit[1]) - (0 if args.guide else start) + 1 if hit else None
 
 
 def faults():
     names = ["none"] + args.faults.split(",")
     with ThreadPoolExecutor(args.jobs) as pool:
         results = list(pool.map(search, [(f, k) for f in names for k in range(args.starts)]))
-    text = [f"Profile `{args.profile}`, {args.starts} starts of at most {args.cap} programs, seeds from {args.seed}.",
+    text = [f"{f'Search `evolve --guide {args.guide}`' if args.guide else f'Profile `{args.profile}`'}, {args.starts} starts of at most {args.cap} programs, seeds from {args.seed}.",
             "Median and range are programs until the first disagreement. A start without one counts as over the cap.", "",
             "| Fault | Found | Median | Range |", "|---|---|---|---|"]
     for f in names:

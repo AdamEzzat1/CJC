@@ -1,0 +1,3 @@
+Full workspace suite, 2026-12-25, scratch clone at 27cfde7 plus the files of this branch and this change (no CJC crate changed)
+13032 passed, 0 failed, 125 ignored (c0e9b35: 13019; 13 new tests in fuzz/difffuzz)
+After it started, only documents and result files changed.

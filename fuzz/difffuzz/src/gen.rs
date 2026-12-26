@@ -108,13 +108,13 @@ pub fn known_gap(e: &Expr) -> Option<&'static str> {
 }
 
 const MAX_DEPTH: usize = 4;
-const MAX_BLOCK_DEPTH: usize = 2;
+pub const MAX_BLOCK_DEPTH: usize = 2;
 /// Expression nodes per program; past it every choice is a leaf.
-const NODE_BUDGET: usize = 220;
+pub const NODE_BUDGET: usize = 220;
 /// String concatenations per program, counting those inside called helpers.
 /// Each can double a string, so this bounds the longest one; there are none
 /// in loops.
-const CONCAT_BUDGET: usize = 12;
+pub const CONCAT_BUDGET: usize = 12;
 /// Percentage of programs allowed to fail on purpose. An error ends a program,
 /// so most programs avoid them.
 const MAY_FAIL_PCT: usize = 20;
@@ -126,7 +126,7 @@ struct Helper {
     concats: usize,
 }
 
-struct Gen {
+pub struct Gen {
     rng: Rng,
     weights: [u32; FEATURES],
     avoid_gaps: bool,
@@ -173,6 +173,23 @@ pub fn generate(seed: u64, profile: &Profile, avoid_gaps: bool) -> Program {
     p
 }
 
+/// A place in a program that exists, for [`Gen::at`].
+pub struct Place<'a> {
+    pub helpers: &'a [Func],
+    pub scope: &'a [(String, Ty)],
+    /// Initializers of the program, which a new `let` may repeat.
+    pub inits: &'a [Expr],
+    /// Loops around the place.
+    pub loops: usize,
+    /// Names with this number or a higher one are free.
+    pub next_name: usize,
+    /// String concatenations the program already has.
+    pub concats: usize,
+}
+
+/// Nodes that one edit may add.
+const EDIT_NODES: usize = 60;
+
 fn leaf(op: Op, ty: Ty) -> Expr {
     Expr::new(op, vec![], ty)
 }
@@ -185,7 +202,51 @@ fn array_of(t: &Ty, n: usize) -> Ty {
     Ty::Array(Box::new(t.clone()), n)
 }
 
+/// String concatenations in `e`, counting those of the helpers it calls.
+pub fn concats_in(e: &Expr, helpers: &[Func]) -> usize {
+    let mut n = 0;
+    e.visit(&mut |x| match &x.op {
+        Op::Bin("+") if x.ty == Ty::Str => n += 1,
+        // A helper only calls earlier ones, so this ends.
+        Op::Call(f) => {
+            if let Some(i) = helpers.iter().position(|h| h.name == *f) {
+                n += concats_in(&helpers[i].body, &helpers[..i]);
+            }
+        }
+        _ => {}
+    });
+    n
+}
+
 impl Gen {
+    /// A generator for parts of an existing program. Its weights are those of a random program.
+    pub fn at(rng: &mut Rng, place: &Place, avoid_gaps: bool) -> Gen {
+        let mut weights = rng.pick(&PROFILES).weights;
+        for w in weights.iter_mut() {
+            *w = (*w * *rng.pick(&[0, 1, 2, 2, 4, 8])).div_ceil(2);
+        }
+        weights[Feature::Invalid as usize] = 0;
+        let helpers = (0..place.helpers.len())
+            .map(|i| Helper {
+                func: place.helpers[i].clone(),
+                concats: concats_in(&place.helpers[i].body, &place.helpers[..i]),
+            })
+            .collect();
+        Gen {
+            rng: Rng::new(rng.next()),
+            weights,
+            avoid_gaps,
+            scope: place.scope.to_vec(),
+            inits: place.inits.to_vec(),
+            helpers,
+            next_name: place.next_name,
+            nodes: NODE_BUDGET - EDIT_NODES,
+            concats: place.concats,
+            loops: place.loops,
+            may_fail: false,
+        }
+    }
+
     fn w(&self, f: Feature) -> u32 {
         self.weights[f as usize]
     }
@@ -349,7 +410,7 @@ impl Gen {
         b
     }
 
-    fn stmt(&mut self, depth: usize) -> Stmt {
+    pub fn stmt(&mut self, depth: usize) -> Stmt {
         let vars = self.assignable(|_| true);
         let arrays = self.assignable(is_array);
         let w = [
@@ -474,7 +535,7 @@ impl Gen {
 
     // ── Expressions ──────────────────────────────────────────────────────
 
-    fn expr(&mut self, ty: &Ty, depth: usize) -> Expr {
+    pub fn expr(&mut self, ty: &Ty, depth: usize) -> Expr {
         self.nodes += 1;
         if depth >= MAX_DEPTH || self.nodes > NODE_BUDGET || self.rng.chance(12 + 8 * depth) {
             return self.leaf(ty);
@@ -486,7 +547,7 @@ impl Gen {
         e
     }
 
-    fn leaf(&mut self, ty: &Ty) -> Expr {
+    pub fn leaf(&mut self, ty: &Ty) -> Expr {
         let vars: Vec<String> =
             self.scope.iter().filter(|(_, t)| t == ty).map(|(n, _)| n.clone()).collect();
         if !vars.is_empty() && self.rng.chance(75) {

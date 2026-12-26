@@ -1,0 +1,16 @@
+Hunt on clean code (27cfde7), 7 searches of 10,000 programs, odd ones with --guide any. No disagreement, crash or hang.
+
+@done 8983 ran to a value; kinds seen: 228 cell, 60 pass, 7349 flow, 3696 ops, 39 value
+10000 programs from seed 8100000000, 308.8 s
+@done 8985 ran to a value; kinds seen: 175 cell, 59 pass, 7046 flow, 3676 ops, 39 value
+10000 programs from seed 8101000000, 305.5 s
+@done 9034 ran to a value; kinds seen: 222 cell, 59 pass, 6954 flow, 3699 ops, 39 value
+10000 programs from seed 8102000000, 321.8 s
+@done 9113 ran to a value; kinds seen: 162 cell, 64 pass, 6769 flow, 3680 ops, 39 value
+10000 programs from seed 8103000000, 314.7 s
+@done 8995 ran to a value; kinds seen: 213 cell, 60 pass, 7082 flow, 3697 ops, 39 value
+10000 programs from seed 8104000000, 306.3 s
+@done 9117 ran to a value; kinds seen: 170 cell, 60 pass, 7145 flow, 3677 ops, 39 value
+10000 programs from seed 8105000000, 310.2 s
+@done 8985 ran to a value; kinds seen: 228 cell, 60 pass, 7798 flow, 3692 ops, 39 value
+10000 programs from seed 8106000000, 302.2 s

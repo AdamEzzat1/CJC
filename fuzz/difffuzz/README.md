@@ -20,11 +20,18 @@ cargo run --release -p cjc-difffuzz -- run --seed 0 --count 10000 --profile mixe
 cargo run --release -p cjc-difffuzz -- show --seed 42
 cargo run --release -p cjc-difffuzz -- probe file.cjcl
 cargo run --release -p cjc-difffuzz -- numeric --seed 0 --count 2000
+cargo run --release -p cjc-difffuzz -- evolve --seed 0 --count 10000
 ```
 
 `run` prints one minimized program per distinct disagreement and exits with 1 if there is any.
-`--out DIR` also writes the minimized and the original program. A program depends only on the seed,
+`--out DIR` also writes the minimized and the original program. In `run`, a program depends only on the seed,
 the profile and `--with-gaps`, so `show` with the same three reproduces it.
+
+`evolve` (Phase 6) breeds programs instead: it edits and combines earlier ones that showed a rare kind of
+behaviour. A program then depends on all before it, so `show` cannot reproduce it; the same command can. The
+search runs in a child process. If a program ends that process or takes longer than `--limit` seconds (60), it is
+reported and the search goes on without it. Use both searches: `evolve` is much better at faults that need
+several statements to line up, `run` at some that need one rare expression (`docs/journal/0073-breeding-programs.md`).
 
 | File | Holds |
 |---|---|
@@ -37,6 +44,9 @@ the profile and `--with-gaps`, so `show` with the same three reproduces it.
 | `src/tidy.rs` | Random data-frame chains, for R |
 | `src/grad.rs` | Random autodiff graphs and their checks against themselves |
 | `src/numeric.rs` | Programs of numeric functions, for register code |
+| `src/evolve.rs` | The breeding search: kinds of behaviour, the choice of parents |
+| `src/mutate.rs` | Edits of a program, and the repair that makes the result valid |
+| `src/supervise.rs` | `evolve`: the child process and the one that watches it |
 | `src/archive.rs` | The kinds of programs reached, with the smallest program of each kind |
 | `corpus/cells.cjcl` | Those programs, from `archive --profile all --count 12000`. A test runs them |
 | `coverage.py` | Lines of each crate that the fuzzer reaches |
@@ -52,11 +62,13 @@ program that was started.
 cargo run --release -p cjc-difffuzz -- archive --profile all --count 12000 --out cells.cjcl
 python fuzz/difffuzz/coverage.py --target DIR --out coverage.md
 python fuzz/difffuzz/baseline.py EXE --faults stride,cse --out faults.md   # EXE: a build with planted faults
+python fuzz/difffuzz/baseline.py EXE --guide rare --faults cse --out bred.md  # the same for `evolve`
 python fuzz/difffuzz/baseline.py EXE --cost 20000 --out cost.md            # run it alone
 ```
 
 `archive` sorts programs into cells: main kind of operation, highest rank, broadcasting, depth and largest
-tensor. It does not steer the generator.
+tensor. It does not steer the generator; `evolve` has an archive of its own. Faults to plant:
+`bench_results/phase6_fuzz/plant_faults.py`.
 
 ## Memory errors
 

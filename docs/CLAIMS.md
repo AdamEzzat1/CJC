@@ -833,3 +833,9 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **As measured:** 8 seeds not used for tuning, 120,000 proposals each. A formula with at most 1.2 lost bits on 8 of 8 seeds, by random search with the same rules on none
   (`bench_results/phase6_slope/experiment.txt`). On held-out points the pick loses 1.15 bits, today's formula all 64. On GELU, SiLU's slope and `mish` it is cheaper than random search on 23 of 24 seeds, equal on one.
 - **Scope:** the tool is now tuned on four targets. No claim about others.
+
+### C-95 "Breeding programs finds planted faults that the generator misses"
+- **Verdict:** SUPPORTED for two faults, `cse` and `licm`; NOT SHOWN for faults the search was not tuned on, and WRONG for `zero`. Experiment on 2026-12-25 (journal 0073)
+- **As measured:** 20 starts of at most 4,000 programs. `cse` in 20 starts against 4, `licm` in 10 against 0, `zero` in 12 against 19; seven unseen faults without a clear difference
+  (`bench_results/phase6_fuzz/comparison.md`). With equal CPU time (6,400 generated programs) the generator finds `cse` in 4 and `licm` in 0.
+- **Scope:** choosing rare programs as parents is not shown to beat choosing any. 70,000 bred programs found no fault in today's compiler, which is no proof that there is none.
