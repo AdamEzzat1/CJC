@@ -1,0 +1,2 @@
+Full workspace suite on the files of 0978d4c (journal 0074 was edited afterwards), scratch clone, debug build
+13043 passed, 0 failed, 125 ignored (2913bda: 13032; 11 new tests in tools/cjc-rules)

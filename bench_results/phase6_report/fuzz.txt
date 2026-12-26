@@ -1,0 +1,8 @@
+Fuzzer on 0978d4c, new seeds. No disagreement, crash or hang.
+5000 programs, profile mixed, seeds 400000..405000: 4108 ran to a value in eval, 0 schedules, 9074 rewrites, 0 distinct disagreements, 52.7 s
+5000 programs, profile mixed, seeds 410000..415000: 4032 ran to a value in eval, 0 schedules, 9015 rewrites, 0 distinct disagreements, 54.2 s
+5000 programs, profile mixed, seeds 420000..425000: 4103 ran to a value in eval, 0 schedules, 9187 rewrites, 0 distinct disagreements, 51.6 s
+5000 programs, profile mixed, seeds 430000..435000: 4125 ran to a value in eval, 0 schedules, 9292 rewrites, 0 distinct disagreements, 54.7 s
+3000 programs, profile parallel, seeds 450000..453000: 3000 ran to a value in eval, 21000 schedules, 0 rewrites, 0 distinct disagreements, 600.6 s
+evolve: 5000 programs from seed 440000, 105.3 s
+numeric: seeds 400000..402000: 11802 runs, 11307 to a value; 3934 of 3934 functions compiled, 37.2 s

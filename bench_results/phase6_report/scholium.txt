@@ -1,0 +1,20 @@
+Gates on 0978d4c, 2026-12-25. Scholium ce37d9f in a scratch clone, with only the two CJC paths in Cargo.toml changed.
+seed 20261117
+ledger intact: 149 entries
+sweep: 141 records — 141 pass, 0 fail, 0 error
+tensor-sweep: 409 checks in 8 families, 1 not passing
+seed 1
+ledger intact: 149 entries
+sweep: 141 records — 141 pass, 0 fail, 0 error
+tensor-sweep: 409 checks in 8 families, 1 not passing
+seed 42
+ledger intact: 149 entries
+sweep: 141 records — 141 pass, 0 fail, 0 error
+tensor-sweep: 409 checks in 8 families, 1 not passing
+seed 987654321
+ledger intact: 149 entries
+sweep: 141 records — 141 pass, 0 fail, 0 error
+tensor-sweep: 409 checks in 8 families, 1 not passing
+Not passing at every seed: argmax of an empty tensor (job 0006)
+Scholium's four own ledger files: SHA-256 the same before and after
+Z3 5.5.0: 31 of 31 rewrite records pass. Self-tests before and after the sweeps: 3 of 3 known-bad rules refuted, the known-bad VJP caught

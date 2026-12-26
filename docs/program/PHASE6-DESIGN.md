@@ -113,9 +113,11 @@ Each step ends with a stop, a journal entry and planted mistakes that its tests 
 
 ### Step 5: schedule search (needs Q2)
 - Integers such as tile, band and thread thresholds. Few enough to try all combinations, so CMA-ES is not needed.
+- **Skipped, owner's decision of 2026-12-25.** The settings were tried by hand in Phase 5, and timing noise here hides small gains.
 
 ### Step 6: report
 Gates of every phase, claims from C-91, the Phase 6 report, then stop.
+- **Done 2026-12-25:** `PHASE6-REPORT.md`.
 
 ## 5. Risks
 
