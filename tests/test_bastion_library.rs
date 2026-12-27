@@ -361,6 +361,8 @@ struct Row {
     call: String,
     want: Vec<f64>,
     tol: f64,
+    /// The tolerance is relative also for numbers below 1.
+    rel: bool,
 }
 
 /// `tests/refs/bastion.txt`, written by `tests/refs/bastion.py` (numpy, scipy, statsmodels).
@@ -373,7 +375,8 @@ fn references() -> Vec<Row> {
                 module: f[0].into(),
                 call: f[1].into(),
                 want: f[2].split(',').map(|v| v.parse().unwrap()).collect(),
-                tol: f[3].parse().unwrap(),
+                tol: f[3].trim_end_matches(" rel").parse().unwrap(),
+                rel: f[3].ends_with(" rel"),
             }
         })
         .collect()
@@ -405,7 +408,7 @@ fn matches(printed: &str, row: &Row) -> bool {
         .collect();
     got.len() == row.want.len()
         && got.iter().zip(&row.want).all(|(g, w)| {
-            g == w || (g.is_nan() && w.is_nan()) || (g - w).abs() <= row.tol * w.abs().max(1.0)
+            g == w || (g.is_nan() && w.is_nan()) || (g - w).abs() <= row.tol * w.abs().max(if row.rel { 0.0 } else { 1.0 })
         })
 }
 
@@ -471,4 +474,13 @@ fn bas1_bastion_is_importable() {
         "import bastion.rolling\nlet xs = [1.0, 2.0, 3.0, 4.0];\nprint(rolling_var(xs, 2));\n",
     );
     assert_eq!(out, ["[0.25, 0.25, 0.25]"]);
+}
+
+/// Audit probe BAS-3 (2026-12). `1 - normal_cdf(10)` is exactly 0.
+#[test]
+fn bas3_norm_sf_keeps_upper_tail() {
+    let out = mir_output("import bastion.dist\nprint(norm_sf(10.0));\n");
+    let v: f64 = out[0].parse().unwrap();
+    let want = 7.619853024160593e-24;
+    assert!(((v - want) / want).abs() < 1e-10, "norm_sf(10) = {v}");
 }

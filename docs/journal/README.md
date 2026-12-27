@@ -91,3 +91,4 @@ not copied, and an interview version that serves as the answer key for the learn
 | [0082](0082-executors-without-known-differences.md) | casts, 20 methods and error texts are the same in both executors; a sweep checks every name | 2026-12-26 | C-104 |
 | [0083](0083-bastion-can-be-imported.md) | the library's functions are `pub`, six duplicates of builtins removed, tests use the shipped files | 2026-12-26 | C-105 |
 | [0084](0084-importing-libraries.md) | `pub import`, calls through a module, errors for ambiguous names and missing modules | 2026-12-27 | C-106 |
+| [0085](0085-digits-in-the-tail.md) | `norm_sf`, `norm_logsf` and `exp_ppf` keep their digits in the tails | 2026-12-27 | C-107 |

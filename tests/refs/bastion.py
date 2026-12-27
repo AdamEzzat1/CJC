@@ -3,13 +3,14 @@
     python tests/refs/bastion.py > tests/refs/bastion.txt
 
 One line per call: module ; call ; expected numbers ; tolerance. The numbers are the flat contents
-of the result. The tolerance is absolute for numbers below 1 and relative above. Where the result
+of the result. The tolerance is absolute for numbers below 1 and relative above; "rel" makes it relative always. Where the result
 depends on random draws, the reference is the exact value and the tolerance is wide.
 """
 import itertools
 import math
 
 import numpy as np
+from mpmath import mp
 from scipy import special, stats
 from statsmodels.tsa import stattools
 
@@ -21,9 +22,9 @@ x, y, f, p = map(np.array, (X, Y, F, P))
 n = len(x)
 
 
-def row(module, call, value, tol=1e-12):
+def row(module, call, value, tol=1e-12, rel=False):
     flat = np.ravel(np.concatenate([np.ravel(np.asarray(v, float)) for v in (value if isinstance(value, (list, tuple)) else [value])]))
-    print(module, call, ",".join(repr(float(v)) for v in flat), repr(tol), sep=" ; ")
+    print(module, call, ",".join(repr(float(v)) for v in flat), repr(tol) + " rel" * rel, sep=" ; ")
 
 
 def windows(a, w):
@@ -189,3 +190,20 @@ row("transform", f"minmax_scale({S})", [0.0] * 4)
 row("transform", "minmax_scale([9.0, 1.0, 5.0])", [1.0, 0.0, 0.5])
 row("transform", "minmax_scale([0.0, 0.005])", [0.0, 1.0])
 row("transform", "log_transform([0.005])", math.log(0.005))
+
+# far in the tails, where `1 - cdf` has no digits left (BAS-3); exact values from mpmath
+mp.dps = 60
+
+
+def sf(z):
+    return mp.erfc(mp.mpf(z) / mp.sqrt(2)) / 2
+
+
+for z in [-9.5, -1.0, 0.0, 3.0, 7.0, 10.0, 25.0, 37.0]:
+    row("dist", f"norm_sf({z})", sf(z), 1e-12, rel=True)
+for z in [-20.0, -9.5, -1.0, 0.0, 3.0, 7.0, 10.0, 29.9, 30.0, 38.0, 60.0, 1000.0]:
+    exact = mp.log1p(-sf(-z)) if z < 0 else mp.log(sf(z))
+    row("dist", f"norm_logsf({z}, 0.0, 1.0)", exact, 1e-13, rel=True)
+    row("dist", f"norm_logsf({2 * z + 3}, 3.0, 2.0)", exact, 1e-13, rel=True)
+for q in [1e-300, 1e-20, 1e-9, 0.25, 0.75, 1 - 1e-9]:
+    row("dist", f"exp_ppf({q:.17g}, 1.0)", -mp.log1p(-mp.mpf(q)), 1e-15, rel=True)

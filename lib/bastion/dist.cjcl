@@ -2,7 +2,7 @@
 // Bastion :: Probability Distributions (composable layer)
 // Pure CJC implementations for simple distribution functions.
 // ============================================================
-// Builtins used: normal_cdf, normal_pdf, log, exp, sqrt, PI
+// Builtins used: normal_cdf, normal_pdf, log, log1p, exp, sqrt, PI
 
 // ---- Uniform distribution ----
 
@@ -35,13 +35,16 @@ pub fn exp_ppf(q: f64, rate: f64) -> f64 {
     // Quantile function: -ln(1-q) / rate
     if q < 0.0 { return 0.0 / 0.0; }
     if q >= 1.0 { return 1.0 / 0.0; }
-    -log(1.0 - q) / rate
+    // log1p: 1 - q would round to 1 for a small q
+    -log1p(-q) / rate
 }
 
 // ---- Normal distribution (survival & log forms) ----
 
+// P(X > x). By symmetry this is P(X < -x); 1 - normal_cdf(x) has no digits
+// left for a large x.
 pub fn norm_sf(x: f64) -> f64 {
-    1.0 - normal_cdf(x)
+    normal_cdf(-x)
 }
 
 pub fn norm_logpdf(x: f64, mu: f64, sig: f64) -> f64 {
@@ -51,12 +54,17 @@ pub fn norm_logpdf(x: f64, mu: f64, sig: f64) -> f64 {
 
 pub fn norm_logsf(x: f64, mu: f64, sig: f64) -> f64 {
     let z = (x - mu) / sig;
-    let sf = 1.0 - normal_cdf(z);
-    if sf > 0.0 {
-        return log(sf);
+    if z < 0.0 {
+        return log1p(-normal_cdf(z));
     }
-    // For very large z, use approximation: log(erfc(z/sqrt(2))/2)
-    log(erfc(z / sqrt(2.0)) / 2.0)
+    if z < 30.0 {
+        return log(normal_cdf(-z));
+    }
+    // normal_cdf(-z) becomes 0 near z = 38. For a large z:
+    // sf = pdf(z) / z * (1 - 1/z^2 + 3/z^4 - 15/z^6 + 105/z^8 - ...)
+    let u = 1.0 / (z * z);
+    let tail = u * (-1.0 + u * (3.0 + u * (-15.0 + u * 105.0)));
+    -0.5 * z * z - log(z) - 0.5 * log(2.0 * PI()) + log1p(tail)
 }
 
 // ---- Parametric Normal (non-standard) ----

@@ -894,9 +894,14 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 ### C-105 "Bastion can be imported, and its functions agree with numpy, scipy and statsmodels on the tested calls"
 - **Verdict:** SUPPORTED (journal 0083, `tests/test_bastion_library.rs`)
 - **As tested:** 108 calls of the 56 shipped functions, run through `import`; both executors print the same. 639 of 736 planted mistakes in the library caught.
-- **Scope:** Trust level: Tested. One or a few inputs per function. BAS-2 (`rolling_var` on large offsets) and BAS-3 (`norm_sf` far in the tail) are open. Results with random draws are checked only within 0.03 to 0.05.
+- **Scope:** Trust level: Tested. One or a few inputs per function. BAS-2 (`rolling_var` on large offsets) is open. BAS-3 is C-107. Results with random draws are checked only within 0.03 to 0.05.
 
 ### C-106 "Both executors resolve imports the same way: `pub import`, `m.f(..)`, ambiguous names and missing modules"
 - **Verdict:** SUPPORTED (journal 0084, ADR-0070, `tests/test_library_imports.rs`)
 - **As tested:** 20 tests with about 60 small multi-file programs, each run in both executors with the same value or error. All 18 planted mistakes caught.
 - **Scope:** Trust level: Tested. Functions only; names of structs, enums and globals are shared between modules as before. The fuzzers do not generate programs with several files.
+
+### C-107 "`norm_sf`, `norm_logsf` and `exp_ppf` of Bastion are accurate in the tails"
+- **Verdict:** SUPPORTED (journal 0085, `bench_results/bas3_tails/`)
+- **As tested:** 6,000 random points each against 60-digit arithmetic. Largest relative error: `norm_sf` 1.4e-13 for x up to 30, `norm_logsf` 9.8e-14 for z from -37 to 1e150, `exp_ppf` 1.5e-16.
+- **Scope:** Trust level: Tested, not a proven bound. Above x = 37.5 `norm_sf` is subnormal and loses digits.
