@@ -229,6 +229,70 @@ fn a_library_of_the_runtime_needs_no_file() {
     gives(&[("main.cjcl", "import vizor\nfn main() -> i64 { 1 }")], "1");
 }
 
+const PLOTS: (&str, &str) = ("plots.cjcl", "import vizor\npub fn chart() -> Any { vizor_plot([1.0, 2.0], [1.0, 2.0]).title(\"t\") }");
+const IS_PLOT: &str = "str_len(p.to_svg()) > 100";
+
+#[test]
+fn vizor_works_in_every_module_that_imports_it() {
+    let main = |head: &str, plot: &str| format!("{head}\nfn main() -> bool {{ let p = {plot}; {IS_PLOT} }}");
+    let direct = "vizor_plot([1.0], [1.0])";
+    // in the main file, in a module, and in both
+    gives(&[("main.cjcl", &main("import vizor", direct))], "true");
+    gives(&[("main.cjcl", &main("import plots", "chart()")), PLOTS], "true");
+    gives(&[("main.cjcl", &main("import vizor\nimport plots", "chart()")), PLOTS], "true");
+    // passed on, behind an alias, and one function
+    let lib = ("lib.cjcl", "pub import vizor");
+    gives(&[("main.cjcl", &main("import lib", direct)), lib], "true");
+    gives(&[("main.cjcl", &main("import vizor as v", &format!("v.{direct}")))], "true");
+    gives(&[("main.cjcl", &main("import vizor", &format!("vizor.{direct}")))], "true");
+    gives(&[("main.cjcl", &main("import vizor.vizor_plot as q", "q([1.0], [1.0])"))], "true");
+    // and at the top level of a file
+    let top = format!("import vizor\nlet p = {direct};\nfn main() -> bool {{ {IS_PLOT} }}");
+    gives(&[("main.cjcl", &top)], "true");
+}
+
+#[test]
+fn a_module_that_uses_vizor_must_import_it() {
+    let call = "fn main() -> Any { vizor_plot([1.0], [1.0]) }";
+    let main = format!("import plots\n{call}");
+    fails(&[("main.cjcl", &main), PLOTS], &["`vizor_plot` needs `import vizor` in module `main`"]);
+    let bad = ("bad.cjcl", "pub fn chart() -> Any { vizor_plot([1.0], [1.0]) }");
+    fails(
+        &[("main.cjcl", "import vizor\nimport bad\nfn main() -> Any { chart() }"), bad],
+        &["`vizor_plot` needs `import vizor` in module `bad`"],
+    );
+    let main = format!("import vizor as v\n{call}");
+    fails(&[("main.cjcl", &main)], &["`vizor_plot` is imported as `v.vizor_plot`"]);
+    fails(&[("main.cjcl", "import vizor.nothing\nfn main() -> i64 { 1 }")], &["nothing", "vizor"]);
+    fails(
+        &[("main.cjcl", "import vizor as v\nfn main() -> i64 { v.nothing() }")],
+        &["no public function `nothing`"],
+    );
+}
+
+#[test]
+fn own_names_win_over_vizor() {
+    // a file `vizor.cjcl`, a function, a parameter, and another module's top-level variable
+    let own = ("vizor.cjcl", "pub fn vizor_plot(a: i64) -> i64 { a + 1 }");
+    gives(&[("main.cjcl", "import vizor\nfn main() -> i64 { vizor_plot(1) }"), own], "2");
+    let a = ("a.cjcl", "pub fn vizor_plot(a: i64) -> i64 { a + 2 }\nlet vizor_displot = 5;");
+    gives(&[("main.cjcl", "import a\nfn main() -> i64 { vizor_plot(1) + vizor_displot }"), a], "8");
+    gives(&[("main.cjcl", "fn f(vizor_plot: i64) -> i64 { vizor_plot }\nfn main() -> i64 { f(4) }")], "4");
+}
+
+#[test]
+fn a_module_can_provide_a_function_col() {
+    let m = ("m.cjcl", "pub fn col(s: Any) -> i64 { 7 }");
+    for call in ["col(\"x\")", "col(1)", "m.col(\"x\")"] {
+        gives(&[("main.cjcl", &format!("import m\nfn main() -> i64 {{ {call} }}")), m], "7");
+    }
+    // The data function where the module's own is not imported.
+    let main = "import m as r\nfn main() -> Any { col(\"x\") }";
+    gives(&[("main.cjcl", main), m], "DExpr { kind: col, value: x }");
+    let lib = ("lib.cjcl", "pub fn f() -> Any { col(\"x\") }");
+    gives(&[("main.cjcl", "import lib\nfn main() -> Any { f() }"), lib], "DExpr { kind: col, value: x }");
+}
+
 // ── order ───────────────────────────────────────────────────────
 
 /// The top-level code of a module runs after that of the modules it imports.

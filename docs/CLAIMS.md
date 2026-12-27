@@ -937,3 +937,13 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **Verdict:** SUPPORTED (journal 0091, `tests/test_regex_errors.rs`)
 - **As tested:** 22 broken patterns in the 9 builtins that take a pattern, and as literals; both operators. Old against new engine on random patterns: no difference except the ones named in the journal (run once). 13 of 13 planted mistakes caught, one of them after a test was added.
 - **Scope:** Trust level: Tested. Programs only: the older Rust functions of `cjc-regex` still return "no match". Unknown escapes such as `\q` are accepted.
+
+### C-114 "`col` can name anything in a program, and `col("name")` stays a column unless the program has its own function `col`"
+- **Verdict:** SUPPORTED (journal 0092, `tests/test_col_name.rs`, `tests/test_library_imports.rs`)
+- **As tested:** 8 uses as a name and 6 as a column, in `cjc-eval`, MIR and MIR with `--mir-opt`; an imported `col`; the REPL. 66 runs of the example and data programs print the same as before. 13 of 13 planted mistakes caught (with C-115), one of them after a test was added.
+- **Scope:** Trust level: Tested. As with other builtins, a variable `col` that holds a function does not win in a call.
+
+### C-115 "Vizor works in a program with several files, in exactly the modules that import it"
+- **Verdict:** SUPPORTED (journal 0092, `tests/test_library_imports.rs`)
+- **As tested:** plots from the main file, from a module, through `pub import`, behind an alias and as a single function; five ways to use it without the import. Both executors.
+- **Scope:** Trust level: Tested. Only with `--multi-file`; single files keep their old rule.

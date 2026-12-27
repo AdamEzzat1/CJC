@@ -42,8 +42,7 @@ fn color_for(kind: TokenKind) -> &'static str {
         | TokenKind::As
         | TokenKind::Pub
         | TokenKind::Sealed
-        | TokenKind::NoGc
-        | TokenKind::Col => YELLOW,
+        | TokenKind::NoGc => YELLOW,
 
         // Type-defining keywords — magenta
         TokenKind::Struct

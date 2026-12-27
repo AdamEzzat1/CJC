@@ -98,3 +98,4 @@ not copied, and an interview version that serves as the answer key for the learn
 | [0089](0089-unknown-is-not-pure.md) | All 782 builtins have known effects; 466 were missing | 2026-12-27 | C-111 |
 | [0090](0090-pin-what-you-run.md) | Compiler, CI actions and dependencies are pinned and checked; CI proves the rewrite rules | 2026-12-27 | C-01, C-112 |
 | [0091](0091-no-match-or-no-pattern.md) | A broken regex pattern is an error, not "no match" | 2026-12-27 | C-113 |
+| [0092](0092-names-that-were-taken.md) | `col` is a normal name; Vizor works in programs with several files | 2026-12-27 | C-114, C-115 |

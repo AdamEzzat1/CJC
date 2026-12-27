@@ -21,6 +21,22 @@ use crate::png_export::render_png;
 //  Public entry points
 // ============================================================================
 
+/// The functions that `import vizor` provides: every name that [`dispatch_vizor_builtin`] knows.
+pub const BUILTINS: [&str; 12] = [
+    "vizor_plot",
+    "vizor_plot_xy",
+    "vizor_plot_cat",
+    "vizor_plot_matrix",
+    "vizor_corr_matrix",
+    "vizor_displot",
+    "vizor_catplot",
+    "vizor_relplot",
+    "vizor_lmplot",
+    "vizor_jointplot",
+    "vizor_clustermap",
+    "vizor_pairplot",
+];
+
 /// Dispatch a free-function builtin call.
 ///
 /// Returns `Ok(Some(value))` if the name is a known Vizor builtin,
@@ -649,6 +665,17 @@ fn value_to_matrix(v: &Value) -> Result<Vec<Vec<f64>>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `BUILTINS` is what a module can import; a name missing there would look undefined.
+    #[test]
+    fn builtins_lists_every_function() {
+        let source = include_str!("dispatch.rs");
+        let from = source.find("pub fn dispatch_vizor_builtin(").unwrap();
+        let body = &source[from..from + source[from..].find("\n}").unwrap()];
+        let arms = body.lines().filter(|l| l.starts_with("        \"") && l.contains("=>"));
+        let names: Vec<&str> = arms.flat_map(|l| l.split('"').skip(1).step_by(2)).collect();
+        assert_eq!(names, BUILTINS);
+    }
 
     #[test]
     fn test_dispatch_vizor_plot() {

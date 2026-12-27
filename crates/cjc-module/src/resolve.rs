@@ -13,6 +13,9 @@
 //! - every other name is left alone, so builtins, enum variants and
 //!   undefined names resolve exactly as in a single-file program.
 //!
+//! A library inside the runtime (`import vizor`) follows the same rules. Its
+//! functions keep their bare names, because the executors know them by these.
+//!
 //! A module provides its own `pub` functions and what it imports with
 //! `pub import`. If two imports expose different functions under one name,
 //! using that name is an error; importing both is not.
@@ -52,6 +55,8 @@ pub struct ResolvedModules {
     pub private_hints: BTreeMap<String, BTreeSet<ModuleId>>,
     /// Why another name may be undefined: name → text of the note.
     pub notes: BTreeMap<String, String>,
+    /// The runtime libraries that some module imports. The executors enable these.
+    pub libraries: BTreeSet<String>,
 }
 
 /// Name → the qualified functions that it can mean. More than one is an error where it is used.
@@ -116,6 +121,7 @@ pub fn resolve_modules(graph: &ModuleGraph) -> Result<ResolvedModules, crate::Mo
     let mut out = Vec::with_capacity(order.len());
     let mut notes = BTreeMap::new();
     let mut private_hints: BTreeMap<String, BTreeSet<ModuleId>> = BTreeMap::new();
+    let mut libraries = BTreeSet::new();
 
     for id in &order {
         let module = &graph.modules[id];
@@ -127,8 +133,21 @@ pub fn resolve_modules(graph: &ModuleGraph) -> Result<ResolvedModules, crate::Mo
         let mut qualifiers: BTreeMap<String, Names> = BTreeMap::new();
         let mut exports = Names::new();
         for import in &module.imports {
-            let Some(target) = &import.resolved_module else { continue };
-            let Some(provided) = provides.get(target) else { continue };
+            let library: Names;
+            let (target, provided) = match &import.resolved_module {
+                Some(target) => match provides.get(target) {
+                    Some(provided) => (target.clone(), provided),
+                    None => continue,
+                },
+                // Only a runtime library has no file.
+                None => {
+                    let name = &import.path[0];
+                    libraries.insert(name.clone());
+                    let functions = crate::runtime_library(name).unwrap_or_default();
+                    library = functions.iter().map(|f| (f.to_string(), BTreeSet::from([f.to_string()]))).collect();
+                    (ModuleId(name.clone()), &library)
+                }
+            };
             match &import.symbol {
                 None => {
                     if import.is_pub && import.alias.is_some() {
@@ -158,7 +177,7 @@ pub fn resolve_modules(graph: &ModuleGraph) -> Result<ResolvedModules, crate::Mo
                         if import.is_pub {
                             add(&mut exports, local, targets);
                         }
-                    } else if !declares(graph, target, sym) {
+                    } else if !declares(graph, &target, sym) {
                         return Err(crate::ModuleError::SymbolNotFound {
                             symbol: sym.clone(),
                             module_id: target.clone(),
@@ -207,6 +226,23 @@ pub fn resolve_modules(graph: &ModuleGraph) -> Result<ResolvedModules, crate::Mo
                 choices: targets.iter().map(|t| t.replace("::", ".")).collect(),
             });
         }
+        for name in &r.unresolved {
+            let has = |library: &str| crate::runtime_library(library).is_some_and(|f| f.contains(&name.as_str()));
+            // Another module's top-level variable is known here too.
+            let variable = graph.modules.values().flat_map(|m| &m.ast).flat_map(|a| &a.declarations).any(|d| {
+                matches!(&d.kind, DeclKind::Let(l) if l.name.name == *name)
+                    || matches!(&d.kind, DeclKind::Const(c) if c.name.name == *name)
+            });
+            if has("vizor") && !variable {
+                let qualified = qualifiers.iter().find(|(_, n)| n.contains_key(name));
+                return Err(crate::ModuleError::LibraryNotImported {
+                    name: name.clone(),
+                    library: "vizor".into(),
+                    user: id.clone(),
+                    alias: qualified.map(|(q, _)| q.clone()),
+                });
+            }
+        }
         for (q, name) in r.missing {
             let text = format!("`{q}` is an imported module; it has no public function `{name}`");
             notes.entry(q).or_insert(text);
@@ -237,7 +273,7 @@ pub fn resolve_modules(graph: &ModuleGraph) -> Result<ResolvedModules, crate::Mo
         out.push((id.clone(), program));
     }
 
-    Ok(ResolvedModules { modules: out, private_hints, notes })
+    Ok(ResolvedModules { modules: out, private_hints, notes, libraries })
 }
 
 /// Rewrites free identifiers using `names`, respecting lexical scope.
@@ -392,6 +428,11 @@ impl AstVisitorMut for Resolver<'_> {
     fn visit_expr(&mut self, expr: &mut Expr) {
         match &mut expr.kind {
             ExprKind::Ident(id) => self.resolve(&mut id.name),
+            // `import m` can bring a function `col`.
+            ExprKind::Col(name) if self.names.contains_key("col") => {
+                *expr = ExprKind::col_call(name, expr.span);
+                self.visit_expr(expr);
+            }
             ExprKind::Field { object, name } => match self.behind_module(object, &name.name) {
                 Some(qualified) => {
                     let mut id = name.clone();

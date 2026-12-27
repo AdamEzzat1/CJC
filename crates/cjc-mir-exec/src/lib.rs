@@ -6908,6 +6908,7 @@ pub fn run_program_with_modules(entry_path: &std::path::Path, seed: u64) -> MirE
     cjc_mir::escape::annotate_program(&mut mir);
 
     let mut executor = MirExecutor::new(seed);
+    executor.libraries_enabled = resolved.libraries.clone();
     executor.exec(&mir).map_err(|e| explain_module_error(e, &resolved))
 }
 
@@ -6938,6 +6939,7 @@ pub fn run_program_with_modules_executor(
     cjc_mir::escape::annotate_program(&mut mir);
 
     let mut executor = MirExecutor::new(seed);
+    executor.libraries_enabled = resolved.libraries.clone();
     let result = executor
         .exec(&mir)
         .map_err(|e| explain_module_error(e, &resolved))?;

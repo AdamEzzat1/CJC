@@ -764,6 +764,16 @@ pub struct CallArg {
     pub span: Span,
 }
 
+impl ExprKind {
+    /// `col("name")` as a normal call, for a program that has its own `col`.
+    pub fn col_call(name: &str, span: Span) -> Expr {
+        let expr = |kind| Expr { kind, span };
+        let callee = Box::new(expr(ExprKind::Ident(Ident { name: "col".into(), span })));
+        let value = expr(ExprKind::StringLit(name.to_string()));
+        expr(ExprKind::Call { callee, args: vec![CallArg { name: None, value, span }] })
+    }
+}
+
 /// A field initializer in a struct literal: `x: expr`.
 #[derive(Debug, Clone)]
 pub struct FieldInit {

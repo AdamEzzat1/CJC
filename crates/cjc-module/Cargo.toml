@@ -15,6 +15,7 @@ cjc-lexer = { workspace = true }
 cjc-hir.workspace = true
 cjc-mir.workspace = true
 cjc-types.workspace = true
+cjc-vizor.workspace = true
 
 [dev-dependencies]
 tempfile = "3"

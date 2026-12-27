@@ -36,7 +36,7 @@ Lost: `m::f(..)`. It cannot be confused with a method, but it needs new grammar,
 It applies if two imports provide *different* functions. The same function through two imports is no conflict. Importing both modules stays allowed.
 
 ### D4: An import that finds nothing is an error
-This covers a missing file and a missing name in an existing module. `import vizor` stays allowed: that library is part of the runtime (`RUNTIME_LIBRARIES`).
+This covers a missing file and a missing name in an existing module. `import vizor` stays allowed: that library is part of the runtime (see the amendment below).
 
 ### D5: Modules start in the order of their dependencies
 Not in the design; found by a test. The MIR executor ran the top-level code of the imported modules in reverse order. A module that used a global of a module it imports failed with "undefined variable", while `cjc-eval` worked. Now both start a module after the modules it imports.
@@ -59,3 +59,14 @@ These programs change:
 ## Verification
 
 20 tests, every program in both executors. 18 of 18 planted mistakes caught, after two tests were extended. Full suite: 13,116 passed, 0 failed, 125 ignored. Details: `docs/journal/0084-importing-libraries.md`.
+
+## Amendment: libraries inside the runtime (2026-12-27)
+
+`import vizor` did nothing with `--multi-file`: the library was never enabled. **Decision (approved by Adam, `docs/program/CORE-BLOCKERS-DESIGN.md`):** `vizor` follows the same rules as a library in a file.
+
+- Each module that uses a Vizor function must import `vizor` itself. If it does not, the error names the module and the import. The alternative was to enable the library for the whole program; then a module without the import would work or fail depending on who uses it.
+- `import vizor as v`, `import vizor.vizor_plot` and `pub import vizor` work as in D1 to D4. A name that Vizor does not have is an error.
+- A file `vizor.cjcl` still wins over the library.
+- Single files do not change: after `import vizor as v` only the plain name works.
+
+The resolver takes the names from `cjc_vizor::dispatch::BUILTINS`; a unit test compares that list with the dispatch function. Details: `docs/journal/0092-names-that-were-taken.md`.

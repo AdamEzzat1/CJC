@@ -145,6 +145,16 @@ pub struct Parser {
     allow_pipe_in_type: bool,
     /// Nesting depth of while/for loops. Used to validate break/continue.
     loop_depth: usize,
+    /// The program uses `col` in another way than `col("name")`, for example as a variable or
+    /// function. Then `col("name")` is a normal call, so that the program's own function wins.
+    col_is_a_name: bool,
+}
+
+/// Do the tokens start with `col("name")`, a column of the data DSL?
+fn is_col_literal(tokens: &[Token]) -> bool {
+    use TokenKind::{Ident, LParen, RParen, StringLit};
+    let kinds = [Ident, LParen, StringLit, RParen];
+    tokens.len() >= 4 && tokens[0].text == "col" && tokens.iter().zip(kinds).all(|(t, k)| t.kind == k)
 }
 
 /// Result type used internally — `Err(())` means a diagnostic was already
@@ -167,6 +177,9 @@ impl Parser {
     ///
     /// A `Parser` ready to be consumed by [`Parser::parse_program`].
     pub fn new(tokens: Vec<Token>) -> Self {
+        let col_is_a_name = (0..tokens.len()).any(|i| {
+            tokens[i].kind == TokenKind::Ident && tokens[i].text == "col" && !is_col_literal(&tokens[i..])
+        });
         Self {
             tokens,
             pos: 0,
@@ -174,6 +187,7 @@ impl Parser {
             allow_struct_lit: true,
             allow_pipe_in_type: true,
             loop_depth: 0,
+            col_is_a_name,
         }
     }
 
@@ -985,6 +999,7 @@ impl Parser {
                 let lexer = cjc_lexer::Lexer::new(expr_src);
                 let (tokens, _lex_diags) = lexer.tokenize();
                 let mut sub_parser = Parser::new(tokens);
+                sub_parser.col_is_a_name |= self.col_is_a_name;
                 let interp_expr = sub_parser.parse_expr().map_err(|_| ())?;
                 segments.push((literal.clone(), Some(Box::new(interp_expr))));
                 literal.clear();
@@ -1812,6 +1827,9 @@ impl Parser {
                     span: to_ast_span(tok.span),
                 })
             }
+            TokenKind::Ident if !self.col_is_a_name && is_col_literal(&self.tokens[self.pos..]) => {
+                self.parse_col_expr()
+            }
             TokenKind::Ident => {
                 let ident = self.parse_ident()?;
                 Ok(Expr {
@@ -1819,7 +1837,6 @@ impl Parser {
                     span: ident.span,
                 })
             }
-            TokenKind::Col => self.parse_col_expr(),
             TokenKind::LParen => self.parse_paren_expr(),
             TokenKind::LBracket => self.parse_array_lit(),
             TokenKind::LBracketPipe => self.parse_tensor_lit(),
@@ -1846,7 +1863,7 @@ impl Parser {
     }
 
     fn parse_col_expr(&mut self) -> PResult<Expr> {
-        let start = self.expect(TokenKind::Col)?.span;
+        let start = self.expect(TokenKind::Ident)?.span;
         self.expect(TokenKind::LParen)?;
         let name_tok = self.expect(TokenKind::StringLit)?;
         let end = self.expect(TokenKind::RParen)?.span;

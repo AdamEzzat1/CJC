@@ -769,11 +769,6 @@ impl Interpreter {
     /// Returns [`EvalError::Runtime`] on type mismatches, undefined variables,
     /// division by zero, or other runtime failures.
     pub fn exec(&mut self, program: &Program) -> EvalResult {
-        // First pass: register all function and struct declarations.
-        for decl in &program.declarations {
-            self.register_decl(decl);
-        }
-
         // Scan imports to enable libraries.
         self.libraries_enabled.clear();
         for decl in &program.declarations {
@@ -782,6 +777,16 @@ impl Interpreter {
                     self.libraries_enabled.insert(first.name.clone());
                 }
             }
+        }
+
+        self.exec_declarations(program)
+    }
+
+    /// Execute a program with the libraries that are enabled already.
+    fn exec_declarations(&mut self, program: &Program) -> EvalResult {
+        // First pass: register all function and struct declarations.
+        for decl in &program.declarations {
+            self.register_decl(decl);
         }
 
         // Second pass: execute top-level let bindings and statements.
@@ -816,9 +821,9 @@ impl Interpreter {
         Ok(last)
     }
 
-    /// Execute a dependency module: register declarations, enable imported
-    /// libraries, and run top-level let/const/stmt bindings. Does NOT call
-    /// `main()` and does NOT clear `libraries_enabled`.
+    /// Execute a dependency module: register declarations and run top-level
+    /// let/const/stmt bindings. Does NOT call `main()` and does NOT change
+    /// `libraries_enabled`.
     ///
     /// Used by `run_program_with_modules_eval` to load dependency modules
     /// into the interpreter scope before executing the entry module.
@@ -826,15 +831,6 @@ impl Interpreter {
         // Register all function, struct, enum, record, impl declarations.
         for decl in &program.declarations {
             self.register_decl(decl);
-        }
-
-        // Enable libraries referenced by this module's imports.
-        for decl in &program.declarations {
-            if let DeclKind::Import(imp) = &decl.kind {
-                if let Some(first) = imp.path.first() {
-                    self.libraries_enabled.insert(first.name.clone());
-                }
-            }
         }
 
         // Execute top-level let/const/stmt declarations.
@@ -1367,6 +1363,11 @@ impl Interpreter {
                     vals.push(self.eval_expr(e)?);
                 }
                 Ok(Value::Array(Rc::new(vals)))
+            }
+
+            // The parser writes a call if the program defines `col`. In the REPL, an earlier line can.
+            ExprKind::Col(name) if self.functions.contains_key("col") => {
+                self.eval_expr(&ExprKind::col_call(name, expr.span))
             }
 
             ExprKind::Col(name) => {
@@ -5062,13 +5063,13 @@ pub fn run_program_with_modules_eval(
     };
 
     let mut interp = Interpreter::new(seed);
+    interp.libraries_enabled = resolved.libraries.clone();
 
     // Dependencies first; the entry module is last.
     for (mod_id, ast) in &resolved.modules {
         if graph.modules[mod_id].is_entry {
-            // Entry module: full execution including main() call and
-            // library-enable scanning from its imports.
-            return interp.exec(ast).map_err(explain);
+            // Entry module: full execution including main() call.
+            return interp.exec_declarations(ast).map_err(explain);
         }
 
         // Non-entry (dependency) module: register declarations and run

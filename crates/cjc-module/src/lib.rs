@@ -37,8 +37,13 @@ use std::path::{Path, PathBuf};
 pub mod resolve;
 pub use resolve::{explain_undefined, resolve_modules, ResolvedModules};
 
-/// Imports that name a library inside the runtime (`import vizor`), not a file.
-const RUNTIME_LIBRARIES: [&str; 1] = ["vizor"];
+/// The functions of a library inside the runtime (`import vizor`), which has no file.
+fn runtime_library(name: &str) -> Option<&'static [&'static str]> {
+    match name {
+        "vizor" => Some(&cjc_vizor::dispatch::BUILTINS),
+        _ => None,
+    }
+}
 
 // ---------------------------------------------------------------------------
 // Module identity
@@ -307,6 +312,14 @@ pub enum ModuleError {
         /// How the name can be written instead, one entry per function.
         choices: Vec<String>,
     },
+    /// `user` calls a function of a runtime library without importing it, or without its alias.
+    LibraryNotImported {
+        name: String,
+        library: String,
+        user: ModuleId,
+        /// `r` after `import vizor as r`.
+        alias: Option<String>,
+    },
     /// `pub import m as r`: an alias cannot be passed on.
     PubImportAlias {
         module_id: ModuleId,
@@ -387,6 +400,12 @@ impl std::fmt::Display for ModuleError {
                     choices.iter().map(|c| format!("`{c}`")).collect::<Vec<_>>().join(" or "),
                     name
                 )
+            }
+            ModuleError::LibraryNotImported { name, library, user, alias: None } => {
+                write!(f, "`{name}` needs `import {library}` in module `{user}`")
+            }
+            ModuleError::LibraryNotImported { name, user, alias: Some(alias), .. } => {
+                write!(f, "`{name}` is imported as `{alias}.{name}` in module `{user}`")
             }
             ModuleError::PubImportAlias { module_id, import_path } => {
                 write!(
@@ -539,7 +558,10 @@ pub fn build_module_graph(entry_path: &Path) -> Result<ModuleGraph, ModuleError>
 
                         Some(dep_id)
                     }
-                    Err(_) if RUNTIME_LIBRARIES.contains(&path_segments[0].as_str()) => None,
+                    Err(_) if runtime_library(&path_segments[0]).is_some() => {
+                        symbol = path_segments.get(1).cloned();
+                        None
+                    }
                     Err(e) => return Err(e),
                 };
 

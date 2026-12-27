@@ -706,6 +706,7 @@ dependencies = [
  "cjc-mir",
  "cjc-parser",
  "cjc-types",
+ "cjc-vizor",
  "tempfile",
 ]
 

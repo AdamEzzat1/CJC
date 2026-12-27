@@ -15,6 +15,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Changed
 
+#### `col` is a normal name
+- `col` can name variables, parameters, fields and functions. `col("price")` is still a column, unless the program defines a function `col`.
+- `col(name)` with a variable works.
+- Rust API: `TokenKind::Col` is gone; `col` is an identifier.
+
+#### Vizor in programs with several files
+- `import vizor` works with `--multi-file`, also as `import vizor as v` with `v.vizor_plot(..)`. Each module that draws plots must import it.
+
 #### Regular expressions: a broken pattern is an error
 - **Programs change:** a pattern that is not valid used to count as "no match". A broken literal `/(abc/` is now the compile error E0006, also in code that never runs. A broken pattern in a string is a runtime error in `str_detect`, `str_extract`, `str_extract_all`, `str_replace_all`, `str_count`, `regex_captures`, `regex_named_capture` and `regex_capture_count`.
 - **Now refused:** a `)` without `(` (the rest of the pattern was ignored), a range in the wrong order such as `[z-a]`, and flags other than `i`, `g`, `m`, `s`, `x`.

@@ -94,8 +94,6 @@ pub enum TokenKind {
     DotDotDot,
     /// Keyword `nogc` (marks no-garbage-collection regions).
     NoGc,
-    /// Keyword `col` (column reference in the data DSL).
-    Col,
     /// Keyword `import`.
     Import,
     /// Keyword `mod`.
@@ -285,7 +283,6 @@ impl TokenKind {
                 | TokenKind::For
                 | TokenKind::In
                 | TokenKind::NoGc
-                | TokenKind::Col
                 | TokenKind::Import
                 | TokenKind::Mod
                 | TokenKind::As
@@ -335,7 +332,6 @@ impl TokenKind {
             TokenKind::DotDot => "`..`",
             TokenKind::DotDotDot => "`...`",
             TokenKind::NoGc => "`nogc`",
-            TokenKind::Col => "`col`",
             TokenKind::Import => "`import`",
             TokenKind::Mod => "`mod`",
             TokenKind::As => "`as`",
@@ -1540,7 +1536,6 @@ impl<'a> Lexer<'a> {
             "for" => TokenKind::For,
             "in" => TokenKind::In,
             "nogc" => TokenKind::NoGc,
-            "col" => TokenKind::Col,
             "import" => TokenKind::Import,
             "mod" => TokenKind::Mod,
             "as" => TokenKind::As,

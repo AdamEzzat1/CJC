@@ -63,7 +63,6 @@ All keywords are reserved; an identifier matching a keyword always produces the 
 | `import` | `Import` | Import declaration |
 | `as` | `As` | Aliasing |
 | `sealed` | `Sealed` | Sealed trait modifier |
-| `col` | `Col` | Data DSL column keyword |
 | `true` | `True` | Boolean literal |
 | `false` | `False` | Boolean literal |
 
@@ -480,7 +479,9 @@ Prelude variants (`Some`, `None`, `Ok`, `Err`) are auto-resolved to their enums 
 col("price")
 ```
 
-**AST:** `ExprKind::Col(String)`.
+`col` is not a keyword. If the program defines or uses the name `col` in another way, `col("price")` is a normal call: a function `col` of the program wins, otherwise it is the builtin with the same result. With `--multi-file` this also holds for an imported function `col`.
+
+**AST:** `ExprKind::Col(String)`, or `ExprKind::Call` if the program uses the name.
 
 **Evidence:** Tests: `tests/test_parser.rs` (`test_parse_col`), `tests/test_data.rs`.
 
