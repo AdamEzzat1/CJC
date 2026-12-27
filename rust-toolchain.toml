@@ -1,0 +1,6 @@
+# The compiler that the test suite and the measurements ran on. Local builds and CI both use it.
+# Change it on purpose: run the full suite first, then update this file and docs/journal.
+[toolchain]
+channel = "1.97.1"
+components = ["clippy"]
+profile = "minimal"

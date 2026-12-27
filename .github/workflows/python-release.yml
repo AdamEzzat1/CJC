@@ -8,9 +8,9 @@
 #     `--manifest-path python/Cargo.toml` to its args because the maturin
 #     project is in `python/`, not at the repo root.
 #   * Free-threaded (python3.14t) wheel build steps removed from all four
-#     matrix jobs. Reason: pyo3 0.22 + `abi3-py39` feature in
+#     matrix jobs. Reason: the `abi3-py39` feature in
 #     `python/Cargo.toml` is fundamentally incompatible with free-threaded
-#     Python's ABI. To re-enable later, upgrade pyo3 to >=0.23, drop the
+#     Python's ABI. To re-enable later, drop the
 #     `abi3-py39` feature, and emit non-abi3 wheels per Python version.
 #
 # To regenerate from scratch:
@@ -19,7 +19,7 @@
 #    source .venv/Scripts/activate
 #    maturin generate-ci github -o ../.github/workflows/python-release.yml
 #
-# Then re-apply the four edits above.
+# Then re-apply the four edits above and set `rust-toolchain`.
 
 name: python-release
 
@@ -59,6 +59,7 @@ jobs:
       - name: Build wheels
         uses: PyO3/maturin-action@v1
         with:
+          rust-toolchain: "1.97.1"  # as in rust-toolchain.toml
           target: ${{ matrix.platform.target }}
           args: --release --out dist --manifest-path python/Cargo.toml
           sccache: ${{ !startsWith(github.ref, 'refs/tags/') }}
@@ -90,6 +91,7 @@ jobs:
       - name: Build wheels
         uses: PyO3/maturin-action@v1
         with:
+          rust-toolchain: "1.97.1"  # as in rust-toolchain.toml
           target: ${{ matrix.platform.target }}
           args: --release --out dist --manifest-path python/Cargo.toml
           sccache: ${{ !startsWith(github.ref, 'refs/tags/') }}
@@ -123,6 +125,7 @@ jobs:
       - name: Build wheels
         uses: PyO3/maturin-action@v1
         with:
+          rust-toolchain: "1.97.1"  # as in rust-toolchain.toml
           target: ${{ matrix.platform.target }}
           args: --release --out dist --manifest-path python/Cargo.toml
           sccache: ${{ !startsWith(github.ref, 'refs/tags/') }}
@@ -149,6 +152,7 @@ jobs:
       - name: Build wheels
         uses: PyO3/maturin-action@v1
         with:
+          rust-toolchain: "1.97.1"  # as in rust-toolchain.toml
           target: ${{ matrix.platform.target }}
           args: --release --out dist --manifest-path python/Cargo.toml
           sccache: ${{ !startsWith(github.ref, 'refs/tags/') }}
@@ -165,6 +169,7 @@ jobs:
       - name: Build sdist
         uses: PyO3/maturin-action@v1
         with:
+          rust-toolchain: "1.97.1"  # as in rust-toolchain.toml
           command: sdist
           args: --out dist --manifest-path python/Cargo.toml
       - name: Upload sdist

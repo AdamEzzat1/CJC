@@ -40,7 +40,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup toolchain install --no-self-update  # the version in rust-toolchain.toml
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: cronos-gan-determinism
@@ -100,7 +100,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup toolchain install --no-self-update  # the version in rust-toolchain.toml
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: cronos-gan-determinism
@@ -126,7 +126,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup toolchain install --no-self-update  # the version in rust-toolchain.toml
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: cronos-gan-determinism

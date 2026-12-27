@@ -20,13 +20,9 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
-        rust: [stable]
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          toolchain: ${{ matrix.rust }}
-          components: clippy
+      - run: rustup toolchain install --no-self-update  # the version in rust-toolchain.toml
       - uses: Swatinem/rust-cache@v2
       - name: cargo check
         run: cargo check --workspace
@@ -42,7 +38,7 @@ jobs:
         os: [ubuntu-latest, windows-latest, macos-latest]
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup toolchain install --no-self-update  # the version in rust-toolchain.toml
       - uses: Swatinem/rust-cache@v2
       - name: Run all tests
         # --no-fail-fast: run every test binary and report all failures. Without
@@ -57,7 +53,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup toolchain install --no-self-update  # the version in rust-toolchain.toml
       - uses: Swatinem/rust-cache@v2
       - name: Run parity and determinism tests
         # `shell: bash` turns on pipefail. Without it the step gets the exit code of
@@ -75,7 +71,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup toolchain install --no-self-update  # the version in rust-toolchain.toml
       - uses: Swatinem/rust-cache@v2
       - name: Run bolero fuzz targets (proptest mode)
         run: cargo test --test bolero_fuzz
@@ -87,7 +83,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup toolchain install --no-self-update  # the version in rust-toolchain.toml
       - uses: Swatinem/rust-cache@v2
       - name: Run property-based tests
         run: cargo test --test test_cjc_v0_1_hardening -- prop
