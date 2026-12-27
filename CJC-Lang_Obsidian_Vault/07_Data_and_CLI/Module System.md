@@ -42,16 +42,18 @@ runs, `resolve_modules` rewrites every function reference to its qualified
 name, so AST-eval and MIR-exec agree on what each name means:
 
 - A module's own functions come first. `import m` provides `m`'s `pub`
-  functions; `import m.f [as g]` provides one function. The first import
-  wins, and only direct imports count.
+  functions and what `m` itself imports with `pub import`; `import m.f [as g]`
+  provides one function.
+- `m.f(x)` calls a function through its module. After `import m as r` only
+  `r.f(x)` works. See [[ADR-0070 Importing Libraries]].
+- If two imports provide different functions with one name, using that name
+  is an error. A module or name that does not exist is an error too.
 - Local bindings shadow function names.
 - Functions without `pub` are private: callable inside their module, not in
   scope elsewhere. Calling one from another module fails as "undefined",
   with a note naming the owning module.
-- A name no module provides is left as is, so builtins are never shadowed
-  by another module's function.
-- Qualified call syntax (`m::f(x)`) does not parse; call imported
-  functions by bare name.
+- A name no module provides is left as is, so it can be a builtin.
+- `m::f(x)` does not parse.
 
 ## Pipeline
 
@@ -102,7 +104,7 @@ Earlier versions of `README.md` and `CLAUDE.md` described this crate as "incompl
 
 - Diagnostics for malformed `import` paths are functional but not polished.
 - `pub(crate)` vs `pub` distinction is not yet fine-grained.
-- No namespacing scheme beyond dot-separated paths — aligned with [[ADR-0013 Package Manager]] plans.
+- Names of structs, enums and globals are shared between modules — aligned with [[ADR-0013 Package Manager]] plans.
 
 ## Related
 

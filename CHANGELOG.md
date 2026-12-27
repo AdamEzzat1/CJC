@@ -8,6 +8,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Changed
 
+#### Importing libraries with `--multi-file` (ADR-0070)
+- New: `pub import m` passes on the functions of `m`. `import bastion` now provides all of Bastion.
+- New: `m.f(x)` calls a function through its module, and `r.f(x)` after `import m as r`.
+- **Programs change:** after `import m as r`, `f(x)` alone is no longer known. Using a name that two imports provide is an error; before, the first import won. An import that finds no file or no such name is an error; before, it was ignored.
+- **Fixed:** nested modules ran their top-level code in reverse order. A module that used a global of a module it imports failed.
+
 #### Bastion can be imported
 - `import bastion.rolling`, and the same for the other seven modules, now works with `--multi-file`. Before, every function was private.
 - **Removed from Bastion:** `acf`, `cohens_d`, `diff`, `ewma`, `jarque_bera` and `robust_scale`. The builtins with these names stay and need no import.

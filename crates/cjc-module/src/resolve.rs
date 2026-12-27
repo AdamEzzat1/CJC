@@ -1,15 +1,21 @@
-//! Module-scoped name resolution (ADR-0047).
+//! Module-scoped name resolution (ADR-0047, ADR-0070).
 //!
 //! [`resolve_modules`] returns a copy of every module's AST in which each
 //! function reference is replaced by the function's fully qualified name:
 //!
 //! - a module's own top-level functions become `module::name` (the entry
 //!   module's stay bare, so `main` is still `main`);
-//! - a bare name imported from another module (`import m` exposes `m`'s
-//!   `pub` functions; `import m.f [as g]` exposes `f` if it is `pub`)
-//!   becomes that module's qualified name;
+//! - a bare name imported from another module (`import m` exposes the
+//!   functions that `m` provides; `import m.f [as g]` exposes one of them)
+//!   becomes that function's qualified name;
+//! - `m.f` after `import a.m`, or `r.f` after `import a.m as r`, becomes the
+//!   qualified name too. With the alias, only `r.f` is exposed, not `f`;
 //! - every other name is left alone, so builtins, enum variants and
 //!   undefined names resolve exactly as in a single-file program.
+//!
+//! A module provides its own `pub` functions and what it imports with
+//! `pub import`. If two imports expose different functions under one name,
+//! using that name is an error; importing both is not.
 //!
 //! Both executors run the resolved ASTs, so they agree on what every name
 //! means. That removes the old per-executor strategies: `merge_programs`
@@ -44,6 +50,36 @@ pub struct ResolvedModules {
     /// call failed. Such a name may still be a builtin, which is why this is
     /// a hint and not an error.
     pub private_hints: BTreeMap<String, BTreeSet<ModuleId>>,
+    /// Why another name may be undefined: name → text of the note.
+    pub notes: BTreeMap<String, String>,
+}
+
+/// Name → the qualified functions that it can mean. More than one is an error where it is used.
+type Names = BTreeMap<String, BTreeSet<String>>;
+
+fn add(names: &mut Names, name: &str, targets: &BTreeSet<String>) {
+    names.entry(name.to_string()).or_default().extend(targets.iter().cloned());
+}
+
+/// Does `id` declare `name` as anything at all, or pass on a module that does?
+fn declares(graph: &ModuleGraph, id: &ModuleId, name: &str) -> bool {
+    let Some(module) = graph.modules.get(id) else { return false };
+    let own = module.ast.iter().flat_map(|a| &a.declarations).any(|d| match &d.kind {
+        DeclKind::Fn(d) => d.name.name == name,
+        DeclKind::Struct(d) => d.name.name == name,
+        DeclKind::Class(d) => d.name.name == name,
+        DeclKind::Record(d) => d.name.name == name,
+        DeclKind::Enum(d) => d.name.name == name,
+        DeclKind::Trait(d) => d.name.name == name,
+        DeclKind::Let(d) => d.name.name == name,
+        DeclKind::Const(d) => d.name.name == name,
+        DeclKind::Impl(_) | DeclKind::Import(_) | DeclKind::Stmt(_) => false,
+    });
+    own || module.imports.iter().filter(|i| i.is_pub).any(|i| match (&i.resolved_module, &i.symbol) {
+        (Some(m), None) => declares(graph, m, name),
+        (Some(m), Some(s)) => i.alias.as_ref().unwrap_or(s) == name && declares(graph, m, s),
+        (None, _) => false,
+    })
 }
 
 /// Resolve every module in `graph`. See the module docs for the rules.
@@ -75,7 +111,10 @@ pub fn resolve_modules(graph: &ModuleGraph) -> Result<ResolvedModules, crate::Mo
         }
     }
 
+    // What each module provides to its importers. Dependencies come first in `order`.
+    let mut provides: BTreeMap<&ModuleId, Names> = BTreeMap::new();
     let mut out = Vec::with_capacity(order.len());
+    let mut notes = BTreeMap::new();
     let mut private_hints: BTreeMap<String, BTreeSet<ModuleId>> = BTreeMap::new();
 
     for id in &order {
@@ -83,36 +122,61 @@ pub fn resolve_modules(graph: &ModuleGraph) -> Result<ResolvedModules, crate::Mo
         let Some(ast) = &module.ast else { continue };
         let own_prefix = if module.is_entry { String::new() } else { id.symbol_prefix() };
 
-        // Bare name → qualified name, for everything this module can call.
-        let mut names: BTreeMap<String, String> = BTreeMap::new();
-        for name in fns[id].keys() {
-            names.insert(name.clone(), format!("{own_prefix}{name}"));
-        }
-        // Imports, in source order; the module's own functions and earlier
-        // imports take precedence.
+        // Bare names, names behind `m.`, and what the module passes on.
+        let mut names = Names::new();
+        let mut qualifiers: BTreeMap<String, Names> = BTreeMap::new();
+        let mut exports = Names::new();
         for import in &module.imports {
             let Some(target) = &import.resolved_module else { continue };
-            let Some(target_fns) = fns.get(target) else { continue };
-            let prefix = target.symbol_prefix();
+            let Some(provided) = provides.get(target) else { continue };
             match &import.symbol {
                 None => {
-                    for (name, is_pub) in target_fns {
-                        if *is_pub {
-                            names
-                                .entry(name.clone())
-                                .or_insert_with(|| format!("{prefix}{name}"));
+                    if import.is_pub && import.alias.is_some() {
+                        return Err(crate::ModuleError::PubImportAlias {
+                            module_id: id.clone(),
+                            import_path: import.path.clone(),
+                        });
+                    }
+                    let last = import.path.last().expect("an import has a path");
+                    let q = import.alias.as_ref().unwrap_or(last);
+                    let behind = qualifiers.entry(q.clone()).or_default();
+                    for (name, targets) in provided {
+                        add(behind, name, targets);
+                        if import.alias.is_none() {
+                            add(&mut names, name, targets);
+                        }
+                        if import.is_pub {
+                            add(&mut exports, name, targets);
                         }
                     }
                 }
                 Some(sym) => {
                     // A private symbol import is reported by `check_visibility`.
-                    if target_fns.get(sym) == Some(&true) {
-                        let local = import.alias.clone().unwrap_or_else(|| sym.clone());
-                        names.entry(local).or_insert_with(|| format!("{prefix}{sym}"));
+                    if let Some(targets) = provided.get(sym) {
+                        let local = import.alias.as_ref().unwrap_or(sym);
+                        add(&mut names, local, targets);
+                        if import.is_pub {
+                            add(&mut exports, local, targets);
+                        }
+                    } else if !declares(graph, target, sym) {
+                        return Err(crate::ModuleError::SymbolNotFound {
+                            symbol: sym.clone(),
+                            module_id: target.clone(),
+                        });
                     }
                 }
             }
         }
+        // The module's own functions win over imported ones, inside and outside.
+        for (name, is_pub) in &fns[id] {
+            let own = BTreeSet::from([format!("{own_prefix}{name}")]);
+            exports.remove(name);
+            if *is_pub {
+                exports.insert(name.clone(), own.clone());
+            }
+            names.insert(name.clone(), own);
+        }
+        provides.insert(id, exports);
 
         let mut program = ast.clone();
         let mut globals = BTreeSet::new();
@@ -129,10 +193,24 @@ pub fn resolve_modules(graph: &ModuleGraph) -> Result<ResolvedModules, crate::Mo
         }
         let mut r = Resolver {
             names: &names,
+            qualifiers: &qualifiers,
             scopes: vec![globals],
             unresolved: BTreeSet::new(),
+            missing: BTreeMap::new(),
+            ambiguous: None,
         };
         vm::walk_program(&mut r, &mut program);
+        if let Some((name, targets)) = r.ambiguous {
+            return Err(crate::ModuleError::AmbiguousName {
+                name,
+                user: id.clone(),
+                choices: targets.iter().map(|t| t.replace("::", ".")).collect(),
+            });
+        }
+        for (q, name) in r.missing {
+            let text = format!("`{q}` is an imported module; it has no public function `{name}`");
+            notes.entry(q).or_insert(text);
+        }
         // Rename this module's top-level function declarations.
         for decl in &mut program.declarations {
             if let DeclKind::Fn(f) = &mut decl.kind {
@@ -141,6 +219,13 @@ pub fn resolve_modules(graph: &ModuleGraph) -> Result<ResolvedModules, crate::Mo
         }
 
         for name in r.unresolved {
+            if let Some((q, _)) = qualifiers.iter().find(|(_, n)| n.contains_key(&name)) {
+                let text = format!("`{name}` is imported as `{q}.{name}`");
+                notes.entry(name.clone()).or_insert(text);
+            } else if let Some((m, _)) = fns.iter().find(|(m, f)| **m != id && f.get(&name) == Some(&true)) {
+                let text = format!("`{name}` is a public function of module `{m}`, which `{id}` does not import");
+                notes.entry(name.clone()).or_insert(text);
+            }
             if let Some(owners) = private_owners.get(name.as_str()) {
                 let others: BTreeSet<ModuleId> =
                     owners.iter().filter(|o| *o != id).cloned().collect();
@@ -152,16 +237,22 @@ pub fn resolve_modules(graph: &ModuleGraph) -> Result<ResolvedModules, crate::Mo
         out.push((id.clone(), program));
     }
 
-    Ok(ResolvedModules { modules: out, private_hints })
+    Ok(ResolvedModules { modules: out, private_hints, notes })
 }
 
 /// Rewrites free identifiers using `names`, respecting lexical scope.
 struct Resolver<'a> {
-    names: &'a BTreeMap<String, String>,
+    names: &'a Names,
+    /// Module names that can stand before a dot, and the functions behind each.
+    qualifiers: &'a BTreeMap<String, Names>,
     /// Innermost scope last. Scope 0 holds the module's top-level `let`s.
     scopes: Vec<BTreeSet<String>>,
     /// Free names that did not resolve to a module function.
     unresolved: BTreeSet<String>,
+    /// `m.f` where the imported module `m` provides no `f`: m → the first such f.
+    missing: BTreeMap<String, String>,
+    /// The first name that has several meanings, with all of them.
+    ambiguous: Option<(String, BTreeSet<String>)>,
 }
 
 impl Resolver<'_> {
@@ -199,9 +290,34 @@ impl Resolver<'_> {
             return;
         }
         match self.names.get(name.as_str()) {
-            Some(qualified) => *name = qualified.clone(),
+            Some(targets) => *name = self.only(name, targets),
             None => {
                 self.unresolved.insert(name.clone());
+            }
+        }
+    }
+
+    /// The one function that `name` means; more than one is remembered as an error.
+    fn only(&mut self, name: &str, targets: &BTreeSet<String>) -> String {
+        if targets.len() > 1 && self.ambiguous.is_none() {
+            self.ambiguous = Some((name.to_string(), targets.clone()));
+        }
+        targets.first().expect("a name has a target").clone()
+    }
+
+    /// The function that `object.field` means, if `object` is an imported module.
+    fn behind_module(&mut self, object: &Expr, field: &str) -> Option<String> {
+        let ExprKind::Ident(module) = &object.kind else { return None };
+        if self.is_bound(&module.name) {
+            return None;
+        }
+        let qualifiers = self.qualifiers;
+        let functions = qualifiers.get(&module.name)?;
+        match functions.get(field) {
+            Some(targets) => Some(self.only(&format!("{}.{field}", module.name), targets)),
+            None => {
+                self.missing.entry(module.name.clone()).or_insert_with(|| field.to_string());
+                None
             }
         }
     }
@@ -276,6 +392,14 @@ impl AstVisitorMut for Resolver<'_> {
     fn visit_expr(&mut self, expr: &mut Expr) {
         match &mut expr.kind {
             ExprKind::Ident(id) => self.resolve(&mut id.name),
+            ExprKind::Field { object, name } => match self.behind_module(object, &name.name) {
+                Some(qualified) => {
+                    let mut id = name.clone();
+                    id.name = qualified;
+                    expr.kind = ExprKind::Ident(id);
+                }
+                None => self.visit_expr(object),
+            },
             ExprKind::Lambda { params, body } => {
                 self.scopes.push(BTreeSet::new());
                 for p in params.iter_mut() {
@@ -293,15 +417,20 @@ impl AstVisitorMut for Resolver<'_> {
 }
 
 /// Append a note to an executor's "undefined function/variable `name`"
-/// error when `name` is a private function of another module, which is the
-/// usual reason such a call fails in a multi-file program. Both executors
-/// call this, so they report the same text.
-pub fn explain_undefined(message: String, hints: &BTreeMap<String, BTreeSet<ModuleId>>) -> String {
-    for (name, owners) in hints {
+/// error when the imports explain it: `name` is a private function of another
+/// module, or is only known as `m.name`, or is a module without the function
+/// that was asked for. Both executors call this, so they report the same text.
+pub fn explain_undefined(message: String, resolved: &ResolvedModules) -> String {
+    let undefined = |name: &str| {
+        message.contains(&format!("undefined function `{name}`"))
+            || message.contains(&format!("undefined variable `{name}`"))
+    };
+    if let Some((_, text)) = resolved.notes.iter().find(|(name, _)| undefined(name)) {
+        return format!("{message}\nnote: {text}");
+    }
+    for (name, owners) in &resolved.private_hints {
         let quoted = format!("`{name}`");
-        let undefined = message.contains(&format!("undefined function {quoted}"))
-            || message.contains(&format!("undefined variable {quoted}"));
-        if undefined {
+        if undefined(name) {
             let owners: Vec<String> = owners.iter().map(|o| format!("`{o}`")).collect();
             return format!(
                 "{message}\nnote: {quoted} is a private function of module {}; \

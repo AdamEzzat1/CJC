@@ -6913,7 +6913,7 @@ pub fn run_program_with_modules(entry_path: &std::path::Path, seed: u64) -> MirE
 fn explain_module_error(e: MirExecError, resolved: &cjc_module::ResolvedModules) -> MirExecError {
     match e {
         MirExecError::Runtime(m) => {
-            MirExecError::Runtime(cjc_module::explain_undefined(m, &resolved.private_hints))
+            MirExecError::Runtime(cjc_module::explain_undefined(m, resolved))
         }
         other => other,
     }

@@ -97,6 +97,29 @@ fn scale(x: i64) -> i64 { x }   // private: callable only inside math/linalg
 
 `import math.linalg` makes the module's `pub` functions callable by name. Functions without `pub` are private to their module. A private function can be called by its own module's functions, but not from other modules. `import math.linalg.add` (optionally `as other_name`) imports a single function.
 
+You can also call a function through its module. That helps when two modules have a function with the same name:
+
+```
+import math.linalg as la
+
+fn main() -> i64 {
+    print(la.add(1, 2));
+    0
+}
+```
+
+With `as la`, only `la.add` works, not `add`. Without it, the last part of the path is the name: `linalg.add(1, 2)`.
+
+A library with several files can pass on their functions with `pub import`:
+
+```
+// bastion/mod.cjcl
+pub import bastion.rolling
+pub import bastion.dist
+```
+
+Then `import bastion` provides the functions of both.
+
 Run with:
 
 ```bash

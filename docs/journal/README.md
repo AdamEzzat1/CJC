@@ -90,3 +90,4 @@ not copied, and an interview version that serves as the answer key for the learn
 | [0081](0081-method-calls-in-register-code.md) | method calls in register code; 1.7 times faster on the reinforcement learning example | 2026-12-26 | C-103 |
 | [0082](0082-executors-without-known-differences.md) | casts, 20 methods and error texts are the same in both executors; a sweep checks every name | 2026-12-26 | C-104 |
 | [0083](0083-bastion-can-be-imported.md) | the library's functions are `pub`, six duplicates of builtins removed, tests use the shipped files | 2026-12-26 | C-105 |
+| [0084](0084-importing-libraries.md) | `pub import`, calls through a module, errors for ambiguous names and missing modules | 2026-12-27 | C-106 |

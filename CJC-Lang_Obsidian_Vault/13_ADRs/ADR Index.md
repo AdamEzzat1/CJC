@@ -57,6 +57,7 @@ Architecture Decision Records for CJC-Lang. Each ADR captures a single decision,
 | [[ADR-0067 Searched Formulas for GELU SiLU and Mish]] | GELU is `x / (1 + e^-2k)`; its slope, SiLU's slope and `mish` branch on the sign of x, so nothing cancels or overflows | Accepted | 2026-12-25 | DAPP Phase 6, found by `cjc-formula`. GELU was -0.0 below x = -7.2 and its slope NaN beyond 1e154. Time: GELU 0.74, `mish` 0.34. Result bits change |
 | [[ADR-0068 Kinds in MIR]] | what a variable holds is proved from what is stored in it, kept in a table per function; annotations are not believed | Accepted | 2026-12-26 | MIR types step 2. 0 wrong in 2.2 billion comparisons with real values. No speed-up by itself |
 | [[ADR-0069 Register Code for Values]] | register code also runs functions with arrays, tensors, strings and unknown values, in a second set of registers | Accepted | 2026-12-26 | MIR types step 4a, amends ADR-0065. PINN example 8.6x faster with `--mir-opt`; numeric code unchanged |
+| [[ADR-0070 Importing Libraries]] | `pub import` passes functions on, `m.f(..)` calls through a module, ambiguous names and missing modules are errors | Accepted | 2026-12-27 | amends ADR-0047; changes programs that use a module alias or two imports with one name |
 
 ## Proposed decisions (not yet implemented)
 

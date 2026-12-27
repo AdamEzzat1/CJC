@@ -316,10 +316,12 @@ impl Circle : Area {
 
 ### Import Declaration
 ```cjc
-import std.math
-import std.io as io
-import my_module.utils
+import my_module.utils          // utils.f(x) and f(x)
+import my_module.tools as t     // only t.f(x)
+import my_module.tools.g        // only g(x)
+pub import my_module.shapes     // also provided to whoever imports this file
 ```
+Imports of files need `cjcl run --multi-file`.
 
 ---
 

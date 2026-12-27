@@ -348,6 +348,8 @@ pub struct ImportDecl {
     pub path: Vec<Ident>,
     /// Optional alias (`as name`).
     pub alias: Option<Ident>,
+    /// `pub import`: the module also provides what it imports here.
+    pub vis: Visibility,
 }
 
 // ── Type Expressions ────────────────────────────────────────────
@@ -1129,6 +1131,9 @@ impl PrettyPrinter {
 
     fn print_import(&mut self, i: &ImportDecl) {
         self.output.push_str(&self.indent_str());
+        if i.vis == Visibility::Public {
+            self.output.push_str("pub ");
+        }
         self.output.push_str("import ");
         let path: Vec<&str> = i.path.iter().map(|id| id.name.as_str()).collect();
         self.output.push_str(&path.join("."));

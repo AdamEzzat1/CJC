@@ -1,7 +1,7 @@
 # Importing a library: BAS-1 and core blockers 1 to 3
 
 - **Date:** 2026-12-26
-- **Status:** approved by Adam as recommended (Q1 to Q4), 2026-12-26. PR 1 done, see section 8
+- **Status:** approved by Adam as recommended (Q1 to Q4), 2026-12-26. PR 1 and PR 2 done, see section 8 and ADR-0070
 - **From:** Run 2 prompt, Phase 0, BAS-1 (`bas1_bastion_is_importable`)
 - **Base:** `94aa49a`. The import code did not change in `673d314`.
 - **Follows:** ADR-0047, which left qualified calls and access through a second module open

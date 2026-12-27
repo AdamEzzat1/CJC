@@ -375,8 +375,8 @@ impl Parser {
             TokenKind::NoGc if self.peek_ahead(1) == TokenKind::Fn => self.parse_nogc_fn_decl_with_vis(vis),
             TokenKind::Trait => self.parse_trait_decl(),
             TokenKind::Impl => self.parse_impl_decl(),
-            TokenKind::Import => self.parse_import_decl(),
-            TokenKind::Mod => self.parse_mod_decl(),
+            TokenKind::Import => self.parse_import_decl(vis),
+            TokenKind::Mod => self.parse_mod_decl(vis),
             TokenKind::Let => self.parse_let_decl(),
             TokenKind::Const => self.parse_const_decl(),
             // Top-level statements: if, while, nogc block, expression statements
@@ -869,7 +869,7 @@ impl Parser {
 
     // ── import ─────────────────────────────────────────────────────
 
-    fn parse_import_decl(&mut self) -> PResult<Decl> {
+    fn parse_import_decl(&mut self, vis: Visibility) -> PResult<Decl> {
         let start = self.expect(TokenKind::Import)?.span;
         let mut path = Vec::new();
         path.push(self.parse_ident()?);
@@ -887,13 +887,13 @@ impl Parser {
             .or_else(|| path.last().map(|p| to_diag_span(p.span)))
             .unwrap_or(start);
         Ok(Decl {
-            kind: DeclKind::Import(ImportDecl { path, alias }),
+            kind: DeclKind::Import(ImportDecl { path, alias, vis }),
             span: to_ast_span(start.merge(end_span)),
         })
     }
 
     /// Parse `mod name;` — syntactic sugar for `import name`.
-    fn parse_mod_decl(&mut self) -> PResult<Decl> {
+    fn parse_mod_decl(&mut self, vis: Visibility) -> PResult<Decl> {
         let start = self.expect(TokenKind::Mod)?.span;
         let name = self.parse_ident()?;
         let end_span = to_diag_span(name.span);
@@ -902,6 +902,7 @@ impl Parser {
             kind: DeclKind::Import(ImportDecl {
                 path: vec![name],
                 alias: None,
+                vis,
             }),
             span: to_ast_span(start.merge(end_span)),
         })

@@ -37,6 +37,9 @@ use std::path::{Path, PathBuf};
 pub mod resolve;
 pub use resolve::{explain_undefined, resolve_modules, ResolvedModules};
 
+/// Imports that name a library inside the runtime (`import vizor`), not a file.
+const RUNTIME_LIBRARIES: [&str; 1] = ["vizor"];
+
 // ---------------------------------------------------------------------------
 // Module identity
 // ---------------------------------------------------------------------------
@@ -191,6 +194,8 @@ pub struct ImportInfo {
     /// The specific symbol being imported (last segment), if this
     /// is a symbol import rather than a module import.
     pub symbol: Option<String>,
+    /// `pub import`: this module provides the imported functions too.
+    pub is_pub: bool,
 }
 
 // ---------------------------------------------------------------------------
@@ -295,6 +300,18 @@ pub enum ModuleError {
         symbol: String,
         module_id: ModuleId,
     },
+    /// Two imports provide different functions of this name, and `user` calls it.
+    AmbiguousName {
+        name: String,
+        user: ModuleId,
+        /// How the name can be written instead, one entry per function.
+        choices: Vec<String>,
+    },
+    /// `pub import m as r`: an alias cannot be passed on.
+    PubImportAlias {
+        module_id: ModuleId,
+        import_path: Vec<String>,
+    },
     /// I/O error reading source file.
     IoError {
         path: PathBuf,
@@ -358,6 +375,26 @@ impl std::fmt::Display for ModuleError {
                     f,
                     "symbol `{}` not found in module `{}`",
                     symbol, module_id
+                )
+            }
+            ModuleError::AmbiguousName { name, user, choices } => {
+                write!(
+                    f,
+                    "`{}` in module `{}` is ambiguous; it can be {}. \
+                     Write the module in front, as in `m.{}(..)`, or import one with `as`",
+                    name,
+                    user,
+                    choices.iter().map(|c| format!("`{c}`")).collect::<Vec<_>>().join(" or "),
+                    name
+                )
+            }
+            ModuleError::PubImportAlias { module_id, import_path } => {
+                write!(
+                    f,
+                    "`pub import {}` in module `{}` cannot have an alias: \
+                     it passes on functions, not the name of a module",
+                    import_path.join("."),
+                    module_id
                 )
             }
             ModuleError::IoError { path, message } => {
@@ -502,12 +539,8 @@ pub fn build_module_graph(entry_path: &Path) -> Result<ModuleGraph, ModuleError>
 
                         Some(dep_id)
                     }
-                    Err(_) => {
-                        // Import might refer to a builtin or be resolved later;
-                        // we don't error here — we allow unresolved imports for
-                        // builtins. Actual symbol resolution errors surface later.
-                        None
-                    }
+                    Err(_) if RUNTIME_LIBRARIES.contains(&path_segments[0].as_str()) => None,
+                    Err(e) => return Err(e),
                 };
 
                 imports.push(ImportInfo {
@@ -515,6 +548,7 @@ pub fn build_module_graph(entry_path: &Path) -> Result<ModuleGraph, ModuleError>
                     alias,
                     resolved_module,
                     symbol,
+                    is_pub: import_decl.vis == cjc_ast::Visibility::Public,
                 });
             }
         }
@@ -656,16 +690,9 @@ pub fn merge_resolved(
             fn_id_counter += 1;
 
             if original_name == "__main" {
-                // Non-entry __main stmts become module init stmts
-                if module.is_entry {
-                    // Entry module __main → becomes the merged program's __main body
-                    main_stmts.extend(func.body.stmts);
-                } else {
-                    // Non-entry module __main → prepend to merged main (init order)
-                    // Insert at position before entry stmts
-                    let init_stmts = func.body.stmts;
-                    main_stmts.splice(0..0, init_stmts);
-                }
+                // Modules come in dependency order, the entry last: a module's
+                // top-level code runs after that of the modules it imports.
+                main_stmts.extend(func.body.stmts);
             } else {
                 let mangled = func.name.clone();
 
@@ -1121,6 +1148,7 @@ mod tests {
                 alias: Some("M".to_string()),
                 resolved_module: Some(ModuleId("math".to_string())),
                 symbol: Some("Matrix".to_string()),
+                is_pub: false,
             }],
             ast: None,
             is_entry: true,

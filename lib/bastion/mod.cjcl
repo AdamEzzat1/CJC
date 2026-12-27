@@ -17,17 +17,20 @@
 //   bastion.transform    -- minmax_scale, demean, boxcox
 //
 // Usage (with --multi-file):
-//   import bastion.rolling
+//   import bastion                 // everything below
 //   let v = rolling_var(xs, 20)
+//
+//   import bastion.rolling as r    // one module, as r
+//   let v = r.rolling_var(xs, 20)
 //
 // diff, ewma, acf, cohens_d, jarque_bera and robust_scale are builtins:
 // they need no import.
 
-import bastion.descriptive
-import bastion.rolling
-import bastion.robust
-import bastion.resampling
-import bastion.tsa
-import bastion.infer
-import bastion.dist
-import bastion.transform
+pub import bastion.descriptive
+pub import bastion.rolling
+pub import bastion.robust
+pub import bastion.resampling
+pub import bastion.tsa
+pub import bastion.infer
+pub import bastion.dist
+pub import bastion.transform

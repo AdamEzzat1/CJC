@@ -5054,7 +5054,7 @@ pub fn run_program_with_modules_eval(
         .map_err(|e| EvalError::Runtime(format!("module error: {}", e)))?;
     let explain = |e: EvalError| match e {
         EvalError::Runtime(m) => {
-            EvalError::Runtime(cjc_module::explain_undefined(m, &resolved.private_hints))
+            EvalError::Runtime(cjc_module::explain_undefined(m, &resolved))
         }
         other => other,
     };
