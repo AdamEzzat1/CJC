@@ -124,14 +124,14 @@ Previously only available as `Tensor.mean()`. Required by every Bastion library 
 
 | Module | File | Functions | LOC |
 |--------|------|-----------|-----|
-| Descriptive | `lib/bastion/descriptive.cjc` | cummean, diff, pct_change, ecdf, quantile_bins | ~100 |
-| Rolling | `lib/bastion/rolling.cjc` | rolling_var/std/zscore/cov/corr/beta, ewma | ~130 |
+| Descriptive | `lib/bastion/descriptive.cjc` | cummean, pct_change, ecdf, quantile_bins | ~100 |
+| Rolling | `lib/bastion/rolling.cjc` | rolling_var/std/zscore/cov/corr/beta | ~130 |
 | Robust | `lib/bastion/robust.cjc` | trimmed_std, winsorized_mean, mad_std, biweight_midvariance, huber_location | ~115 |
 | Resampling | `lib/bastion/resampling.cjc` | bootstrap_mean/ci/se, jackknife_mean/ci, permutation_test_mean/corr | ~170 |
-| TSA | `lib/bastion/tsa.cjc` | acovf, acf, pacf, ccf, acf_with_ci, durbin_watson, spectral_entropy/flatness, dominant_frequency, band_power, rolling_autocorr, fractional_diff | ~280 |
-| Inference | `lib/bastion/infer.cjc` | cohens_d, hedges_g, mean_diff_ci, odds_ratio, rank_biserial, cliffs_delta, jarque_bera | ~130 |
+| TSA | `lib/bastion/tsa.cjc` | acovf, pacf, ccf, acf_with_ci, durbin_watson, spectral_entropy/flatness, dominant_frequency, band_power, rolling_autocorr, fractional_diff | ~280 |
+| Inference | `lib/bastion/infer.cjc` | hedges_g, mean_diff_ci, odds_ratio, rank_biserial, cliffs_delta | ~130 |
 | Distributions | `lib/bastion/dist.cjc` | unif_pdf/cdf/ppf, exp_ppf, norm_sf/logpdf/logsf, norm_cdf/pdf/ppf_param, lognorm_pdf/cdf | ~100 |
-| Transform | `lib/bastion/transform.cjc` | minmax_scale, robust_scale, demean, standard_scale, log_transform, rank_transform, boxcox | ~100 |
+| Transform | `lib/bastion/transform.cjc` | minmax_scale, demean, standard_scale, log_transform, rank_transform, boxcox | ~100 |
 | **Total** | | **~36 functions** | **~1,125** |
 
 ---

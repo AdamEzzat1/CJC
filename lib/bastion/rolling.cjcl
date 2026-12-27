@@ -5,7 +5,7 @@
 // Builtins used: window_mean, window_sum, len, sqrt, array_push
 
 // Rolling variance: E[X^2] - E[X]^2 within each window
-fn rolling_var(xs: Any, w: i64) -> Any {
+pub fn rolling_var(xs: Any, w: i64) -> Any {
     let n = len(xs);
     // Build x^2 array
     let xsq = [];
@@ -32,7 +32,7 @@ fn rolling_var(xs: Any, w: i64) -> Any {
 }
 
 // Rolling standard deviation
-fn rolling_std(xs: Any, w: i64) -> Any {
+pub fn rolling_std(xs: Any, w: i64) -> Any {
     let vars = rolling_var(xs, w);
     let n = len(vars);
     let out = [];
@@ -45,7 +45,7 @@ fn rolling_std(xs: Any, w: i64) -> Any {
 }
 
 // Rolling z-score: (x[i] - rolling_mean[i]) / rolling_std[i]
-fn rolling_zscore(xs: Any, w: i64) -> Any {
+pub fn rolling_zscore(xs: Any, w: i64) -> Any {
     let means = window_mean(xs, w);
     let stds = rolling_std(xs, w);
     let n = len(means);
@@ -65,7 +65,7 @@ fn rolling_zscore(xs: Any, w: i64) -> Any {
 }
 
 // Rolling covariance between xs and ys
-fn rolling_cov(xs: Any, ys: Any, w: i64) -> Any {
+pub fn rolling_cov(xs: Any, ys: Any, w: i64) -> Any {
     let n = len(xs);
     // Build xy product array
     let xy = [];
@@ -88,7 +88,7 @@ fn rolling_cov(xs: Any, ys: Any, w: i64) -> Any {
 }
 
 // Rolling correlation: cov(x,y) / (std(x) * std(y))
-fn rolling_corr(xs: Any, ys: Any, w: i64) -> Any {
+pub fn rolling_corr(xs: Any, ys: Any, w: i64) -> Any {
     let covs = rolling_cov(xs, ys, w);
     let std_x = rolling_std(xs, w);
     let std_y = rolling_std(ys, w);
@@ -108,7 +108,7 @@ fn rolling_corr(xs: Any, ys: Any, w: i64) -> Any {
 }
 
 // Rolling beta: cov(x,y) / var(x) (regression slope)
-fn rolling_beta(xs: Any, ys: Any, w: i64) -> Any {
+pub fn rolling_beta(xs: Any, ys: Any, w: i64) -> Any {
     let covs = rolling_cov(xs, ys, w);
     let vars = rolling_var(xs, w);
     let n = len(covs);
@@ -120,24 +120,6 @@ fn rolling_beta(xs: Any, ys: Any, w: i64) -> Any {
         } else {
             out = array_push(out, 0.0 / 0.0);
         }
-        i = i + 1;
-    }
-    out
-}
-
-// Exponentially Weighted Moving Average
-fn ewma(xs: Any, alpha: f64) -> Any {
-    let n = len(xs);
-    if n == 0 {
-        return [];
-    }
-    let out = [];
-    let prev = xs[0];
-    out = array_push(out, prev);
-    let i = 1;
-    while i < n {
-        prev = alpha * xs[i] + (1.0 - alpha) * prev;
-        out = array_push(out, prev);
         i = i + 1;
     }
     out

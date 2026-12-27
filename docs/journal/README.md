@@ -89,3 +89,4 @@ not copied, and an interview version that serves as the answer key for the learn
 | [0080](0080-one-register-code.md) | one register code for numbers, arrays, tensors and strings; 8.6 times faster on the PINN example | 2026-12-26 | C-102 |
 | [0081](0081-method-calls-in-register-code.md) | method calls in register code; 1.7 times faster on the reinforcement learning example | 2026-12-26 | C-103 |
 | [0082](0082-executors-without-known-differences.md) | casts, 20 methods and error texts are the same in both executors; a sweep checks every name | 2026-12-26 | C-104 |
+| [0083](0083-bastion-can-be-imported.md) | the library's functions are `pub`, six duplicates of builtins removed, tests use the shipped files | 2026-12-26 | C-105 |

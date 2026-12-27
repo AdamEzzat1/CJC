@@ -6,7 +6,7 @@
 //                quantile_fast, array_push, normal_ppf
 
 // Bootstrap mean: B resamples with replacement
-fn bootstrap_mean(xs: Any, b: i64, seed: i64) -> f64 {
+pub fn bootstrap_mean(xs: Any, b: i64, seed: i64) -> f64 {
     let n = len(xs);
     let total = 0.0;
     let i = 0;
@@ -26,7 +26,7 @@ fn bootstrap_mean(xs: Any, b: i64, seed: i64) -> f64 {
 
 // Bootstrap confidence interval (percentile method)
 // Returns [point_estimate, lower, upper]
-fn bootstrap_ci(xs: Any, b: i64, conf: f64, seed: i64) -> Any {
+pub fn bootstrap_ci(xs: Any, b: i64, conf: f64, seed: i64) -> Any {
     let n = len(xs);
     let samples = [];
     let i = 0;
@@ -49,7 +49,7 @@ fn bootstrap_ci(xs: Any, b: i64, conf: f64, seed: i64) -> Any {
 }
 
 // Bootstrap standard error
-fn bootstrap_se(xs: Any, b: i64, seed: i64) -> f64 {
+pub fn bootstrap_se(xs: Any, b: i64, seed: i64) -> f64 {
     let n = len(xs);
     let samples = [];
     let i = 0;
@@ -69,7 +69,7 @@ fn bootstrap_se(xs: Any, b: i64, seed: i64) -> f64 {
 
 // Jackknife: leave-one-out estimates for mean
 // Returns [jackknife_mean, bias, se]
-fn jackknife_mean(xs: Any) -> Any {
+pub fn jackknife_mean(xs: Any) -> Any {
     let n = len(xs);
     let total = 0.0;
     let i = 0;
@@ -106,7 +106,7 @@ fn jackknife_mean(xs: Any) -> Any {
 
 // Jackknife confidence interval (normal approximation)
 // Returns [estimate, lower, upper]
-fn jackknife_ci(xs: Any, conf: f64) -> Any {
+pub fn jackknife_ci(xs: Any, conf: f64) -> Any {
     let jk = jackknife_mean(xs);
     let est = jk[0];
     let se = jk[2];
@@ -119,7 +119,7 @@ fn jackknife_ci(xs: Any, conf: f64) -> Any {
 
 // Permutation test for difference in means
 // Returns [observed_diff, p_value]
-fn permutation_test_mean(xs: Any, ys: Any, b: i64, seed: i64) -> Any {
+pub fn permutation_test_mean(xs: Any, ys: Any, b: i64, seed: i64) -> Any {
     let nx = len(xs);
     let ny = len(ys);
     let n = nx + ny;
@@ -167,7 +167,7 @@ fn permutation_test_mean(xs: Any, ys: Any, b: i64, seed: i64) -> Any {
 
 // Permutation test for correlation
 // Returns [observed_cor, p_value]
-fn permutation_test_corr(xs: Any, ys: Any, b: i64, seed: i64) -> Any {
+pub fn permutation_test_corr(xs: Any, ys: Any, b: i64, seed: i64) -> Any {
     let n = len(xs);
     let obs_r = cor(xs, ys);
 

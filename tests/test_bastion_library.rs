@@ -1,17 +1,39 @@
-//! Integration tests for Bastion pure CJC library functions.
-//! Each test inlines the library function and verifies correctness
-//! through the MIR executor pipeline (parse -> HIR -> MIR -> exec).
+//! Integration tests for the Bastion library, on the files that ship in `lib/bastion`.
+//!
+//! `mir_output` imports the library the way a program does. `cohens_d`, `diff`, `ewma` and `acf`
+//! were in Bastion until 2026-12 and are builtins; their tests stay and check the builtins.
 
-fn parse(src: &str) -> cjc_ast::Program {
-    let (program, diags) = cjc_parser::parse_source(src);
-    assert!(!diags.has_errors(), "parse errors: {:?}", diags.diagnostics);
-    program
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+
+const MODULES: [&str; 8] =
+    ["descriptive", "dist", "infer", "resampling", "robust", "rolling", "transform", "tsa"];
+
+fn library() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("lib/bastion")
+}
+
+fn source(module: &str) -> String {
+    std::fs::read_to_string(library().join(format!("{module}.cjcl"))).unwrap()
+}
+
+/// Runs `src` with the shipped library next to it.
+fn run_with_library(src: &str) -> Result<Vec<String>, String> {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("bastion")).unwrap();
+    for file in std::fs::read_dir(library()).unwrap() {
+        let file = file.unwrap();
+        std::fs::copy(file.path(), dir.path().join("bastion").join(file.file_name())).unwrap();
+    }
+    let entry = dir.path().join("main.cjcl");
+    std::fs::write(&entry, src).unwrap();
+    cjc_mir_exec::run_program_with_modules_executor(&entry, 42)
+        .map(|(_, exec)| exec.output)
+        .map_err(|e| e.to_string())
 }
 
 fn mir_output(src: &str) -> Vec<String> {
-    let program = parse(src);
-    let (_, exec) = cjc_mir_exec::run_program_with_executor(&program, 42).unwrap();
-    exec.output.clone()
+    run_with_library(src).unwrap_or_else(|e| panic!("{e}\n{src}"))
 }
 
 fn assert_close(actual: &str, expected: f64, tol: f64) {
@@ -29,17 +51,7 @@ fn assert_close(actual: &str, expected: f64, tol: f64) {
 #[test]
 fn bastion_lib_cummean() {
     let out = mir_output(r#"
-fn cummean(xs: Any) -> Any {
-    let cs = cumsum(xs);
-    let n = len(xs);
-    let out = [];
-    let i = 0;
-    while i < n {
-        out = array_push(out, cs[i] / float(i + 1));
-        i = i + 1;
-    }
-    out
-}
+import bastion.descriptive
 let data = [2.0, 4.0, 6.0, 8.0];
 let cm = cummean(data);
 print(cm[0]);
@@ -56,16 +68,6 @@ print(cm[3]);
 #[test]
 fn bastion_lib_diff() {
     let out = mir_output(r#"
-fn diff(xs: Any, lag: i64) -> Any {
-    let n = len(xs);
-    let out = [];
-    let i = lag;
-    while i < n {
-        out = array_push(out, xs[i] - xs[i - lag]);
-        i = i + 1;
-    }
-    out
-}
 let data = [1.0, 3.0, 6.0, 10.0, 15.0];
 let d = diff(data, 1);
 print(d[0]);
@@ -82,21 +84,7 @@ print(d[3]);
 #[test]
 fn bastion_lib_pct_change() {
     let out = mir_output(r#"
-fn pct_change(xs: Any, lag: i64) -> Any {
-    let n = len(xs);
-    let out = [];
-    let i = lag;
-    while i < n {
-        let prev = xs[i - lag];
-        if prev != 0.0 {
-            out = array_push(out, (xs[i] - prev) / prev);
-        } else {
-            out = array_push(out, 0.0 / 0.0);
-        }
-        i = i + 1;
-    }
-    out
-}
+import bastion.descriptive
 let data = [100.0, 110.0, 99.0];
 let pc = pct_change(data, 1);
 print(pc[0]);
@@ -113,20 +101,6 @@ print(pc[1]);
 #[test]
 fn bastion_lib_ewma() {
     let out = mir_output(r#"
-fn ewma(xs: Any, alpha: f64) -> Any {
-    let n = len(xs);
-    if n == 0 { return []; }
-    let out = [];
-    let prev = xs[0];
-    out = array_push(out, prev);
-    let i = 1;
-    while i < n {
-        prev = alpha * xs[i] + (1.0 - alpha) * prev;
-        out = array_push(out, prev);
-        i = i + 1;
-    }
-    out
-}
 let data = [1.0, 2.0, 3.0, 4.0, 5.0];
 let e = ewma(data, 0.5);
 print(e[0]);
@@ -141,27 +115,7 @@ print(e[2]);
 #[test]
 fn bastion_lib_rolling_var() {
     let out = mir_output(r#"
-fn rolling_var(xs: Any, w: i64) -> Any {
-    let n = len(xs);
-    let xsq = [];
-    let i = 0;
-    while i < n {
-        xsq = array_push(xsq, xs[i] * xs[i]);
-        i = i + 1;
-    }
-    let means = window_mean(xs, w);
-    let mean_sq = window_mean(xsq, w);
-    let nm = len(means);
-    let out = [];
-    let j = 0;
-    while j < nm {
-        let v = mean_sq[j] - means[j] * means[j];
-        if v < 0.0 { v = 0.0; }
-        out = array_push(out, v);
-        j = j + 1;
-    }
-    out
-}
+import bastion.rolling
 let data = [1.0, 2.0, 3.0, 4.0, 5.0];
 let rv = rolling_var(data, 3);
 print(rv[0]);
@@ -181,9 +135,7 @@ print(rv[2]);
 #[test]
 fn bastion_lib_mad_std() {
     let out = mir_output(r#"
-fn mad_std(xs: Any) -> f64 {
-    mad(xs) * 1.4826
-}
+import bastion.robust
 let data = [1.0, 2.0, 3.0, 4.0, 5.0];
 print(mad_std(data));
 "#);
@@ -195,34 +147,7 @@ print(mad_std(data));
 #[test]
 fn bastion_lib_huber_location() {
     let out = mir_output(r#"
-fn huber_location(xs: Any, c: f64, tol: f64) -> f64 {
-    let n = len(xs);
-    let mu = median_fast(xs);
-    let max_iter = 50;
-    let iter = 0;
-    while iter < max_iter {
-        let wsum = 0.0;
-        let wgt_total = 0.0;
-        let i = 0;
-        while i < n {
-            let r = xs[i] - mu;
-            let w = 1.0;
-            if abs(r) > c {
-                w = c / abs(r);
-            }
-            wsum = wsum + w * xs[i];
-            wgt_total = wgt_total + w;
-            i = i + 1;
-        }
-        let mu_new = wsum / wgt_total;
-        if abs(mu_new - mu) < tol {
-            return mu_new;
-        }
-        mu = mu_new;
-        iter = iter + 1;
-    }
-    mu
-}
+import bastion.robust
 let data = [1.0, 2.0, 3.0, 4.0, 100.0];
 let h = huber_location(data, 1.5, 1e-6);
 print(h);
@@ -235,30 +160,7 @@ print(h);
 #[test]
 fn bastion_lib_biweight_midvariance() {
     let out = mir_output(r#"
-fn biweight_midvariance(xs: Any) -> f64 {
-    let n = len(xs);
-    let med = median_fast(xs);
-    let s = mad(xs) * 1.4826;
-    if s == 0.0 { return 0.0; }
-    let c = 9.0;
-    let num = 0.0;
-    let den = 0.0;
-    let i = 0;
-    while i < n {
-        let u = (xs[i] - med) / (c * s);
-        let u2 = u * u;
-        if u2 < 1.0 {
-            let d = xs[i] - med;
-            let w = (1.0 - u2);
-            num = num + d * d * w * w * w * w;
-            den = den + w * (1.0 - 5.0 * u2);
-        }
-        i = i + 1;
-    }
-    let den_sq = den * den;
-    if den_sq == 0.0 { return 0.0; }
-    float(n) * num / den_sq
-}
+import bastion.robust
 let data = [1.0, 2.0, 3.0, 4.0, 5.0];
 let bv = biweight_midvariance(data);
 print(bv);
@@ -275,23 +177,7 @@ print(bv);
 #[test]
 fn bastion_lib_bootstrap_mean() {
     let out = mir_output(r#"
-fn bootstrap_mean(xs: Any, b: i64, seed: i64) -> f64 {
-    let n = len(xs);
-    let total = 0.0;
-    let i = 0;
-    while i < b {
-        let idx = sample_indices(n, n, true, seed + i);
-        let s = 0.0;
-        let j = 0;
-        while j < n {
-            s = s + xs[idx[j]];
-            j = j + 1;
-        }
-        total = total + s / float(n);
-        i = i + 1;
-    }
-    total / float(b)
-}
+import bastion.resampling
 let data = [1.0, 2.0, 3.0, 4.0, 5.0];
 let bm = bootstrap_mean(data, 100, 42);
 print(bm);
@@ -303,34 +189,7 @@ print(bm);
 #[test]
 fn bastion_lib_jackknife_mean() {
     let out = mir_output(r#"
-fn jackknife_mean(xs: Any) -> Any {
-    let n = len(xs);
-    let total = 0.0;
-    let i = 0;
-    while i < n {
-        total = total + xs[i];
-        i = i + 1;
-    }
-    let orig_mean = total / float(n);
-    let loo_means = [];
-    let j = 0;
-    while j < n {
-        let loo_sum = total - xs[j];
-        loo_means = array_push(loo_means, loo_sum / float(n - 1));
-        j = j + 1;
-    }
-    let jk_mean = mean(loo_means);
-    let bias = float(n - 1) * (jk_mean - orig_mean);
-    let ssq = 0.0;
-    let k = 0;
-    while k < n {
-        let d = loo_means[k] - jk_mean;
-        ssq = ssq + d * d;
-        k = k + 1;
-    }
-    let se = sqrt(float(n - 1) / float(n) * ssq);
-    [jk_mean, bias, se]
-}
+import bastion.resampling
 let data = [1.0, 2.0, 3.0, 4.0, 5.0];
 let jk = jackknife_mean(data);
 print(jk[0]);
@@ -347,43 +206,6 @@ print(jk[1]);
 #[test]
 fn bastion_lib_acf() {
     let out = mir_output(r#"
-fn acovf(xs: Any, nlags: i64) -> Any {
-    let n = len(xs);
-    let mu = mean(xs);
-    let out = [];
-    let k = 0;
-    while k <= nlags {
-        let s = 0.0;
-        let i = 0;
-        while i < n - k {
-            s = s + (xs[i] - mu) * (xs[i + k] - mu);
-            i = i + 1;
-        }
-        out = array_push(out, s / float(n));
-        k = k + 1;
-    }
-    out
-}
-fn acf(xs: Any, nlags: i64) -> Any {
-    let gamma = acovf(xs, nlags);
-    let g0 = gamma[0];
-    if g0 == 0.0 {
-        let out = [1.0];
-        let k = 1;
-        while k <= nlags {
-            out = array_push(out, 0.0);
-            k = k + 1;
-        }
-        return out;
-    }
-    let out = [];
-    let k = 0;
-    while k <= nlags {
-        out = array_push(out, gamma[k] / g0);
-        k = k + 1;
-    }
-    out
-}
 let data = [1.0, 2.0, 3.0, 4.0, 5.0, 4.0, 3.0, 2.0, 1.0, 2.0];
 let r = acf(data, 3);
 print(r[0]);
@@ -394,23 +216,7 @@ print(r[0]);
 #[test]
 fn bastion_lib_durbin_watson() {
     let out = mir_output(r#"
-fn durbin_watson(residuals: Any) -> f64 {
-    let n = len(residuals);
-    if n < 2 { return 0.0 / 0.0; }
-    let num = 0.0;
-    let den = 0.0;
-    let i = 0;
-    while i < n {
-        den = den + residuals[i] * residuals[i];
-        if i > 0 {
-            let d = residuals[i] - residuals[i - 1];
-            num = num + d * d;
-        }
-        i = i + 1;
-    }
-    if den == 0.0 { return 0.0 / 0.0; }
-    num / den
-}
+import bastion.tsa
 let residuals = [0.5, -0.3, 0.2, -0.1, 0.4, -0.5, 0.1];
 let dw = durbin_watson(residuals);
 print(dw);
@@ -427,17 +233,6 @@ print(dw);
 #[test]
 fn bastion_lib_cohens_d() {
     let out = mir_output(r#"
-fn cohens_d(xs: Any, ys: Any) -> f64 {
-    let nx = len(xs);
-    let ny = len(ys);
-    let mx = mean(xs);
-    let my = mean(ys);
-    let vx = variance(xs);
-    let vy = variance(ys);
-    let sp = sqrt((float(nx - 1) * vx + float(ny - 1) * vy) / float(nx + ny - 2));
-    if sp == 0.0 { return 0.0; }
-    (mx - my) / sp
-}
 let xs = [1.0, 2.0, 3.0, 4.0, 5.0];
 let ys = [3.0, 4.0, 5.0, 6.0, 7.0];
 let d = cohens_d(xs, ys);
@@ -451,14 +246,7 @@ print(d);
 #[test]
 fn bastion_lib_odds_ratio() {
     let out = mir_output(r#"
-fn odds_ratio(a: f64, b: f64, c: f64, d: f64) -> Any {
-    let or_val = (a * d) / (b * c);
-    let log_or = log(or_val);
-    let se = sqrt(1.0 / a + 1.0 / b + 1.0 / c + 1.0 / d);
-    let lo = exp(log_or - 1.96 * se);
-    let hi = exp(log_or + 1.96 * se);
-    [or_val, lo, hi]
-}
+import bastion.infer
 let result = odds_ratio(20.0, 10.0, 5.0, 15.0);
 print(result[0]);
 "#);
@@ -473,11 +261,7 @@ print(result[0]);
 #[test]
 fn bastion_lib_unif_cdf() {
     let out = mir_output(r#"
-fn unif_cdf(x: f64, a: f64, b: f64) -> f64 {
-    if x < a { return 0.0; }
-    if x > b { return 1.0; }
-    (x - a) / (b - a)
-}
+import bastion.dist
 print(unif_cdf(0.5, 0.0, 1.0));
 print(unif_cdf(-0.5, 0.0, 1.0));
 print(unif_cdf(1.5, 0.0, 1.0));
@@ -490,9 +274,7 @@ print(unif_cdf(1.5, 0.0, 1.0));
 #[test]
 fn bastion_lib_norm_sf() {
     let out = mir_output(r#"
-fn norm_sf(x: f64) -> f64 {
-    1.0 - normal_cdf(x)
-}
+import bastion.dist
 print(norm_sf(0.0));
 "#);
     assert_close(&out[0], 0.5, 1e-6);
@@ -501,11 +283,7 @@ print(norm_sf(0.0));
 #[test]
 fn bastion_lib_exp_ppf() {
     let out = mir_output(r#"
-fn exp_ppf(q: f64, rate: f64) -> f64 {
-    if q < 0.0 { return 0.0 / 0.0; }
-    if q >= 1.0 { return 1.0 / 0.0; }
-    -log(1.0 - q) / rate
-}
+import bastion.dist
 print(exp_ppf(0.5, 1.0));
 "#);
     // exp_ppf(0.5, 1) = -ln(0.5) = ln(2) ~ 0.6931
@@ -519,29 +297,7 @@ print(exp_ppf(0.5, 1.0));
 #[test]
 fn bastion_lib_minmax_scale() {
     let out = mir_output(r#"
-fn minmax_scale(xs: Any) -> Any {
-    let n = len(xs);
-    let lo = xs[0];
-    let hi = xs[0];
-    let i = 1;
-    while i < n {
-        if xs[i] < lo { lo = xs[i]; }
-        if xs[i] > hi { hi = xs[i]; }
-        i = i + 1;
-    }
-    let rng = hi - lo;
-    let out = [];
-    let j = 0;
-    while j < n {
-        if rng > 0.0 {
-            out = array_push(out, (xs[j] - lo) / rng);
-        } else {
-            out = array_push(out, 0.0);
-        }
-        j = j + 1;
-    }
-    out
-}
+import bastion.transform
 let data = [0.0, 5.0, 10.0];
 let s = minmax_scale(data);
 print(s[0]);
@@ -556,17 +312,7 @@ print(s[2]);
 #[test]
 fn bastion_lib_demean() {
     let out = mir_output(r#"
-fn demean(xs: Any) -> Any {
-    let n = len(xs);
-    let mu = mean(xs);
-    let out = [];
-    let i = 0;
-    while i < n {
-        out = array_push(out, xs[i] - mu);
-        i = i + 1;
-    }
-    out
-}
+import bastion.transform
 let data = [2.0, 4.0, 6.0];
 let d = demean(data);
 print(d[0]);
@@ -585,29 +331,7 @@ print(d[2]);
 #[test]
 fn bastion_lib_spectral_entropy() {
     let out = mir_output(r#"
-fn spectral_entropy(psd: Any) -> f64 {
-    let n = len(psd);
-    let total = 0.0;
-    let i = 0;
-    while i < n {
-        total = total + psd[i];
-        i = i + 1;
-    }
-    if total == 0.0 { return 0.0; }
-    let entropy = 0.0;
-    let j = 0;
-    while j < n {
-        let p = psd[j] / total;
-        if p > 0.0 {
-            entropy = entropy - p * log(p);
-        }
-        j = j + 1;
-    }
-    if n > 1 {
-        entropy = entropy / log(float(n));
-    }
-    entropy
-}
+import bastion.tsa
 // Uniform PSD (maximum entropy)
 let psd = [1.0, 1.0, 1.0, 1.0];
 print(spectral_entropy(psd));
@@ -619,38 +343,137 @@ print(spectral_entropy(psd));
 #[test]
 fn bastion_lib_fractional_diff() {
     let out = mir_output(r#"
-fn fractional_diff(xs: Any, d: f64, thresh: f64) -> Any {
-    let n = len(xs);
-    let weights = [1.0];
-    let k = 1;
-    while k < n {
-        let w = weights[k - 1] * (d - float(k) + 1.0) / float(k);
-        if abs(w) < thresh {
-            k = n;
-        } else {
-            weights = array_push(weights, w);
-            k = k + 1;
-        }
-    }
-    let nw = len(weights);
-    let out = [];
-    let i = nw - 1;
-    while i < n {
-        let s = 0.0;
-        let j = 0;
-        while j < nw {
-            s = s + weights[j] * xs[i - j];
-            j = j + 1;
-        }
-        out = array_push(out, s);
-        i = i + 1;
-    }
-    out
-}
+import bastion.tsa
 let data = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0];
 let fd = fractional_diff(data, 0.5, 1e-4);
 print(len(fd));
 "#);
     let n: i64 = out[0].parse().unwrap();
     assert!(n > 0, "Fractional diff should produce output");
+}
+
+// ═══════════════════════════════════════════════════════════════
+// The whole library
+// ═══════════════════════════════════════════════════════════════
+
+/// Functions whose result is known to be wrong. Fixing one means taking it off this list.
+///
+/// `fractional_diff` drops the minus sign of the weights and computes (1+B)^d, not (1-B)^d.
+const KNOWN_WRONG: [&str; 1] = ["fractional_diff"];
+
+struct Row {
+    module: String,
+    call: String,
+    want: Vec<f64>,
+    tol: f64,
+}
+
+/// `tests/refs/bastion.txt`, written by `tests/refs/bastion.py` (numpy, scipy, statsmodels).
+fn references() -> Vec<Row> {
+    include_str!("refs/bastion.txt")
+        .lines()
+        .map(|line| {
+            let f: Vec<&str> = line.split(" ; ").collect();
+            Row {
+                module: f[0].into(),
+                call: f[1].into(),
+                want: f[2].split(',').map(|v| v.parse().unwrap()).collect(),
+                tol: f[3].parse().unwrap(),
+            }
+        })
+        .collect()
+}
+
+fn function_of(call: &str) -> &str {
+    call.split('(').next().unwrap()
+}
+
+/// The names of the functions of a module, and whether each is `pub`.
+fn functions(module: &str) -> Vec<(String, bool)> {
+    source(module)
+        .lines()
+        .filter_map(|l| {
+            let (rest, public) = match l.strip_prefix("pub ") {
+                Some(r) => (r, true),
+                None => (l, false),
+            };
+            Some((rest.strip_prefix("fn ")?.split('(').next()?.to_string(), public))
+        })
+        .collect()
+}
+
+fn matches(printed: &str, row: &Row) -> bool {
+    let got: Vec<f64> = printed
+        .split(|c| matches!(c, '[' | ']' | ',' | ' '))
+        .filter(|s| !s.is_empty())
+        .map(|s| s.parse().unwrap())
+        .collect();
+    got.len() == row.want.len()
+        && got.iter().zip(&row.want).all(|(g, w)| {
+            g == w || (g.is_nan() && w.is_nan()) || (g - w).abs() <= row.tol * w.abs().max(1.0)
+        })
+}
+
+#[test]
+fn every_function_agrees_with_its_reference() {
+    let mut wrong = Vec::new();
+    for row in references() {
+        let printed = mir_output(&format!("import bastion.{}\nprint({});", row.module, row.call));
+        if matches(&printed[0], &row) == KNOWN_WRONG.contains(&function_of(&row.call)) {
+            wrong.push(format!("{}: got {}, want {:?}", row.call, printed[0], row.want));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn every_function_has_a_reference_and_can_be_imported() {
+    let tested: BTreeSet<String> =
+        references().iter().map(|r| function_of(&r.call).to_string()).collect();
+    let mut shipped = BTreeSet::new();
+    for module in MODULES {
+        for (name, public) in functions(module) {
+            assert!(public, "bastion.{module}.{name} is private: nobody can call it");
+            assert!(shipped.insert(name.clone()), "{name} is in two modules");
+        }
+    }
+    assert_eq!(shipped, tested);
+    let files = std::fs::read_dir(library()).unwrap().count();
+    assert_eq!(files, MODULES.len() + 1, "MODULES and mod.cjcl cover every file");
+}
+
+/// An imported function wins over a builtin, so a shared name would change what a program computes.
+#[test]
+fn no_function_has_the_name_of_a_builtin() {
+    for module in MODULES {
+        for (name, _) in functions(module) {
+            let missing = format!("undefined function `{name}`");
+            let e = run_with_library(&format!("print({name}());")).expect_err(&name);
+            assert!(e.contains(&missing), "bastion.{module}.{name} is also a builtin: {e}");
+        }
+    }
+}
+
+/// Both executors, on the text of the shipped file followed by the call.
+#[test]
+fn both_executors_print_the_same_bits() {
+    for row in references() {
+        let src = format!("{}\nprint({});", source(&row.module), row.call);
+        let (program, diags) = cjc_parser::parse_source(&src);
+        assert!(!diags.has_errors(), "{}: {:?}", row.module, diags.diagnostics);
+        let mut eval = cjc_eval::Interpreter::new(42);
+        eval.exec(&program).unwrap();
+        let (_, mir) = cjc_mir_exec::run_program_with_executor(&program, 42).unwrap();
+        assert_eq!(eval.output, mir.output, "{}", row.call);
+        assert_eq!(eval.output.len(), 1);
+    }
+}
+
+/// Audit probe BAS-1 (2026-12).
+#[test]
+fn bas1_bastion_is_importable() {
+    let out = mir_output(
+        "import bastion.rolling\nlet xs = [1.0, 2.0, 3.0, 4.0];\nprint(rolling_var(xs, 2));\n",
+    );
+    assert_eq!(out, ["[0.25, 0.25, 0.25]"]);
 }

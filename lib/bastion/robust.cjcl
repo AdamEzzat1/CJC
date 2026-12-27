@@ -6,7 +6,7 @@
 //                mean, variance, sd, array_push, quantile_fast
 
 // Trimmed standard deviation: std of the middle (1-2*trim) fraction
-fn trimmed_std(xs: Any, trim: f64) -> Any {
+pub fn trimmed_std(xs: Any, trim: f64) -> Any {
     let sorted = sort(xs);
     let n = len(sorted);
     let lo = int(float(n) * trim);
@@ -25,7 +25,7 @@ fn trimmed_std(xs: Any, trim: f64) -> Any {
 }
 
 // Winsorized mean: replace tails with boundary values, then take mean
-fn winsorized_mean(xs: Any, lo_frac: f64, hi_frac: f64) -> Any {
+pub fn winsorized_mean(xs: Any, lo_frac: f64, hi_frac: f64) -> Any {
     let sorted = sort(xs);
     let n = len(sorted);
     let lo_idx = int(float(n) * lo_frac);
@@ -53,13 +53,13 @@ fn winsorized_mean(xs: Any, lo_frac: f64, hi_frac: f64) -> Any {
 }
 
 // MAD-based scale estimator: MAD * 1.4826 (consistent with Gaussian)
-fn mad_std(xs: Any) -> f64 {
+pub fn mad_std(xs: Any) -> f64 {
     mad(xs) * 1.4826
 }
 
 // Biweight midvariance: robust variance estimator
 // Uses median and MAD for initial location/scale
-fn biweight_midvariance(xs: Any) -> f64 {
+pub fn biweight_midvariance(xs: Any) -> f64 {
     let n = len(xs);
     let med = median_fast(xs);
     let s = mad(xs) * 1.4826;
@@ -89,7 +89,7 @@ fn biweight_midvariance(xs: Any) -> f64 {
 }
 
 // Huber M-estimator of location (iterative reweighting)
-fn huber_location(xs: Any, c: f64, tol: f64) -> f64 {
+pub fn huber_location(xs: Any, c: f64, tol: f64) -> f64 {
     let n = len(xs);
     let mu = median_fast(xs);
     let max_iter = 50;

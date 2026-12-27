@@ -8,6 +8,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Changed
 
+#### Bastion can be imported
+- `import bastion.rolling`, and the same for the other seven modules, now works with `--multi-file`. Before, every function was private.
+- **Removed from Bastion:** `acf`, `cohens_d`, `diff`, `ewma`, `jarque_bera` and `robust_scale`. The builtins with these names stay and need no import.
+- **Results change** in the last digits: `pacf`, `acf_with_ci`, `rolling_autocorr` and `hedges_g` now use the builtins. `hedges_g` reports an error for a group with fewer than two values.
+- `norm_logpdf` and `lognorm_pdf` always failed with "undefined variable `PI`". Fixed.
+- Known fault, not fixed yet: `fractional_diff` has the wrong sign in its weights.
+
 #### `cjcl run` with and without `--mir-opt`: casts, methods and errors are the same
 - **Results change** with `--mir-opt`: `x as bool` gives a `bool`; before, it gave the number. A program's own function `float`, `int` or `to_string` no longer replaces a cast.
 - Without `--mir-opt`, these methods now exist too: `unwrap`, `unwrap_or`, `is_some`, `is_none`, `is_ok`, `is_err`, `map` and `and_then` of options and results; `trim`, `split`, `contains`, `starts_with`, `ends_with`, `to_upper`, `to_uppercase`, `to_lower` and `to_lowercase` of strings; `first`, `last` and `is_empty` of arrays.

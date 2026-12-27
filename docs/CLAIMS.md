@@ -890,3 +890,8 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **Verdict:** SUPPORTED (journal 0082, `bench_results/mir_default_step1/`)
 - **As tested:** `cjc-difffuzz sweep`: 76,613 programs, 0 different: the programs of the repository, those inside its Rust tests, and a call of every builtin, method and cast that the source code names, with a few kinds of arguments. 16 of 17 planted mistakes caught; the other one changes no result.
 - **Scope:** Not compared: 218 programs that may write files or depend on the machine, and 544 that do not parse or do not repeat. Many builtins were only called with arguments that they reject. `--mir-opt` still has a known gap: it removes an unused calculation that would fail. A test result, not a proof.
+
+### C-105 "Bastion can be imported, and its functions agree with numpy, scipy and statsmodels on the tested calls"
+- **Verdict:** SUPPORTED (journal 0083, `tests/test_bastion_library.rs`)
+- **As tested:** 104 calls of the 56 shipped functions, run through `import`; both executors print the same. One function, `fractional_diff`, is known to be wrong and named in the test. 626 of 736 planted mistakes in the library caught.
+- **Scope:** Trust level: Tested. One or a few inputs per function. BAS-2 (`rolling_var` on large offsets) and BAS-3 (`norm_sf` far in the tail) are open. Results with random draws are checked only within 0.03 to 0.05.

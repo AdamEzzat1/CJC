@@ -10,7 +10,7 @@
 // These are provided for reference/customization.
 
 // Running mean: cumsum(xs)[i] / (i + 1)
-fn cummean(xs: Any) -> Any {
+pub fn cummean(xs: Any) -> Any {
     let cs = cumsum(xs);
     let n = len(xs);
     let out = [];
@@ -22,20 +22,8 @@ fn cummean(xs: Any) -> Any {
     out
 }
 
-// First difference: xs[i] - xs[i-lag]
-fn diff(xs: Any, lag: i64) -> Any {
-    let n = len(xs);
-    let out = [];
-    let i = lag;
-    while i < n {
-        out = array_push(out, xs[i] - xs[i - lag]);
-        i = i + 1;
-    }
-    out
-}
-
 // Percentage change: (xs[i] - xs[i-lag]) / xs[i-lag]
-fn pct_change(xs: Any, lag: i64) -> Any {
+pub fn pct_change(xs: Any, lag: i64) -> Any {
     let n = len(xs);
     let out = [];
     let i = lag;
@@ -53,7 +41,7 @@ fn pct_change(xs: Any, lag: i64) -> Any {
 
 // Empirical CDF: returns (sorted_x, proportions)
 // sorted_x = sort(xs), proportions[i] = (i+1)/n
-fn ecdf(xs: Any) -> Any {
+pub fn ecdf(xs: Any) -> Any {
     let sorted = sort(xs);
     let n = len(sorted);
     let props = [];
@@ -66,7 +54,7 @@ fn ecdf(xs: Any) -> Any {
 }
 
 // Assign each element to one of k equal-frequency bins (1..k)
-fn quantile_bins(xs: Any, k: i64) -> Any {
+pub fn quantile_bins(xs: Any, k: i64) -> Any {
     let n = len(xs);
     let order = argsort(Tensor.from_vec(xs, [n]));
     let bins = [];

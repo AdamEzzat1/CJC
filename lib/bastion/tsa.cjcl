@@ -6,7 +6,7 @@
 //                array_push, abs
 
 // Autocovariance function (unbiased, lag 0..nlags)
-fn acovf(xs: Any, nlags: i64) -> Any {
+pub fn acovf(xs: Any, nlags: i64) -> Any {
     let n = len(xs);
     let mu = mean(xs);
     let out = [];
@@ -24,31 +24,8 @@ fn acovf(xs: Any, nlags: i64) -> Any {
     out
 }
 
-// Autocorrelation function: acovf(k) / acovf(0)
-fn acf(xs: Any, nlags: i64) -> Any {
-    let gamma = acovf(xs, nlags);
-    let g0 = gamma[0];
-    if g0 == 0.0 {
-        // Constant series: return 1 at lag 0, 0 elsewhere
-        let out = [1.0];
-        let k = 1;
-        while k <= nlags {
-            out = array_push(out, 0.0);
-            k = k + 1;
-        }
-        return out;
-    }
-    let out = [];
-    let k = 0;
-    while k <= nlags {
-        out = array_push(out, gamma[k] / g0);
-        k = k + 1;
-    }
-    out
-}
-
 // Partial Autocorrelation via Levinson-Durbin recursion
-fn pacf(xs: Any, nlags: i64) -> Any {
+pub fn pacf(xs: Any, nlags: i64) -> Any {
     let r = acf(xs, nlags);
     let out = [1.0];
     if nlags < 1 {
@@ -96,7 +73,7 @@ fn pacf(xs: Any, nlags: i64) -> Any {
 }
 
 // Cross-correlation function
-fn ccf(xs: Any, ys: Any, nlags: i64) -> Any {
+pub fn ccf(xs: Any, ys: Any, nlags: i64) -> Any {
     let n = len(xs);
     let mx = mean(xs);
     let my = mean(ys);
@@ -128,7 +105,7 @@ fn ccf(xs: Any, ys: Any, nlags: i64) -> Any {
 
 // ACF with confidence bands: returns [acf_values, ci_bound]
 // ci_bound = 1.96 / sqrt(n) (Bartlett approximation)
-fn acf_with_ci(xs: Any, nlags: i64) -> Any {
+pub fn acf_with_ci(xs: Any, nlags: i64) -> Any {
     let r = acf(xs, nlags);
     let n = len(xs);
     let ci = 1.96 / sqrt(float(n));
@@ -136,7 +113,7 @@ fn acf_with_ci(xs: Any, nlags: i64) -> Any {
 }
 
 // Durbin-Watson test statistic for autocorrelation in residuals
-fn durbin_watson(residuals: Any) -> f64 {
+pub fn durbin_watson(residuals: Any) -> f64 {
     let n = len(residuals);
     if n < 2 {
         return 0.0 / 0.0;
@@ -159,7 +136,7 @@ fn durbin_watson(residuals: Any) -> f64 {
 }
 
 // Spectral entropy: -sum(p_i * log(p_i)) where p_i = psd_i / sum(psd)
-fn spectral_entropy(psd: Any) -> f64 {
+pub fn spectral_entropy(psd: Any) -> f64 {
     let n = len(psd);
     let total = 0.0;
     let i = 0;
@@ -187,7 +164,7 @@ fn spectral_entropy(psd: Any) -> f64 {
 }
 
 // Dominant frequency: frequency at which PSD is maximum
-fn dominant_frequency(freqs: Any, psd: Any) -> f64 {
+pub fn dominant_frequency(freqs: Any, psd: Any) -> f64 {
     let n = len(psd);
     let max_val = psd[0];
     let max_idx = 0;
@@ -203,7 +180,7 @@ fn dominant_frequency(freqs: Any, psd: Any) -> f64 {
 }
 
 // Spectral flatness: geometric_mean(psd) / arithmetic_mean(psd)
-fn spectral_flatness(psd: Any) -> f64 {
+pub fn spectral_flatness(psd: Any) -> f64 {
     let n = len(psd);
     let log_sum = 0.0;
     let arith_sum = 0.0;
@@ -226,7 +203,7 @@ fn spectral_flatness(psd: Any) -> f64 {
 }
 
 // Band power: sum of PSD values where freq is in [f1, f2]
-fn band_power(freqs: Any, psd: Any, f1: f64, f2: f64) -> f64 {
+pub fn band_power(freqs: Any, psd: Any, f1: f64, f2: f64) -> f64 {
     let n = len(freqs);
     let total = 0.0;
     let i = 0;
@@ -242,7 +219,7 @@ fn band_power(freqs: Any, psd: Any, f1: f64, f2: f64) -> f64 {
 }
 
 // Rolling autocorrelation at a fixed lag k
-fn rolling_autocorr(xs: Any, w: i64, k: i64) -> Any {
+pub fn rolling_autocorr(xs: Any, w: i64, k: i64) -> Any {
     let n = len(xs);
     let out = [];
     let start = 0;
@@ -264,7 +241,7 @@ fn rolling_autocorr(xs: Any, w: i64, k: i64) -> Any {
 // Fractional differencing (Hosking weights method)
 // d is the differencing order (typically 0 < d < 1)
 // thresh is the minimum weight magnitude to include
-fn fractional_diff(xs: Any, d: f64, thresh: f64) -> Any {
+pub fn fractional_diff(xs: Any, d: f64, thresh: f64) -> Any {
     let n = len(xs);
     // Compute weights: w[0]=1, w[k] = w[k-1] * (d-k+1)/k
     let weights = [1.0];

@@ -6,7 +6,7 @@
 //                len, array_push
 
 // Min-max scaling to [0, 1]: (x - min) / (max - min)
-fn minmax_scale(xs: Any) -> Any {
+pub fn minmax_scale(xs: Any) -> Any {
     let n = len(xs);
     let lo = xs[0];
     let hi = xs[0];
@@ -30,26 +30,8 @@ fn minmax_scale(xs: Any) -> Any {
     out
 }
 
-// Robust scaling: (x - median) / IQR
-fn robust_scale(xs: Any) -> Any {
-    let n = len(xs);
-    let med = median_fast(xs);
-    let q = iqr(xs);
-    let out = [];
-    let i = 0;
-    while i < n {
-        if q > 0.0 {
-            out = array_push(out, (xs[i] - med) / q);
-        } else {
-            out = array_push(out, 0.0);
-        }
-        i = i + 1;
-    }
-    out
-}
-
 // De-mean: subtract the mean from each element
-fn demean(xs: Any) -> Any {
+pub fn demean(xs: Any) -> Any {
     let n = len(xs);
     let mu = mean(xs);
     let out = [];
@@ -62,12 +44,12 @@ fn demean(xs: Any) -> Any {
 }
 
 // Standard scaling: (x - mean) / sd (alias for z_score)
-fn standard_scale(xs: Any) -> Any {
+pub fn standard_scale(xs: Any) -> Any {
     z_score(xs)
 }
 
 // Log transform (natural log, skips non-positive values with NaN)
-fn log_transform(xs: Any) -> Any {
+pub fn log_transform(xs: Any) -> Any {
     let n = len(xs);
     let out = [];
     let i = 0;
@@ -83,13 +65,13 @@ fn log_transform(xs: Any) -> Any {
 }
 
 // Rank transform: replace values with their ranks
-fn rank_transform(xs: Any) -> Any {
+pub fn rank_transform(xs: Any) -> Any {
     rank(xs)
 }
 
 // Box-Cox transform (lambda != 0): (x^lambda - 1) / lambda
 // lambda == 0: log(x)
-fn boxcox(xs: Any, lambda: f64) -> Any {
+pub fn boxcox(xs: Any, lambda: f64) -> Any {
     let n = len(xs);
     let out = [];
     let i = 0;
