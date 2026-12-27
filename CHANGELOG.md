@@ -8,6 +8,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Changed
 
+#### `cjcl check`: effect annotations know every builtin
+- A function marked `/ pure` (or with other effects) that calls a builtin such as `getenv` or `svd` now gets E4002. 466 builtins used to be skipped. Functions without an annotation do not change.
+- Rust API: new `effect_registry::effects_of`; `is_nondeterministic` returns `true` for unknown names.
+
 #### Regular expressions: the size limit holds during compilation
 - A short pattern with huge or nested counts, such as `a{99999999999}`, is refused at once. It used to exhaust memory. The same patterns are accepted as before.
 - The error text is now "NFA too large: more than 65536 nodes".

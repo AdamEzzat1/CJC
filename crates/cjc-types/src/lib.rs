@@ -2043,14 +2043,14 @@ impl Default for TypeEnv {
 
 /// Helper: register a single quantum builtin signature.
 fn q_sig(env: &mut TypeEnv, name: &str, params: Vec<(&str, Type)>, ret: Type) {
-    let alloc_effects = EffectSet::new(EffectSet::ALLOC);
+    let effects = effect_registry::effects_of(name).unwrap_or(EffectSet::new(EffectSet::ALLOC));
     env.fn_sigs.entry(name.into()).or_default().push(FnSigEntry {
         name: name.into(),
         type_params: vec![],
         params: params.into_iter().map(|(n, t)| (n.to_string(), t)).collect(),
         ret,
         is_nogc: true,
-        effects: alloc_effects,
+        effects,
     });
 }
 
@@ -2318,8 +2318,11 @@ fn effect_violations(actual: &EffectSet, allowed: &EffectSet) -> Vec<u16> {
     violations
 }
 
+/// A call in a body: the name, where it is, and whether it is a method call (`x.name(..)`).
+type CalledFn = (String, cjc_ast::Span, bool);
+
 /// Recursively collect all function call names from a block.
-fn collect_calls_in_block(block: &cjc_ast::Block, calls: &mut Vec<(String, cjc_ast::Span)>) {
+fn collect_calls_in_block(block: &cjc_ast::Block, calls: &mut Vec<CalledFn>) {
     for stmt in &block.stmts {
         collect_calls_in_stmt(stmt, calls);
     }
@@ -2328,7 +2331,7 @@ fn collect_calls_in_block(block: &cjc_ast::Block, calls: &mut Vec<(String, cjc_a
     }
 }
 
-fn collect_calls_in_stmt(stmt: &cjc_ast::Stmt, calls: &mut Vec<(String, cjc_ast::Span)>) {
+fn collect_calls_in_stmt(stmt: &cjc_ast::Stmt, calls: &mut Vec<CalledFn>) {
     use cjc_ast::StmtKind;
     match &stmt.kind {
         StmtKind::Expr(e) => collect_calls_in_expr(e, calls),
@@ -2363,7 +2366,7 @@ fn collect_calls_in_stmt(stmt: &cjc_ast::Stmt, calls: &mut Vec<(String, cjc_ast:
     }
 }
 
-fn collect_calls_in_if_stmt(if_stmt: &cjc_ast::IfStmt, calls: &mut Vec<(String, cjc_ast::Span)>) {
+fn collect_calls_in_if_stmt(if_stmt: &cjc_ast::IfStmt, calls: &mut Vec<CalledFn>) {
     collect_calls_in_expr(&if_stmt.condition, calls);
     collect_calls_in_block(&if_stmt.then_block, calls);
     if let Some(ref else_branch) = if_stmt.else_branch {
@@ -2378,18 +2381,18 @@ fn collect_calls_in_if_stmt(if_stmt: &cjc_ast::IfStmt, calls: &mut Vec<(String, 
     }
 }
 
-fn collect_calls_in_expr(expr: &cjc_ast::Expr, calls: &mut Vec<(String, cjc_ast::Span)>) {
+fn collect_calls_in_expr(expr: &cjc_ast::Expr, calls: &mut Vec<CalledFn>) {
     use cjc_ast::ExprKind;
     match &expr.kind {
         ExprKind::Call { callee, args } => {
             // Extract function name
             match &callee.kind {
                 ExprKind::Ident(id) => {
-                    calls.push((id.name.clone(), expr.span));
+                    calls.push((id.name.clone(), expr.span, false));
                 }
                 ExprKind::Field { object: _, name } => {
                     // Method call — use just the method name for now
-                    calls.push((name.name.clone(), expr.span));
+                    calls.push((name.name.clone(), expr.span, true));
                 }
                 _ => {}
             }
@@ -2977,7 +2980,7 @@ impl TypeChecker {
         let registry = builtin_effects();
 
         // Check each call against declared effects
-        for (call_name, call_span) in &called_fns {
+        for (call_name, call_span, is_method) in &called_fns {
             let call_effects = if let Some(effects) = registry.get(call_name.as_str()) {
                 *effects
             } else {
@@ -2987,8 +2990,16 @@ impl TypeChecker {
                 // effect annotations too (conservative: if unknown, assume any-effect).
                 if let Some(sigs) = self.env.fn_sigs.get(call_name) {
                     sigs.first().map(|s| s.effects).unwrap_or(EffectSet::PURE)
+                } else if let (false, Some(effects)) =
+                    (*is_method, crate::effect_registry::effects_of(call_name))
+                {
+                    // Asked after the user's functions, because these win at run time. Not asked
+                    // for `x.name(..)`: the type of `x` is not known here, and a method may have
+                    // the name of a builtin.
+                    effects
                 } else {
-                    // Unknown function — conservatively skip (will be caught at call-site type checking)
+                    // Not a builtin: a parameter or a method. Undefined names are reported by
+                    // the type check of the call.
                     continue;
                 }
             };

@@ -719,6 +719,187 @@ pub fn builtin_effects() -> BTreeMap<&'static str, EffectSet> {
     m
 }
 
+/// Builtins that are not in [`builtin_effects`], with their effects (EFF-1).
+///
+/// An entry in `builtin_effects` also promises that a builtin may be called in `@nogc` code and
+/// does not capture its arguments. Nobody has checked that for the builtins below, so they are
+/// kept apart: [`lookup`] does not know them, and the NoGC verifier and the escape analysis stay
+/// on the safe side. [`effects_of`] knows both.
+///
+/// When in doubt an entry has a flag too many, never one too few.
+/// `tests/test_effect_registry_complete.rs` fails if a builtin is in neither place.
+const OTHER_BUILTINS: &[(u16, &[&str])] = &[
+    // Scalars from scalars, or a look into the argument.
+    (0, &[
+        "date_add", "date_diff", "day", "energy_per_byte", "energy_per_flop", "hour", "is_na",
+        "is_not_null", "map_contains", "map_get", "minute", "month", "second", "str_contains",
+        "str_ends_with", "str_starts_with", "tensor_all", "tensor_any", "year",
+    ]),
+    // The clock, the process and its environment.
+    (EffectSet::NONDET | EffectSet::IO | EffectSet::ALLOC, &[
+        "args", "dir_list", "getenv", "now", "peak_rss",
+    ]),
+    // Files that are read.
+    (EffectSet::IO | EffectSet::ALLOC, &[
+        "df_read_csv", "read_csv", "tensor_list_load", "tensor_load",
+    ]),
+    // Files that are written.
+    (EffectSet::IO, &[
+        "file_append", "tensor_list_save", "tensor_save", "write_csv",
+    ]),
+    // Process-wide settings. The defaults come from the machine, and some follow the clock.
+    (EffectSet::NONDET | EffectSet::MUTATES | EffectSet::ALLOC, &[
+        "runtime_policy_adaptive", "runtime_policy_audit_mode", "runtime_policy_batch_size",
+        "runtime_policy_numeric_mode", "runtime_policy_reset", "runtime_policy_set_adaptive",
+        "runtime_policy_set_audit_mode", "runtime_policy_set_batch_size",
+        "runtime_policy_set_numeric_mode", "runtime_policy_set_thermal_mode",
+        "runtime_policy_set_threads", "runtime_policy_summary", "runtime_policy_thermal_mode",
+        "runtime_policy_threads",
+    ]),
+    // Timers with results outside the program.
+    (EffectSet::NONDET | EffectSet::MUTATES | EffectSet::ALLOC, &[
+        "profile_zone_start", "profile_zone_stop",
+    ]),
+    (EffectSet::NONDET | EffectSet::IO | EffectSet::MUTATES | EffectSet::ALLOC, &[
+        "profile_dump",
+    ]),
+    // State that lives outside the arguments: graphs, cells and tables behind a handle. A function
+    // that only reads it is listed too, because its result depends on earlier calls.
+    (EffectSet::MUTATES | EffectSet::ALLOC, &[
+        "abng_action_count", "abng_add_node", "abng_audit_len", "abng_blr_features",
+        "abng_blr_n_seen", "abng_blr_predict", "abng_blr_predict_with_fallback",
+        "abng_blr_state_hash", "abng_blr_update", "abng_calibration_ece", "abng_calibration_n_seen",
+        "abng_calibration_observe", "abng_chain_head", "abng_checkpoint_blr", "abng_codebook_dims",
+        "abng_codebook_hash", "abng_compact_log", "abng_decide_step", "abng_decision_policy_hash",
+        "abng_density_n_seen", "abng_density_observe", "abng_density_score", "abng_descend",
+        "abng_descend_traced", "abng_drift_score", "abng_drop", "abng_encode_prefix",
+        "abng_expected_epistemic", "abng_force_compress", "abng_force_freeze", "abng_force_grow",
+        "abng_force_merge", "abng_force_prune", "abng_force_recapture_expected_epistemic",
+        "abng_force_split", "abng_freeze_drift_baseline", "abng_is_frozen", "abng_leaf_forward",
+        "abng_leaf_head_dims", "abng_leaf_param", "abng_leaf_param_count", "abng_leaf_params_hash",
+        "abng_leaf_set_param", "abng_leaf_set_params_batch", "abng_new", "abng_node_child",
+        "abng_node_child_count", "abng_node_count", "abng_node_kind", "abng_node_maturity",
+        "abng_node_parent", "abng_node_signature", "abng_node_stats", "abng_node_stats_chain_head",
+        "abng_node_stats_version", "abng_observe", "abng_observe_batch", "abng_observe_slice",
+        "abng_ood_score", "abng_predict_snap", "abng_provenance_stamp", "abng_replay",
+        "abng_reset_blr", "abng_root", "abng_route_path", "abng_route_to_leaf",
+        "abng_route_to_leaf_batch", "abng_serialize", "abng_set_blr_prior", "abng_set_calibration",
+        "abng_set_codebook", "abng_set_decision_policy", "abng_set_density_tracker",
+        "abng_set_expected_epistemic", "abng_set_leaf_head", "abng_stamp_provenance",
+        "abng_train_step", "abng_unfreeze", "abng_unfreeze_count", "abng_verify_chain",
+        "grad_graph_add", "grad_graph_backward", "grad_graph_backward_collect",
+        "grad_graph_batch_norm", "grad_graph_cat", "grad_graph_clip_grad_norm", "grad_graph_const",
+        "grad_graph_cos", "grad_graph_cross_entropy", "grad_graph_div", "grad_graph_exp",
+        "grad_graph_forward", "grad_graph_gather", "grad_graph_gelu", "grad_graph_input",
+        "grad_graph_layer_norm", "grad_graph_len", "grad_graph_ln", "grad_graph_matmul",
+        "grad_graph_mean", "grad_graph_mlp_layer", "grad_graph_mul", "grad_graph_neg",
+        "grad_graph_new", "grad_graph_param", "grad_graph_param_grad", "grad_graph_pow",
+        "grad_graph_reforward", "grad_graph_reshape", "grad_graph_scalar_mul",
+        "grad_graph_set_tensor", "grad_graph_silu", "grad_graph_sin", "grad_graph_softmax",
+        "grad_graph_sqrt", "grad_graph_sub", "grad_graph_sum", "grad_graph_tanh",
+        "grad_graph_zero_grad", "locke_belief_overall", "locke_drift", "locke_drift_n_findings",
+        "locke_drift_worst_severity", "locke_ks_d", "locke_missing_count", "locke_missing_rate",
+        "locke_psi", "locke_report_count_by_severity", "locke_report_n_findings",
+        "locke_report_overall_score", "locke_report_worst_severity", "locke_sample_score",
+        "locke_table_add_bool_col", "locke_table_add_float_col", "locke_table_add_int_col",
+        "locke_table_add_str_col", "locke_table_freeze", "locke_table_ncols", "locke_table_new",
+        "locke_table_nrows", "locke_validate", "seshat_alloc_tag", "seshat_event_count",
+        "seshat_mark_boundary", "seshat_mark_copy", "seshat_reset", "seshat_zone_start",
+        "seshat_zone_stop", "state_space_clear", "state_space_get_A", "state_space_get_B",
+        "state_space_get_C", "state_space_get_b_o", "state_space_hidden_dim", "state_space_init",
+        "state_space_input_dim", "state_space_len", "state_space_output_dim", "state_space_readout",
+        "state_space_reset", "state_space_restore", "state_space_scan", "state_space_set_state",
+        "state_space_snapshot", "state_space_state", "state_space_step", "state_space_step_batched",
+        "state_space_step_with_readout",
+    ]),
+    (EffectSet::IO | EffectSet::MUTATES | EffectSet::ALLOC, &[
+        "seshat_dump_trace",
+    ]),
+    // Quantum states that are changed in place.
+    (EffectSet::MUTATES | EffectSet::ALLOC, &[
+        "density_amplitude_damp", "density_cnot", "density_dephase", "density_depolarize",
+        "density_gate", "mps_cnot", "mps_h", "mps_left_canonicalize", "mps_mixed_canonicalize",
+        "mps_right_canonicalize", "mps_ry", "mps_swap", "mps_x", "qec_syndrome", "stabilizer_cnot",
+        "stabilizer_h", "stabilizer_measure", "stabilizer_s", "stabilizer_x", "stabilizer_y",
+        "stabilizer_z",
+    ]),
+    // Everything else returns a new value. Functions that draw random numbers take a seed.
+    (EffectSet::ALLOC, &[
+        "acf", "adam_step", "anderson_darling", "ar_fit", "ar_forecast", "arima_diff", "array_all",
+        "array_any", "array_enumerate", "array_filter", "array_find", "array_map", "array_reduce",
+        "array_sort_by", "array_unique", "array_zip", "as_factor", "bartlett_test", "batch_indices",
+        "bisect", "bootstrap", "broadcast_fma", "coalesce", "cohens_d", "cramers_v", "cumtrapz",
+        "cut", "date_format", "dbscan", "density_entropy", "density_from_state", "density_new",
+        "density_probs", "density_purity", "density_trace", "df_anti_join", "df_distinct",
+        "df_drop_na", "df_fill_na", "df_full_join", "df_rename", "df_semi_join", "diff",
+        "diff_central", "diff_forward", "dmrg_heisenberg", "dmrg_ising", "drop_na", "einsum",
+        "elastic_net", "embedding", "encode_state_fast", "energy_estimate", "eta_squared", "ewma",
+        "factor_codes", "factor_levels", "fct_count", "fct_lump", "fct_relevel", "fill_na",
+        "fillna", "fused_axpy", "fused_matmul_dot", "fused_matmul_matmul", "fused_matmul_norm",
+        "fused_mul_sub", "fused_sub_sq", "gradient_1d", "gru_cell", "interpolate_linear",
+        "jarque_bera", "kfold_indices", "kmeans", "ks_test", "label_encode", "lasso_regression",
+        "latin_hypercube", "levene_test", "lstm_cell", "map_keys", "map_new", "map_set",
+        "map_values", "min_max_scale", "mps_energy", "mps_memory", "mps_new", "mps_z_expectation",
+        "multi_head_attention", "ode_step", "parse_date", "path_join", "pca", "pde_step",
+        "penalty_objective", "permutation_test", "pinn_train_allen_cahn", "pinn_train_burgers",
+        "pinn_train_burgers_2d", "pinn_train_diffreact", "pinn_train_heat", "pinn_train_helmholtz",
+        "pinn_train_kdv", "pinn_train_navier_stokes", "pinn_train_poisson",
+        "pinn_train_schrodinger", "pinn_train_wave", "pinv", "pivot_longer", "pivot_wider",
+        "polyfit", "polyval", "project_box", "projected_gd_step", "q_amplitudes", "q_ccx", "q_cnot",
+        "q_copy", "q_cx", "q_cz", "q_expect_pauli", "q_fermion_add_term", "q_fermion_expectation",
+        "q_fermion_h2", "q_fermion_lih", "q_fermion_n_terms", "q_fermion_new", "q_from_qasm", "q_h",
+        "q_measure", "q_n_gates", "q_n_qubits", "q_probs", "q_run", "q_rx", "q_ry", "q_rz", "q_s",
+        "q_sample", "q_scale_noise", "q_swap", "q_t", "q_to_qasm", "q_toffoli", "q_trotter_error",
+        "q_trotter_evolve", "q_x", "q_y", "q_z", "q_zne_linear", "q_zne_mitigate",
+        "qaoa_graph_cycle", "qaoa_maxcut", "qcut", "qec_decode", "qec_logical_error_rate",
+        "qec_repetition_code", "qec_surface_code", "qml_predict", "qml_train", "quantum_inspect",
+        "qubits", "range", "regex_capture_count", "regex_captures", "regex_explain",
+        "regex_named_capture", "regex_or", "regex_seq", "relu", "reshape", "ridge_regression",
+        "robust_scale", "score_moves_batch", "simps", "simpson", "slice", "sobol_sequence",
+        "sparse_add", "sparse_arnoldi", "sparse_lanczos", "sparse_lanczos_with_vectors",
+        "sparse_matmul", "sparse_sub", "sparse_transpose", "stabilizer_n_qubits", "stabilizer_new",
+        "str_chars", "str_join", "str_lower", "str_repeat", "str_substr", "str_upper",
+        "stratified_split", "svd", "symbolic_derivative", "tanh", "tensor_argsort_axis",
+        "tensor_chunk", "tensor_concat_1d", "tensor_elementwise_abs", "tensor_elementwise_add",
+        "tensor_elementwise_div", "tensor_elementwise_mul", "tensor_elementwise_neg",
+        "tensor_elementwise_relu", "tensor_elementwise_sqrt", "tensor_elementwise_sub",
+        "tensor_flatten", "tensor_list_hash", "tensor_masked_fill", "tensor_mean_axis",
+        "tensor_nonzero", "tensor_prod_axis", "tensor_slice", "tensor_sort", "tensor_squeeze",
+        "tensor_std_axis", "tensor_unsqueeze", "tensor_var_axis", "tensor_where",
+        "train_test_split", "trapezoid", "trapz", "vqe_full_heisenberg", "vqe_heisenberg",
+    ]),
+];
+
+/// The effects of a builtin, whether or not it is checked for `@nogc` use. `None` means that
+/// there is no builtin with this name.
+///
+/// ```
+/// use cjc_types::effect_registry::{effects_of, lookup};
+/// use cjc_types::EffectSet;
+///
+/// assert!(effects_of("getenv").unwrap().has(EffectSet::NONDET));
+/// assert!(lookup("getenv").is_none()); // not checked for `@nogc`
+/// ```
+pub fn effects_of(name: &str) -> Option<EffectSet> {
+    thread_local! {
+        static OTHER: BTreeMap<&'static str, EffectSet> = OTHER_BUILTINS
+            .iter()
+            .flat_map(|(bits, names)| names.iter().map(|name| (*name, EffectSet::new(*bits))))
+            .collect();
+    }
+    lookup(name).or_else(|| OTHER.with(|o| o.get(name).copied()))
+}
+
+/// The names that have an entry in both tables. A test keeps this empty.
+pub fn listed_twice() -> Vec<&'static str> {
+    let mut seen = std::collections::BTreeSet::new();
+    OTHER_BUILTINS
+        .iter()
+        .flat_map(|(_, names)| names.iter().copied())
+        .filter(|name| lookup(name).is_some() || !seen.insert(*name))
+        .collect()
+}
+
 /// Look up the effect set for a builtin by name.
 ///
 /// Use a thread-local cache of [`builtin_effects`] so the full registry is
@@ -797,14 +978,13 @@ pub fn may_capture(name: &str) -> bool {
 /// `categorical_sample`), wall-clock queries (`clock`, `datetime_now`), and
 /// hash-order-dependent operations (`n_distinct`).
 ///
-/// Unknown builtins return `false` -- callers that need conservative
-/// nondeterminism tracking should check `lookup(name).is_none()` separately.
+/// Unknown names return `true`: nothing is known about them.
 ///
 /// # Arguments
 ///
 /// * `name` -- Builtin function name.
 pub fn is_nondeterministic(name: &str) -> bool {
-    lookup(name).map_or(false, |e| e.has(EffectSet::NONDET))
+    effects_of(name).map_or(true, |e| e.has(EffectSet::NONDET))
 }
 
 // ---------------------------------------------------------------------------

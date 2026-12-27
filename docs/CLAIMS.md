@@ -920,3 +920,8 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **Verdict:** SUPPORTED (journal 0088, `crates/cjc-regex/tests/node_limit.rs`, `node_limit_memory.rs`)
 - **As tested:** eight patterns far over the limit stay under 16 MB; the exact boundary for four kinds of repeats; 17,115 random patterns, old against new (run once). 5 of 6 planted mistakes caught, the sixth is harmless.
 - **Scope:** Trust level: Tested. Memory while compiling only. Deeply nested patterns can still overflow a small stack, and invalid patterns still count as "no match".
+
+### C-111 "Every builtin that a program can call by name has known effects"
+- **Verdict:** SUPPORTED (journal 0089, `tests/test_effect_registry_complete.rs`)
+- **As tested:** 782 names, read from the source of the eleven dispatch functions. 8 of 8 planted mistakes caught.
+- **Scope:** Trust level: Tested for completeness. The flags themselves come from reading the code and are not tested one by one. The effect check as a whole is not sound: a user function without an annotation counts as pure.
