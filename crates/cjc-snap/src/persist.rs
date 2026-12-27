@@ -123,16 +123,18 @@ pub fn snap_load(path: &str) -> Result<Value, String> {
     content_hash.copy_from_slice(&file_bytes[8..40]);
 
     // Extract data length and data
-    let data_len = u64::from_le_bytes(file_bytes[40..48].try_into().unwrap()) as usize;
-    if file_bytes.len() < HEADER_SIZE + data_len {
+    // The length comes from the file: `HEADER_SIZE + data_len` could overflow.
+    let data_len = u64::from_le_bytes(file_bytes[40..48].try_into().unwrap());
+    let rest = &file_bytes[HEADER_SIZE..];
+    if data_len > rest.len() as u64 {
         return Err(format!(
             "snap_load: truncated file (header says {} data bytes, file has {})",
             data_len,
-            file_bytes.len() - HEADER_SIZE
+            rest.len()
         ));
     }
 
-    let data = file_bytes[HEADER_SIZE..HEADER_SIZE + data_len].to_vec();
+    let data = rest[..data_len as usize].to_vec();
 
     // Reconstruct blob and restore (auto-detects v1/v2 payload format)
     let blob = crate::SnapBlob { content_hash, data };

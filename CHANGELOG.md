@@ -8,6 +8,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Changed
 
+#### `snap_load`: a damaged length no longer panics
+- A `.snap` file with a very large data length in its header gives the error "truncated file".
+
 #### Importing libraries with `--multi-file` (ADR-0070)
 - New: `pub import m` passes on the functions of `m`. `import bastion` now provides all of Bastion.
 - New: `m.f(x)` calls a function through its module, and `r.f(x)` after `import m as r`.

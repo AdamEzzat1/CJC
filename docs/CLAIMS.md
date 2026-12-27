@@ -905,3 +905,8 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **Verdict:** SUPPORTED (journal 0085, `bench_results/bas3_tails/`)
 - **As tested:** 6,000 random points each against 60-digit arithmetic. Largest relative error: `norm_sf` 1.4e-13 for x up to 30, `norm_logsf` 9.8e-14 for z from -37 to 1e150, `exp_ppf` 1.5e-16.
 - **Scope:** Trust level: Tested, not a proven bound. Above x = 37.5 `norm_sf` is subnormal and loses digits.
+
+### C-108 "`snap_load` returns an error, not a panic, for a wrong data length in the header"
+- **Verdict:** SUPPORTED (journal 0086, `crates/cjc-snap/tests/decode_untrusted_lengths.rs`)
+- **As tested:** 10 wrong lengths for each file version, in debug and release builds; the old code panics in both. 3 of 3 planted mistakes caught.
+- **Scope:** Trust level: Tested. Only the length in the file header. Deep nesting (SNAP-1) and unchecked sparse matrices can still panic or overflow the stack.

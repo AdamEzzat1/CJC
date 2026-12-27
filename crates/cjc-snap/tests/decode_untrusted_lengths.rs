@@ -12,7 +12,8 @@
 //! correct answer is an error. None of these tests use `catch_unwind`: a
 //! panic or an abort is a failure.
 
-use cjc_snap::{snap_decode, snap_decode_v2, SnapError};
+use cjc_runtime::Value;
+use cjc_snap::{snap_decode, snap_decode_v2, snap_load, snap_save, snap_save_v2, SnapError};
 
 // Tag bytes (crates/cjc-snap/src/encode.rs).
 const TAG_STRING: u8 = 0x04;
@@ -227,4 +228,33 @@ fn exact_fit_payloads_still_decode() {
     // One element short is an error, not a smaller array.
     let p = payload(&[&[TAG_ARRAY], &u64le(4), &[0x00, 0x00, 0x00]]);
     assert!(matches!(snap_decode(&p), Err(SnapError::UnexpectedEof)));
+}
+
+/// Audit probe SNAP-2 (2026-12). `snap_load` added the header size to the length in the file. For a
+/// length near `u64::MAX` the sum wrapped, and the load panicked.
+#[test]
+fn snap2_load_rejects_a_length_that_the_file_does_not_have() {
+    let path = std::env::temp_dir().join(format!("cjc_snap2_{}.snap", std::process::id()));
+    let path = path.to_str().unwrap();
+    for save in [snap_save, snap_save_v2] {
+        save(&Value::Int(7), path).unwrap();
+        let good = std::fs::read(path).unwrap();
+        let len = (good.len() - 48) as u64;
+        let load = |claimed: u64| {
+            let mut bytes = good.clone();
+            bytes[40..48].copy_from_slice(&claimed.to_le_bytes());
+            std::fs::write(path, bytes).unwrap();
+            snap_load(path)
+        };
+        // MAX - 47 is the length for which header + length is exactly 0.
+        for claimed in [len + 1, HUGE, 1 << 63, MAX - 48, MAX - 47, MAX - 46, MAX - 20, MAX] {
+            let e = load(claimed).expect_err("the file is too short");
+            assert!(e.contains("truncated file") && e.contains(&claimed.to_string()), "{e}");
+        }
+        // Too short a length cuts the data, and the hash notices.
+        assert!(load(len - 1).is_err());
+        assert!(load(0).is_err());
+        assert!(matches!(load(len), Ok(Value::Int(7))));
+    }
+    std::fs::remove_file(path).unwrap();
 }
