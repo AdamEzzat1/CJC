@@ -367,6 +367,62 @@ pub fn egraph_fn(func: &mut MirFunction) -> usize {
 mod tests {
     use super::*;
 
+    /// `oracles/rule_cert_egraph.txt` is what CI proves with Z3. It must say what `rules()` says:
+    /// the same two sides, each kind of `x` that the condition admits, and `pure` only where the
+    /// condition refuses an operand that may print or fail.
+    #[test]
+    fn the_rules_that_z3_proves_are_these_rules() {
+        fn text(p: &Pattern<MOp>, kind: char) -> String {
+            match p {
+                Pattern::Var(v) => format!("{v}{kind}"),
+                Pattern::Node(MOp::Int(n), _) => n.to_string(),
+                Pattern::Node(MOp::Float(b), _) => format!("{:?}", f64::from_bits(*b)),
+                Pattern::Node(MOp::Bool(b), _) => b.to_string(),
+                Pattern::Node(MOp::Un(c), a) => {
+                    let op = match UNOPS[*c as usize] {
+                        UnaryOp::Neg => "-",
+                        UnaryOp::Not => "!",
+                        UnaryOp::BitNot => "~",
+                    };
+                    format!("({op}{})", text(&a[0], kind))
+                }
+                Pattern::Node(MOp::Bin(c), a) => {
+                    let op = match BINOPS[*c as usize] {
+                        BinOp::Add => "+",
+                        BinOp::Sub => "-",
+                        BinOp::Mul => "*",
+                        BinOp::Div => "/",
+                        BinOp::And => "&&",
+                        BinOp::Or => "||",
+                        other => panic!("write {other:?} as rule_cert.py reads it"),
+                    };
+                    format!("({} {op} {})", text(&a[0], kind), text(&a[1], kind))
+                }
+                Pattern::Node(MOp::Opaque(..), _) => panic!("a rule has no opaque leaf"),
+            }
+        }
+        let mut want = Vec::new();
+        for r in rules() {
+            want.push(format!("# {}", r.name));
+            for (kind, letter) in [(Kind::Int, 'i'), (Kind::Float, 'f'), (Kind::Bool, 'b')] {
+                let admits = |leaf: Leaf| {
+                    let mut eg = EGraph::new();
+                    let x = eg.add(Node::new(MOp::Opaque(0, leaf, kind), vec![]));
+                    let s = Subst::from([("x".to_string(), x)]);
+                    r.condition.as_ref().map_or(true, |c| c(&eg, &s))
+                };
+                if admits(Leaf::Var) {
+                    let pure = if admits(Leaf::Other) { String::new() } else { format!(" | pure x{letter}") };
+                    want.push(format!("{} -> {}{pure}", text(&r.lhs, letter), text(&r.rhs, letter)));
+                }
+            }
+        }
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../oracles/rule_cert_egraph.txt");
+        let file = std::fs::read_to_string(path).unwrap();
+        let got: Vec<&str> = file.lines().skip_while(|l| !l.starts_with("# R1 ")).collect();
+        assert_eq!(got, want);
+    }
+
     fn lit_i(n: i64) -> MirExpr {
         MirExpr { kind: MirExprKind::IntLit(n) }
     }

@@ -105,3 +105,25 @@ jobs:
       - name: The Python bindings
         run: cargo deny --locked --manifest-path python/Cargo.toml --config deny.toml check advisories sources
     timeout-minutes: 20
+
+  # Proves the rewrite rules again with Z3. `cargo test` only compares the lists.
+  proofs:
+    name: Rewrite Rule Proofs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.11"
+      - name: Install Z3, as pinned in oracles/teachers.lock.json
+        run: pip install "z3-solver==$(jq -r '.z3["z3-solver"]' oracles/teachers.lock.json)"
+      - name: The rules of the optimizer
+        run: python oracles/rule_cert.py oracles/rule_cert_egraph.txt --out egraph.txt --seconds 150
+      - name: The rules that the search found
+        run: |
+          sed -n 's/^proved | //p' tools/cjc-rules/tests/certified.txt > found.txt
+          test -s found.txt
+          python oracles/rule_cert.py found.txt --out proved.txt --seconds 150
+      - name: Wrong rules are refuted
+        run: python oracles/rule_cert.py oracles/rule_cert_bad.txt --out bad.txt --seconds 150 --expect refuted
+    timeout-minutes: 20

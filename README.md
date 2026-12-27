@@ -2,11 +2,11 @@
 
 *Computational Jacobian Core*
 
-**Version 0.1.5** | **Rust** | **Zero External Dependencies** | **MIT License**
+**Version 0.1.11** | **Rust** | **Few Dependencies** | **MIT License**
 
 > **Note:** Starting with v0.1.4, the project is now **CJC-Lang** and the CLI command has changed from `cjc` to `cjcl`. Install with `cargo install cjc-lang`.
 
-CJC-Lang is a programming language being built for reproducible numerical computation, machine learning, and scientific computing. It is implemented entirely in Rust across 22 workspace crates (~100K lines), with zero external runtime dependencies. The language includes a full PINN (Physics-Informed Neural Network) framework for solving PDEs, and a companion columnar data engine (TidyView). Under active development — it works, but it is not production-ready.
+CJC-Lang is a programming language being built for reproducible numerical computation, machine learning, and scientific computing. It is implemented entirely in Rust across 32 crates (~300K lines including tests). The `cjcl` program links 7 outside crates (see below). The language includes a full PINN (Physics-Informed Neural Network) framework for solving PDEs, and a companion columnar data engine (TidyView). Under active development — it works, but it is not production-ready.
 
 ```cjcl
 fn main() -> i64 {
@@ -22,12 +22,12 @@ fn main() -> i64 {
 
 ## What CJC-Lang Is Trying to Do
 
-CJC-Lang exists to answer a specific question: *can a single language handle numerical computing, machine learning, and data analysis with guaranteed reproducibility — without depending on any external libraries?*
+CJC-Lang exists to answer a specific question: *can a single language handle numerical computing, machine learning, and data analysis with guaranteed reproducibility — without depending on external numerical libraries?*
 
 The design priorities are:
 
 1. **Deterministic execution** — Same seed produces bit-identical output across runs. No hash map iteration order surprises, no non-deterministic floating-point reductions.
-2. **Zero external dependencies** — The entire toolchain, from lexer to executor, is self-contained. No LLVM, no libc math, no third-party crates.
+2. **Few dependencies** — The lexer, parser, executors and all numerical code are in this repository, including `sin`, `exp` and the other math functions. `cjcl` links 7 outside crates: `rayon` for threads (with `rayon-core`, `crossbeam-deque`, `crossbeam-epoch`, `crossbeam-utils` and `either`) and `memmap2` for reading ABNG snapshots. On Linux and macOS, `libc` makes 8. The language server, the tests and optional features use more.
 3. **Numerical correctness** — Kahan and binned accumulators for floating-point summation. SplitMix64 for reproducible RNG. No fused multiply-add in SIMD kernels.
 4. **Dual execution backends** — An AST tree-walk interpreter (v1) and a MIR register-machine executor (v2). Both must produce identical results for every program.
 
@@ -394,12 +394,12 @@ cargo build --workspace
 cargo test --workspace
 ```
 
-Requires a Rust toolchain (rustc, cargo). No other dependencies.
+Requires a Rust toolchain. `rust-toolchain.toml` names the version, and `rustup` installs it on the first build. Cargo downloads the crates in `Cargo.lock`.
 
 ## Project Structure
 
 ```
-crates/                  — 20 Rust crates (language implementation)
+crates/                  — 32 Rust crates (language implementation)
 tests/                   — 4,802 integration-test markers across 118 test binaries
   chess_rl_project/      — Chess RL CJC tests (69 tests)
   chess_rl_advanced/     — ML upgrade tests (84 tests)

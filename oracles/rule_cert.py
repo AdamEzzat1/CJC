@@ -16,7 +16,7 @@ in `crates/cjc-mir-exec/src/lib.rs`, with these additions:
 There is one NaN, as in Scholium's model (CJC claim C-70: no program can tell NaNs apart).
 
 Writes a line per rule: `proved`, `refuted` with the inputs, or `unknown`; an unknown is no proof.
-Exit code: 0 all proved, 1 otherwise.
+Exit code: 0 all proved (with `--expect refuted`: all refuted), 1 otherwise.
 """
 import argparse
 import re
@@ -186,6 +186,7 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--jobs", type=int, default=6)
     ap.add_argument("--seconds", type=int, default=20)
+    ap.add_argument("--expect", choices=("proved", "refuted"), default="proved")
     a = ap.parse_args()
     lines = [x.strip() for x in open(a.rules, encoding="utf-8") if x.strip() and not x.startswith("#")]
     with ProcessPoolExecutor(a.jobs) as pool:
@@ -195,7 +196,7 @@ def main():
     n = {k: sum(g.startswith(k) for g in got) for k in ("proved", "refuted", "unknown")}
     print(n)
     print("\n".join(g for g in got if not g.startswith("proved")))
-    return 0 if n["proved"] == len(got) else 1
+    return 0 if got and n[a.expect] == len(got) else 1
 
 
 if __name__ == "__main__":

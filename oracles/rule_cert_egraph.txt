@@ -1,0 +1,56 @@
+# The rules of the "egraph" pass (`rules()` in crates/cjc-mir/src/egraph_pass.rs), one line per kind
+# of `x` that a rule's condition admits. CI proves every line again with Z3:
+#   python oracles/rule_cert.py oracles/rule_cert_egraph.txt --out proved.txt
+# A test in that file compares these lines with `rules()`.
+# R1 x+0
+(xi + 0) -> xi
+# R1 0+x
+(0 + xi) -> xi
+# R2 x-0
+(xi - 0) -> xi
+(xf - 0) -> xf
+# R3 x-0.0
+(xf - 0.0) -> xf
+# R4 x*1
+(xi * 1) -> xi
+(xf * 1) -> xf
+# R4 1*x
+(1 * xi) -> xi
+(1 * xf) -> xf
+# R5 x*1.0
+(xf * 1.0) -> xf
+# R5 1.0*x
+(1.0 * xf) -> xf
+# R6 x/1
+(xi / 1) -> xi
+(xf / 1) -> xf
+# R7 x/1.0
+(xf / 1.0) -> xf
+# R8 x*0
+(xi * 0) -> 0 | pure xi
+# R8 0*x
+(0 * xi) -> 0 | pure xi
+# R9 x*2
+(xi * 2) -> (xi + xi) | pure xi
+(xf * 2) -> (xf + xf) | pure xf
+# R10 true&&x
+(true && xb) -> xb
+# R10 x&&true
+(xb && true) -> xb
+# R11 false&&x
+(false && xi) -> false
+(false && xf) -> false
+(false && xb) -> false
+# R12 false||x
+(false || xb) -> xb
+# R12 x||false
+(xb || false) -> xb
+# R13 true||x
+(true || xi) -> true
+(true || xf) -> true
+(true || xb) -> true
+# R14 --x
+(-(-xi)) -> xi
+(-(-xf)) -> xf
+# R15 !!x
+(!(!xb)) -> xb

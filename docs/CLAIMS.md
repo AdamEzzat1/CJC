@@ -184,6 +184,8 @@ Evidence paths are relative to the repo root. Scholium ledger tips refer to
   `--no-default-features` on `cjc-cli` does not remove `rayon`: `cjc-abng` depends on
   `cjc-runtime` with its default `parallel` feature. The whole workspace (benches, demos,
   analyzer) adds `serde*`, `lsp-*`, `flate2`, `zstd*`, `tempfile`, `getrandom` and others.
+- **Update (2026-12-27, journal 0090):** the README names these crates now. On Linux and macOS `libc` is
+  the eighth.
 - **Suggested wording:** "No external dependencies beyond `rayon` (parallel feature, on by
   default) and `memmap2` (ABNG); everything else is opt-in."
 
@@ -925,3 +927,8 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **Verdict:** SUPPORTED (journal 0089, `tests/test_effect_registry_complete.rs`)
 - **As tested:** 782 names, read from the source of the eleven dispatch functions. 8 of 8 planted mistakes caught.
 - **Scope:** Trust level: Tested for completeness. The flags themselves come from reading the code and are not tested one by one. The effect check as a whole is not sound: a user function without an annotation counts as pure.
+
+### C-112 "Z3 proves the optimizer's rewrite rules as they are in the code"
+- **Verdict:** SUPPORTED (journal 0090, `oracles/rule_cert_egraph.txt`, `crates/cjc-mir/src/egraph_pass.rs`)
+- **As tested:** `rule_cert.py` proves 31 of 31 lines with z3-solver 5.5.0. A unit test writes the lines from `rules()` and compares them with the file. All 26 wrong rules in `rule_cert_bad.txt` are refuted.
+- **Scope:** Trust level: Proven-Model. The model of CJC's operators in `rule_cert.py` was written by hand. The proof job is in `ci.yml` and has not run on GitHub yet.

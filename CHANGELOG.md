@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Security and build
+
+- `rust-toolchain.toml` pins Rust 1.97.1 for local builds and CI.
+- `crossbeam-epoch`, `memmap2` and `serde_json` are updated past five advisories. CI runs `cargo deny` with `deny.toml`.
+- CI actions are pinned by commit. CI proves the optimizer's rewrite rules again with Z3.
+- Python bindings: PyO3 and rust-numpy 0.29. Arrays that are not aligned in memory raise `ValueError`; see `python/CHANGELOG.md`.
+
 ### Changed
 
 #### `cjcl check`: effect annotations know every builtin
