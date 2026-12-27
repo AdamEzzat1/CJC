@@ -9,6 +9,21 @@ Rust crate. Wrapper versions may bump independently of the underlying
 crate (the wrapper's version is in `Cargo.toml` and `pyproject.toml`,
 the crate's version is pinned via `Cargo.toml`'s path dependency).
 
+## [Unreleased]
+
+### Fixed
+
+- An array whose data is not aligned in memory (for example a field of a packed
+  record array) now raises `ValueError`. It used to be read, which is undefined
+  behaviour. A `.copy()` of the array is accepted.
+
+### Changed
+
+- Built with PyO3 0.29 and rust-numpy 0.29, which fixes RUSTSEC-2025-0020 and
+  RUSTSEC-2026-0177. The wrapper does not call the affected functions. Python 3.9
+  and later are supported, as before. Some error texts changed, the exception
+  types did not.
+
 ## [0.1.1] — 2026-05-31
 
 First successful PyPI release.

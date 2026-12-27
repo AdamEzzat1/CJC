@@ -27,14 +27,14 @@ name = "_cjc_locke"
 crate-type = ["cdylib"]
 
 [dependencies]
-# PyO3 0.22 — stable Rust API, Bound-handle style.
+# PyO3 0.29: the first version without a known advisory.
 # `abi3-py39` produces a single wheel compatible with every CPython 3.9+
 # without per-version rebuilds. Big win for distribution; no perf cost.
-pyo3 = { version = "0.22", features = ["extension-module", "abi3-py39"] }
+pyo3 = { version = "0.29", features = ["extension-module", "abi3-py39"] }
 
 # Zero-copy numpy buffer access for f64/i64 columns. Without this we'd
 # iterate Python lists element-by-element which is ~100× slower.
-numpy = "0.22"
+numpy = "0.29"
 
 # The crates we expose. Path-deps so they always match the workspace.
 cjc-locke = { path = "../crates/cjc-locke" }

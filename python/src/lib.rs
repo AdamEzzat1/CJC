@@ -97,7 +97,7 @@ fn py_value_to_column(py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<Colu
     }
 
     // Python list fallback. Type-dispatch on the first non-None element.
-    if let Ok(list) = value.downcast::<PyList>() {
+    if let Ok(list) = value.cast::<PyList>() {
         // Find the first non-None to determine the column type. A column with
         // only Nones (or zero-length) is treated as Float — the natural
         // numeric default; downstream validators handle the all-NaN case.
@@ -124,7 +124,7 @@ fn py_value_to_column(py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<Colu
         if probe.extract::<f64>().is_ok() {
             return collect_list_float(list);
         }
-        if probe.downcast::<PyString>().is_ok() {
+        if probe.cast::<PyString>().is_ok() {
             return collect_list_str(list);
         }
         return Err(PyTypeError::new_err(format!(
@@ -255,13 +255,13 @@ fn dict_to_validate_options(d: Option<&Bound<'_, PyDict>>, label: &str) -> PyRes
         opts.dataset_label = v.extract::<String>()?;
     }
     if let Some(v) = d.get_item("config")? {
-        let cfg_dict = v.downcast::<PyDict>().map_err(|_| {
+        let cfg_dict = v.cast::<PyDict>().map_err(|_| {
             PyTypeError::new_err("validate options `config` must be a dict")
         })?;
         opts.config = dict_to_validation_config(Some(cfg_dict))?;
     }
     if let Some(v) = d.get_item("null_masks")? {
-        let masks_dict = v.downcast::<PyDict>().map_err(|_| {
+        let masks_dict = v.cast::<PyDict>().map_err(|_| {
             PyTypeError::new_err("validate options `null_masks` must be a dict[str, list[int]]")
         })?;
         opts.null_masks = dict_to_null_mask_map(masks_dict)?;
@@ -583,7 +583,7 @@ impl CustomDetector for PyCustomDetectorAdapter {
         &self.name
     }
     fn run(&self, df: &DataFrame, sink: &mut FindingSink) {
-        Python::with_gil(|py| {
+        Python::attach(|py| {
             // Build the view + sink that the Python detector sees.
             let view = Py::new(
                 py,
@@ -710,7 +710,7 @@ impl PyLockeReport {
 
     #[getter]
     fn severity_counts<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
-        let d = PyDict::new_bound(py);
+        let d = PyDict::new(py);
         d.set_item("info", self.inner.severity_counts.info)?;
         d.set_item("notice", self.inner.severity_counts.notice)?;
         d.set_item("warning", self.inner.severity_counts.warning)?;
@@ -832,7 +832,7 @@ impl PyBeliefReport {
     #[getter] fn assumptions(&self) -> Vec<String> { self.inner.assumptions.clone() }
 
     fn score_dict<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
-        let d = PyDict::new_bound(py);
+        let d = PyDict::new(py);
         let s = &self.inner.score;
         d.set_item("overall", s.overall)?;
         d.set_item("schema", s.schema_score)?;
@@ -1361,27 +1361,27 @@ fn apply_policy(
 ) -> PyResult<PyPolicyResult> {
     let suppressions = match policy.get_item("suppressions")? {
         Some(v) => {
-            let list = v.downcast::<PyList>()?;
+            let list = v.cast::<PyList>()?;
             list.iter()
-                .map(|item| dict_to_suppression_rule(item.downcast::<PyDict>()?))
+                .map(|item| dict_to_suppression_rule(item.cast::<PyDict>()?))
                 .collect::<PyResult<Vec<_>>>()?
         }
         None => vec![],
     };
     let owners = match policy.get_item("owners")? {
         Some(v) => {
-            let list = v.downcast::<PyList>()?;
+            let list = v.cast::<PyList>()?;
             list.iter()
-                .map(|item| dict_to_owner_rule(item.downcast::<PyDict>()?))
+                .map(|item| dict_to_owner_rule(item.cast::<PyDict>()?))
                 .collect::<PyResult<Vec<_>>>()?
         }
         None => vec![],
     };
     let requirements = match policy.get_item("requirements")? {
         Some(v) => {
-            let list = v.downcast::<PyList>()?;
+            let list = v.cast::<PyList>()?;
             list.iter()
-                .map(|item| dict_to_requirement_rule(item.downcast::<PyDict>()?))
+                .map(|item| dict_to_requirement_rule(item.cast::<PyDict>()?))
                 .collect::<PyResult<Vec<_>>>()?
         }
         None => vec![],
