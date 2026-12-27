@@ -8,6 +8,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Changed
 
+#### `snap_decode`: damaged categories and sparse matrices are errors
+- A category code without a category used to become an empty text. It is now an error.
+- A sparse matrix whose row offsets or columns point outside it is now an error. It used to load and panic later.
+- Rust API: new variant `SnapError::InvalidData(String)`.
+
 #### `snap_load`: a damaged length no longer panics
 - A `.snap` file with a very large data length in its header gives the error "truncated file".
 

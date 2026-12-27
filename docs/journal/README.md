@@ -93,3 +93,4 @@ not copied, and an interview version that serves as the answer key for the learn
 | [0084](0084-importing-libraries.md) | `pub import`, calls through a module, errors for ambiguous names and missing modules | 2026-12-27 | C-106 |
 | [0085](0085-digits-in-the-tail.md) | `norm_sf`, `norm_logsf` and `exp_ppf` keep their digits in the tails | 2026-12-27 | C-107 |
 | [0086](0086-a-length-from-a-file.md) | `snap_load` returns an error for a length that overflows | 2026-12-27 | C-108 |
+| [0087](0087-data-that-points-outside-itself.md) | The decoder refuses category codes and sparse indices that point outside the data | 2026-12-27 | C-109 |

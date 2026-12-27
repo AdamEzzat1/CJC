@@ -71,6 +71,10 @@ pub enum SnapError {
         /// The hash recomputed from the actual data bytes.
         actual: [u8; 32],
     },
+    /// The bytes were all there, but they contradict each other: a category
+    /// code without a level, or a sparse matrix whose offsets or columns point
+    /// outside it. Contains a description.
+    InvalidData(String),
 }
 
 impl fmt::Display for SnapError {
@@ -87,6 +91,7 @@ impl fmt::Display for SnapError {
                     hash::hex_string(actual)
                 )
             }
+            SnapError::InvalidData(what) => write!(f, "invalid data: {what}"),
         }
     }
 }

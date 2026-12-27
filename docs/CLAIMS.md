@@ -910,3 +910,8 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **Verdict:** SUPPORTED (journal 0086, `crates/cjc-snap/tests/decode_untrusted_lengths.rs`)
 - **As tested:** 10 wrong lengths for each file version, in debug and release builds; the old code panics in both. 3 of 3 planted mistakes caught.
 - **Scope:** Trust level: Tested. Only the length in the file header. Deep nesting (SNAP-1) and unchecked sparse matrices can still panic or overflow the stack.
+
+### C-109 "`snap_decode` refuses category codes without a level and sparse matrices whose indices point outside them"
+- **Verdict:** SUPPORTED (journal 0087, `crates/cjc-snap/tests/decode_invalid_indices.rs`)
+- **As tested:** both places that decode categories; all 1,024 small sparse matrices in one test (27 valid, 997 refused). 8 of 8 planted mistakes caught.
+- **Scope:** Trust level: Tested. Columns out of order within a row are accepted. Deep nesting (SNAP-1) is still open.

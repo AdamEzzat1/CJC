@@ -147,6 +147,58 @@ fn typed_raw_to_f64(dtype_tag: u8, raw: &[u8], numel: usize) -> Result<Vec<f64>,
     }
 }
 
+/// Read category levels: `[n_levels: u32][level strings]`.
+fn read_levels(cursor: &mut Cursor<'_>) -> Result<Vec<String>, SnapError> {
+    let bytes = cursor.read_bytes(4)?;
+    let n_levels = u32::from_le_bytes(bytes.try_into().unwrap()) as usize;
+    // Each level is at least its 8-byte length prefix.
+    let mut levels = Vec::with_capacity(cursor.capacity_hint(n_levels, 8));
+    for _ in 0..n_levels {
+        levels.push(cursor.read_string()?);
+    }
+    Ok(levels)
+}
+
+/// Read `n_rows` category codes (u32 each) and return the level of each row.
+/// A code without a level is an error: it can only come from damaged data.
+fn read_coded_rows(
+    cursor: &mut Cursor<'_>,
+    levels: &[String],
+    n_rows: usize,
+) -> Result<Vec<Value>, SnapError> {
+    let mut rows = Vec::with_capacity(cursor.capacity_hint(n_rows, 4));
+    for _ in 0..n_rows {
+        let bytes = cursor.read_bytes(4)?;
+        let code = u32::from_le_bytes(bytes.try_into().unwrap());
+        let level = levels.get(code as usize).ok_or_else(|| {
+            SnapError::InvalidData(format!("category code {code}, but there are {} levels", levels.len()))
+        })?;
+        rows.push(Value::String(Rc::new(level.clone())));
+    }
+    Ok(rows)
+}
+
+/// Check what every user of a CSR matrix relies on when it indexes: the row
+/// offsets start at 0, never go down and end at the number of entries, and
+/// every column is inside the matrix.
+fn check_csr(row_offsets: &[usize], col_indices: &[usize], ncols: usize) -> Result<(), SnapError> {
+    let nnz = col_indices.len();
+    if row_offsets.first() != Some(&0)
+        || row_offsets.last() != Some(&nnz)
+        || row_offsets.windows(2).any(|w| w[0] > w[1])
+    {
+        return Err(SnapError::InvalidData(format!(
+            "sparse row offsets must rise from 0 to the number of entries ({nnz})"
+        )));
+    }
+    if let Some(col) = col_indices.iter().find(|&&c| c >= ncols) {
+        return Err(SnapError::InvalidData(format!(
+            "sparse column index {col}, but there are {ncols} columns"
+        )));
+    }
+    Ok(())
+}
+
 // ---------------------------------------------------------------------------
 // Public decoder
 // ---------------------------------------------------------------------------
@@ -165,8 +217,10 @@ fn typed_raw_to_f64(dtype_tag: u8, raw: &[u8], numel: usize) -> Result<Vec<f64>,
 /// # Errors
 ///
 /// Returns [`SnapError::InvalidTag`] for unrecognized tag bytes,
-/// [`SnapError::UnexpectedEof`] when the stream is truncated, or
-/// [`SnapError::Utf8Error`] for invalid string data.
+/// [`SnapError::UnexpectedEof`] when the stream is truncated,
+/// [`SnapError::Utf8Error`] for invalid string data, or
+/// [`SnapError::InvalidData`] for category codes or sparse matrix indices
+/// that point outside the data.
 pub fn snap_decode(data: &[u8]) -> Result<Value, SnapError> {
     let mut cursor = Cursor::new(data);
     let value = decode_value(&mut cursor)?;
@@ -351,30 +405,16 @@ fn decode_value(cursor: &mut Cursor<'_>) -> Result<Value, SnapError> {
             for _ in 0..nnz {
                 values.push(cursor.read_f64_le()?);
             }
+            check_csr(&row_ptr, &col_idx, ncols)?;
             let sparse = cjc_runtime::SparseCsr { nrows, ncols, row_offsets: row_ptr, col_indices: col_idx, values };
             Ok(Value::SparseTensor(Box::new(sparse)))
         }
 
         TAG_CATEGORICAL => {
             // Decode categorical as an array of strings (mapping codes back to levels)
-            let n_levels = {
-                let bytes = cursor.read_bytes(4)?;
-                u32::from_le_bytes(bytes.try_into().unwrap()) as usize
-            };
-            // Each level is at least its 8-byte length prefix.
-            let mut levels = Vec::with_capacity(cursor.capacity_hint(n_levels, 8));
-            for _ in 0..n_levels {
-                levels.push(cursor.read_string()?);
-            }
+            let levels = read_levels(cursor)?;
             let n_rows = cursor.read_u64_le()? as usize;
-            // Each row is a 4-byte code.
-            let mut strings = Vec::with_capacity(cursor.capacity_hint(n_rows, 4));
-            for _ in 0..n_rows {
-                let bytes = cursor.read_bytes(4)?;
-                let code = u32::from_le_bytes(bytes.try_into().unwrap()) as usize;
-                let s = levels.get(code).cloned().unwrap_or_default();
-                strings.push(Value::String(Rc::new(s)));
-            }
+            let strings = read_coded_rows(cursor, &levels, n_rows)?;
             Ok(Value::Array(Rc::new(strings)))
         }
 
@@ -474,21 +514,8 @@ fn decode_value(cursor: &mut Cursor<'_>) -> Result<Value, SnapError> {
                         Value::Array(Rc::new(vals))
                     }
                     4 => { // Categorical — decode back to string array
-                        let n_levels = {
-                            let bytes = cursor.read_bytes(4)?;
-                            u32::from_le_bytes(bytes.try_into().unwrap()) as usize
-                        };
-                        let mut levels = Vec::with_capacity(cursor.capacity_hint(n_levels, 8));
-                        for _ in 0..n_levels {
-                            levels.push(cursor.read_string()?);
-                        }
-                        let mut vals = Vec::with_capacity(cursor.capacity_hint(n_rows, 4));
-                        for _ in 0..n_rows {
-                            let bytes = cursor.read_bytes(4)?;
-                            let code = u32::from_le_bytes(bytes.try_into().unwrap()) as usize;
-                            let s = levels.get(code).cloned().unwrap_or_default();
-                            vals.push(Value::String(Rc::new(s)));
-                        }
+                        let levels = read_levels(cursor)?;
+                        let vals = read_coded_rows(cursor, &levels, n_rows)?;
                         Value::Array(Rc::new(vals))
                     }
                     5 => { // DateTime (epoch millis)
