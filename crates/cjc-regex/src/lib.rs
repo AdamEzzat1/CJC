@@ -30,6 +30,9 @@
 //!
 //! All functions accept the pattern, a flags string, and a `&[u8]` haystack.
 //!
+//! These functions, except [`regex_explain`], treat a pattern that does not
+//! compile as "no match". Use [`Regex::new`] to get the error.
+//!
 //! # Supported syntax (Perl-spirit subset)
 //!
 //! ```text
@@ -139,6 +142,87 @@ impl MatchResult {
 // Public API
 // ---------------------------------------------------------------------------
 
+/// A compiled pattern.
+///
+/// # Examples
+///
+/// ```
+/// use cjc_regex::Regex;
+///
+/// let re = Regex::new("\\d+", "").unwrap();
+/// assert_eq!(re.find(b"abc123"), Some((3, 6)));
+/// assert_eq!(Regex::new("(abc", "").unwrap_err(), "unclosed group `(`");
+/// ```
+#[derive(Clone, Debug)]
+pub struct Regex {
+    nfa: Nfa,
+    opts: Flags,
+}
+
+impl Regex {
+    /// Compile a pattern.
+    ///
+    /// # Errors
+    ///
+    /// The reason, if the pattern is not valid, is too large, or a flag is
+    /// not one of `i`, `g`, `m`, `s` and `x`.
+    pub fn new(pattern: &str, flags: &str) -> Result<Regex, String> {
+        if let Some(c) = flags.chars().find(|c| !"igmsx".contains(*c)) {
+            return Err(format!("unknown flag `{}` (flags are i, g, m, s, x)", c.escape_debug()));
+        }
+        let opts = Flags::parse(flags);
+        let nfa = compile(pattern, &opts)?;
+        Ok(Regex { nfa, opts })
+    }
+
+    /// Whether the pattern matches anywhere.
+    pub fn is_match(&self, haystack: &[u8]) -> bool {
+        self.find(haystack).is_some()
+    }
+
+    /// The byte range of the first match.
+    pub fn find(&self, haystack: &[u8]) -> Option<(usize, usize)> {
+        nfa_search(&self.nfa, haystack, &self.opts)
+    }
+
+    /// The byte ranges of all matches that do not overlap.
+    pub fn find_all(&self, haystack: &[u8]) -> Vec<(usize, usize)> {
+        let mut results = Vec::new();
+        let mut start = 0;
+        while start <= haystack.len() {
+            if let Some((ms, me)) = nfa_search_from(&self.nfa, haystack, &self.opts, start) {
+                results.push((ms, me));
+                start = if me == ms { me + 1 } else { me };
+            } else {
+                break;
+            }
+        }
+        results
+    }
+
+    /// The byte ranges between the matches.
+    pub fn split(&self, haystack: &[u8]) -> Vec<(usize, usize)> {
+        let mut segments = Vec::new();
+        let mut pos = 0;
+        for (ms, me) in self.find_all(haystack) {
+            segments.push((pos, ms));
+            pos = me;
+        }
+        segments.push((pos, haystack.len()));
+        segments
+    }
+
+    /// The first match with its capture groups.
+    pub fn find_captures(&self, haystack: &[u8]) -> Option<CaptureResult> {
+        pike_search(&self.nfa, haystack, &self.opts)
+    }
+
+    /// The number of capture groups.
+    pub fn capture_count(&self) -> usize {
+        self.nfa.num_groups
+    }
+}
+
 /// Test whether `pattern` matches anywhere inside `haystack`.
 ///
 /// # Examples
@@ -151,12 +235,7 @@ impl MatchResult {
 /// assert!(is_match("hello", "i", b"Hello World"));
 /// ```
 pub fn is_match(pattern: &str, flags: &str, haystack: &[u8]) -> bool {
-    let opts = Flags::parse(flags);
-    let nfa = match compile(pattern, &opts) {
-        Ok(nfa) => nfa,
-        Err(_) => return false,
-    };
-    nfa_search(&nfa, haystack, &opts).is_some()
+    Regex::new(pattern, flags).is_ok_and(|re| re.is_match(haystack))
 }
 
 /// Find the byte-offset span of the first match in `haystack`.
@@ -170,9 +249,7 @@ pub fn is_match(pattern: &str, flags: &str, haystack: &[u8]) -> bool {
 /// assert_eq!(find("xyz", "", b"hello"), None);
 /// ```
 pub fn find(pattern: &str, flags: &str, haystack: &[u8]) -> Option<(usize, usize)> {
-    let opts = Flags::parse(flags);
-    let nfa = compile(pattern, &opts).ok()?;
-    nfa_search(&nfa, haystack, &opts)
+    Regex::new(pattern, flags).ok()?.find(haystack)
 }
 
 /// Find all non-overlapping match spans in `haystack`.
@@ -186,22 +263,7 @@ pub fn find(pattern: &str, flags: &str, haystack: &[u8]) -> Option<(usize, usize
 /// assert_eq!(spans, vec![(1, 2), (3, 5), (6, 9)]);
 /// ```
 pub fn find_all(pattern: &str, flags: &str, haystack: &[u8]) -> Vec<(usize, usize)> {
-    let opts = Flags::parse(flags);
-    let nfa = match compile(pattern, &opts) {
-        Ok(nfa) => nfa,
-        Err(_) => return Vec::new(),
-    };
-    let mut results = Vec::new();
-    let mut start = 0;
-    while start <= haystack.len() {
-        if let Some((ms, me)) = nfa_search_from(&nfa, haystack, &opts, start) {
-            results.push((ms, me));
-            start = if me == ms { me + 1 } else { me };
-        } else {
-            break;
-        }
-    }
-    results
+    Regex::new(pattern, flags).map_or(Vec::new(), |re| re.find_all(haystack))
 }
 
 /// Split `haystack` by a regex pattern, returning byte-ranges of non-matching segments.
@@ -218,15 +280,7 @@ pub fn find_all(pattern: &str, flags: &str, haystack: &[u8]) -> Vec<(usize, usiz
 /// assert_eq!(segs, vec![(0, 5), (7, 12)]);
 /// ```
 pub fn split(pattern: &str, flags: &str, haystack: &[u8]) -> Vec<(usize, usize)> {
-    let matches = find_all(pattern, flags, haystack);
-    let mut segments = Vec::new();
-    let mut pos = 0;
-    for (ms, me) in &matches {
-        segments.push((pos, *ms));
-        pos = *me;
-    }
-    segments.push((pos, haystack.len()));
-    segments
+    Regex::new(pattern, flags).map_or(vec![(0, haystack.len())], |re| re.split(haystack))
 }
 
 /// Find the first match, returning a [`MatchResult`].
@@ -279,8 +333,7 @@ pub fn find_all_matches(pattern: &str, flags: &str, haystack: &[u8]) -> Vec<Matc
 /// assert!(desc.contains("NFA"));
 /// ```
 pub fn regex_explain(pattern: &str, flags: &str) -> Result<String, String> {
-    let opts = Flags::parse(flags);
-    let nfa = compile(pattern, &opts)?;
+    let Regex { nfa, .. } = Regex::new(pattern, flags)?;
     let mut out = String::new();
     out.push_str(&format!("NFA for pattern `{}` flags `{}`\n", pattern, flags));
     out.push_str(&format!("  Start : node {}\n", nfa.start));
@@ -367,17 +420,13 @@ impl CaptureResult {
 /// Returns `None` if the pattern doesn't match. The returned `CaptureResult`
 /// contains the full match as group 0 and all numbered/named capture groups.
 pub fn find_captures(pattern: &str, flags: &str, haystack: &[u8]) -> Option<CaptureResult> {
-    let opts = Flags::parse(flags);
-    let nfa = compile(pattern, &opts).ok()?;
-    pike_search(&nfa, haystack, &opts)
+    Regex::new(pattern, flags).ok()?.find_captures(haystack)
 }
 
 /// Find all non-overlapping matches with capture groups.
 pub fn find_all_captures(pattern: &str, flags: &str, haystack: &[u8]) -> Vec<CaptureResult> {
-    let opts = Flags::parse(flags);
-    let nfa = match compile(pattern, &opts) {
-        Ok(nfa) => nfa,
-        Err(_) => return Vec::new(),
+    let Ok(Regex { nfa, opts }) = Regex::new(pattern, flags) else {
+        return Vec::new();
     };
     let mut results = Vec::new();
     let mut start = 0;
@@ -399,11 +448,7 @@ pub fn find_all_captures(pattern: &str, flags: &str, haystack: &[u8]) -> Vec<Cap
 
 /// Return the number of capture groups in a pattern (0 if none or invalid).
 pub fn capture_count(pattern: &str, flags: &str) -> usize {
-    let opts = Flags::parse(flags);
-    match compile(pattern, &opts) {
-        Ok(nfa) => nfa.num_groups,
-        Err(_) => 0,
-    }
+    Regex::new(pattern, flags).map_or(0, |re| re.capture_count())
 }
 
 // ---------------------------------------------------------------------------
@@ -503,6 +548,7 @@ impl ByteClass {
     }
 }
 
+#[derive(Clone, Debug)]
 struct Nfa {
     nodes: Vec<NfaNode>,
     start: usize,
@@ -575,6 +621,10 @@ impl<'a> Compiler<'a> {
             ));
         }
         let (start, end) = self.parse_alternation()?;
+        // A `)` ends an alternation. Here no group is open.
+        if self.pos < self.pattern.len() {
+            return Err(format!("`)` without `(` at position {} (write `\\)` to match it)", self.pos));
+        }
         let accept = self.emit(NfaNode::Accept);
         self.patch(end, accept);
         self.check_room_for(0)?;
@@ -642,6 +692,10 @@ impl<'a> Compiler<'a> {
     fn parse_sequence(&mut self) -> Result<(usize, usize), String> {
         let mut fragments: Vec<(usize, usize)> = Vec::new();
         loop {
+            // Blanks and comments may also stand before `|`, `)` or the end.
+            if self.flags.extended {
+                self.skip_extended_ws();
+            }
             match self.peek() {
                 None | Some(b'|') | Some(b')') => break,
                 _ => {
@@ -665,6 +719,9 @@ impl<'a> Compiler<'a> {
         let atom_node_start = self.nodes.len();
         let (s, e) = self.parse_atom()?;
         let atom_node_end = self.nodes.len();
+        if self.flags.extended {
+            self.skip_extended_ws();
+        }
 
         match self.peek() {
             Some(b'*') => {
@@ -1084,6 +1141,12 @@ impl<'a> Compiler<'a> {
                     {
                         self.advance(); // consume '-'
                         let hi = self.parse_class_atom()?;
+                        if lo > hi {
+                            return Err(format!(
+                                "character range in the wrong order before position {}",
+                                self.pos
+                            ));
+                        }
                         if self.flags.case_insensitive {
                             for b in lo..=hi {
                                 cls.set(b.to_ascii_lowercase());

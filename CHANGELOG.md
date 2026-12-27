@@ -15,6 +15,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Changed
 
+#### Regular expressions: a broken pattern is an error
+- **Programs change:** a pattern that is not valid used to count as "no match". A broken literal `/(abc/` is now the compile error E0006, also in code that never runs. A broken pattern in a string is a runtime error in `str_detect`, `str_extract`, `str_extract_all`, `str_replace_all`, `str_count`, `regex_captures`, `regex_named_capture` and `regex_capture_count`.
+- **Now refused:** a `)` without `(` (the rest of the pattern was ignored), a range in the wrong order such as `[z-a]`, and flags other than `i`, `g`, `m`, `s`, `x`.
+- **Fixed:** with the flag `x`, a blank or comment before `)`, `|`, a quantifier or the end made a valid pattern fail.
+- Rust API: new `cjc_regex::Regex` with `Regex::new(pattern, flags) -> Result`. The old functions still treat a broken pattern as "no match".
+
 #### `cjcl check`: effect annotations know every builtin
 - A function marked `/ pure` (or with other effects) that calls a builtin such as `getenv` or `svd` now gets E4002. 466 builtins used to be skipped. Functions without an annotation do not change.
 - Rust API: new `effect_registry::effects_of`; `is_nondeterministic` returns `true` for unknown names.

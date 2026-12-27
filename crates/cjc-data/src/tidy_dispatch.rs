@@ -13,6 +13,7 @@
 use std::rc::Rc;
 use std::any::Any;
 
+use cjc_runtime::builtins::compile_regex;
 use cjc_runtime::value::Value;
 
 use crate::{
@@ -1057,7 +1058,7 @@ pub fn dispatch_tidy_builtin(name: &str, args: &[Value]) -> Result<Option<Value>
             if args.len() != 2 { return Err("str_detect requires 2 args: string, pattern".into()); }
             let hay = value_to_string(&args[0])?;
             let pat = value_to_string(&args[1])?;
-            let matched = cjc_regex::is_match(&pat, "", hay.as_bytes());
+            let matched = compile_regex(name, &pat, "")?.is_match(hay.as_bytes());
             Ok(Some(Value::Bool(matched)))
         }
         "str_extract" => {
@@ -1065,7 +1066,7 @@ pub fn dispatch_tidy_builtin(name: &str, args: &[Value]) -> Result<Option<Value>
             if args.len() != 2 { return Err("str_extract requires 2 args: string, pattern".into()); }
             let hay = value_to_string(&args[0])?;
             let pat = value_to_string(&args[1])?;
-            match cjc_regex::find(&pat, "", hay.as_bytes()) {
+            match compile_regex(name, &pat, "")?.find(hay.as_bytes()) {
                 Some((start, end)) => {
                     let slice = &hay.as_bytes()[start..end];
                     let s = String::from_utf8_lossy(slice).to_string();
@@ -1079,7 +1080,7 @@ pub fn dispatch_tidy_builtin(name: &str, args: &[Value]) -> Result<Option<Value>
             if args.len() != 2 { return Err("str_extract_all requires 2 args: string, pattern".into()); }
             let hay = value_to_string(&args[0])?;
             let pat = value_to_string(&args[1])?;
-            let matches = cjc_regex::find_all(&pat, "", hay.as_bytes());
+            let matches = compile_regex(name, &pat, "")?.find_all(hay.as_bytes());
             let vals: Vec<Value> = matches
                 .iter()
                 .map(|&(start, end)| {
@@ -1095,7 +1096,7 @@ pub fn dispatch_tidy_builtin(name: &str, args: &[Value]) -> Result<Option<Value>
             let hay = value_to_string(&args[0])?;
             let pat = value_to_string(&args[1])?;
             let rep = value_to_string(&args[2])?;
-            match cjc_regex::find(&pat, "", hay.as_bytes()) {
+            match compile_regex(name, &pat, "")?.find(hay.as_bytes()) {
                 Some((start, end)) => {
                     let mut result = String::with_capacity(hay.len());
                     result.push_str(&hay[..start]);
@@ -1112,7 +1113,7 @@ pub fn dispatch_tidy_builtin(name: &str, args: &[Value]) -> Result<Option<Value>
             let hay = value_to_string(&args[0])?;
             let pat = value_to_string(&args[1])?;
             let rep = value_to_string(&args[2])?;
-            let matches = cjc_regex::find_all(&pat, "", hay.as_bytes());
+            let matches = compile_regex(name, &pat, "")?.find_all(hay.as_bytes());
             if matches.is_empty() {
                 return Ok(Some(Value::String(Rc::new(hay))));
             }
@@ -1131,7 +1132,7 @@ pub fn dispatch_tidy_builtin(name: &str, args: &[Value]) -> Result<Option<Value>
             if args.len() != 2 { return Err("str_split requires 2 args: string, pattern".into()); }
             let hay = value_to_string(&args[0])?;
             let pat = value_to_string(&args[1])?;
-            let spans = cjc_regex::split(&pat, "", hay.as_bytes());
+            let spans = compile_regex(name, &pat, "")?.split(hay.as_bytes());
             let vals: Vec<Value> = spans
                 .iter()
                 .map(|&(start, end)| {
@@ -1147,7 +1148,7 @@ pub fn dispatch_tidy_builtin(name: &str, args: &[Value]) -> Result<Option<Value>
             if args.len() != 2 { return Err("str_count requires 2 args: string, pattern".into()); }
             let hay = value_to_string(&args[0])?;
             let pat = value_to_string(&args[1])?;
-            let count = cjc_regex::find_all(&pat, "", hay.as_bytes()).len();
+            let count = compile_regex(name, &pat, "")?.find_all(hay.as_bytes()).len();
             Ok(Some(Value::Int(count as i64)))
         }
         "str_trim" => {

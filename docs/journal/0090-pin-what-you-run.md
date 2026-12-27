@@ -32,7 +32,7 @@ Two were bigger than listed. Local tests ran on Rust 1.97.1 and CI on 1.101.0, b
 - The unit test for the rule list writes each line from the rule in the code: both sides, each kind of operand that the condition admits, and whether the operand may be dropped. The file cannot differ from the code.
 - 3 of 3 planted mistakes in the rule file are caught: a changed constant, a missing line, a missing `pure`.
 - `rule_cert.py` on an empty list fails. `cargo deny` fails on the old lock file. It also found `crossbeam-epoch` in the separate lock file of the Python bindings.
-- The workflows are valid YAML, and every step of the proof job ran here. The workflows have not run on GitHub yet.
+- The workflows are valid YAML, and every step of the proof job ran here. They ran on GitHub for the first time in pull request 23 on the same day; both new jobs passed.
 
 ## Found, not changed
 

@@ -1779,6 +1779,13 @@ impl Parser {
                 } else {
                     (tok.text.clone(), String::new())
                 };
+                if let Err(reason) = cjc_regex::Regex::new(&pattern, &flags) {
+                    self.diagnostics.emit(Diagnostic::error(
+                        "E0006",
+                        format!("invalid regex literal: {reason}"),
+                        tok.span,
+                    ));
+                }
                 Ok(Expr {
                     kind: ExprKind::RegexLit { pattern, flags },
                     span: to_ast_span(tok.span),

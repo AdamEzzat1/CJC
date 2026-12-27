@@ -921,7 +921,7 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 ### C-110 "Compiling a regular expression stops at the node limit and refuses the same patterns as before"
 - **Verdict:** SUPPORTED (journal 0088, `crates/cjc-regex/tests/node_limit.rs`, `node_limit_memory.rs`)
 - **As tested:** eight patterns far over the limit stay under 16 MB; the exact boundary for four kinds of repeats; 17,115 random patterns, old against new (run once). 5 of 6 planted mistakes caught, the sixth is harmless.
-- **Scope:** Trust level: Tested. Memory while compiling only. Deeply nested patterns can still overflow a small stack, and invalid patterns still count as "no match".
+- **Scope:** Trust level: Tested. Memory while compiling only. Deeply nested patterns can still overflow a small stack.
 
 ### C-111 "Every builtin that a program can call by name has known effects"
 - **Verdict:** SUPPORTED (journal 0089, `tests/test_effect_registry_complete.rs`)
@@ -931,4 +931,9 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 ### C-112 "Z3 proves the optimizer's rewrite rules as they are in the code"
 - **Verdict:** SUPPORTED (journal 0090, `oracles/rule_cert_egraph.txt`, `crates/cjc-mir/src/egraph_pass.rs`)
 - **As tested:** `rule_cert.py` proves 31 of 31 lines with z3-solver 5.5.0. A unit test writes the lines from `rules()` and compares them with the file. All 26 wrong rules in `rule_cert_bad.txt` are refuted.
-- **Scope:** Trust level: Proven-Model. The model of CJC's operators in `rule_cert.py` was written by hand. The proof job is in `ci.yml` and has not run on GitHub yet.
+- **Scope:** Trust level: Proven-Model. The model of CJC's operators in `rule_cert.py` was written by hand. The proof job in `ci.yml` passed on GitHub on 2026-12-27.
+
+### C-113 "A regex pattern that does not compile is an error in both executors, never 'no match'"
+- **Verdict:** SUPPORTED (journal 0091, `tests/test_regex_errors.rs`)
+- **As tested:** 22 broken patterns in the 9 builtins that take a pattern, and as literals; both operators. Old against new engine on random patterns: no difference except the ones named in the journal (run once). 13 of 13 planted mistakes caught, one of them after a test was added.
+- **Scope:** Trust level: Tested. Programs only: the older Rust functions of `cjc-regex` still return "no match". Unknown escapes such as `\q` are accepted.

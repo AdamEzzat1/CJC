@@ -728,6 +728,7 @@ dependencies = [
  "cjc-ast",
  "cjc-diag",
  "cjc-lexer",
+ "cjc-regex",
 ]
 
 [[package]]

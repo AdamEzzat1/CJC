@@ -97,3 +97,4 @@ not copied, and an interview version that serves as the answer key for the learn
 | [0088](0088-a-limit-that-came-too-late.md) | The regex size limit holds while a pattern is compiled | 2026-12-27 | C-110 |
 | [0089](0089-unknown-is-not-pure.md) | All 782 builtins have known effects; 466 were missing | 2026-12-27 | C-111 |
 | [0090](0090-pin-what-you-run.md) | Compiler, CI actions and dependencies are pinned and checked; CI proves the rewrite rules | 2026-12-27 | C-01, C-112 |
+| [0091](0091-no-match-or-no-pattern.md) | A broken regex pattern is an error, not "no match" | 2026-12-27 | C-113 |

@@ -11,3 +11,4 @@ description = "Pratt parser for CJC source code"
 cjc-ast = { workspace = true }
 cjc-diag = { workspace = true }
 cjc-lexer = { workspace = true }
+cjc-regex = { workspace = true }

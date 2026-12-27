@@ -1926,7 +1926,9 @@ impl MirExecutor {
                     )));
                 }
             };
-            let matched = cjc_regex::is_match(pat, flags, hay);
+            let regex = cjc_regex::Regex::new(pat, flags)
+                .map_err(|e| MirExecError::Runtime(format!("`{op}`: {e}")))?;
+            let matched = regex.is_match(hay);
             return if op == BinOp::Match {
                 Ok(Value::Bool(matched))
             } else {

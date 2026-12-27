@@ -413,6 +413,11 @@ mod owned_dispatch_tests {
 // Stateless builtin functions
 // ---------------------------------------------------------------------------
 
+/// Compile the pattern that the builtin `caller` got. The error names the builtin.
+pub fn compile_regex(caller: &str, pattern: &str, flags: &str) -> Result<cjc_regex::Regex, String> {
+    cjc_regex::Regex::new(pattern, flags).map_err(|e| format!("{caller}: {e}"))
+}
+
 /// Dispatch a stateless builtin function by name.
 /// Returns `Ok(Some(value))` if handled, `Ok(None)` if not a known builtin.
 pub fn dispatch_builtin(name: &str, args: &[Value]) -> Result<Option<Value>, String> {
@@ -732,7 +737,7 @@ pub fn dispatch_builtin(name: &str, args: &[Value]) -> Result<Option<Value>, Str
                 Value::String(s) => s.as_str().to_string(),
                 _ => return Err("regex_captures: third argument must be a string".into()),
             };
-            match cjc_regex::find_captures(&pattern, &flags, text.as_bytes()) {
+            match compile_regex(name, &pattern, &flags)?.find_captures(text.as_bytes()) {
                 Some(cr) => {
                     let mut result = Vec::with_capacity(cr.groups.len());
                     for group in &cr.groups {
@@ -773,7 +778,7 @@ pub fn dispatch_builtin(name: &str, args: &[Value]) -> Result<Option<Value>, Str
                 Value::String(s) => s.as_str().to_string(),
                 _ => return Err("regex_named_capture: fourth argument must be a string".into()),
             };
-            match cjc_regex::find_captures(&pattern, &flags, text.as_bytes()) {
+            match compile_regex("regex_named_capture", &pattern, &flags)?.find_captures(text.as_bytes()) {
                 Some(cr) => {
                     match cr.get_named(&name) {
                         Some(cap) => {
@@ -790,7 +795,7 @@ pub fn dispatch_builtin(name: &str, args: &[Value]) -> Result<Option<Value>, Str
         }
         "regex_capture_count" => {
             // regex_capture_count(pattern, flags) -> i64
-            // Returns number of capture groups (0 if none or invalid).
+            // Returns number of capture groups (0 if none).
             if args.len() != 2 {
                 return Err("regex_capture_count requires 2 arguments (pattern, flags)".into());
             }
@@ -802,7 +807,7 @@ pub fn dispatch_builtin(name: &str, args: &[Value]) -> Result<Option<Value>, Str
                 Value::String(s) => s.as_str().to_string(),
                 _ => return Err("regex_capture_count: second argument must be a string".into()),
             };
-            let count = cjc_regex::capture_count(&pattern, &flags) as i64;
+            let count = compile_regex(name, &pattern, &flags)?.capture_count() as i64;
             Ok(Some(Value::Int(count)))
         }
         // ── End regex composition helpers ───────────────────────────────────
