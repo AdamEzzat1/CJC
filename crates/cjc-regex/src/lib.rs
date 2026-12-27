@@ -577,13 +577,7 @@ impl<'a> Compiler<'a> {
         let (start, end) = self.parse_alternation()?;
         let accept = self.emit(NfaNode::Accept);
         self.patch(end, accept);
-        if self.nodes.len() > MAX_NODES {
-            return Err(format!(
-                "NFA too large: {} nodes (limit {})",
-                self.nodes.len(),
-                MAX_NODES
-            ));
-        }
+        self.check_room_for(0)?;
         let effective_flags = self.flags.clone();
         let num_groups = self.num_groups;
         let group_names = self.group_names;
@@ -595,6 +589,18 @@ impl<'a> Compiler<'a> {
             num_groups,
             group_names,
         })
+    }
+
+    /// Error if `extra` more nodes would exceed `MAX_NODES`.
+    ///
+    /// Nodes are never removed, so a pattern that fails here in the middle
+    /// would also fail at the end. Repetitions must ask before every copy:
+    /// nested counts multiply, and a few bytes can ask for billions of nodes.
+    fn check_room_for(&self, extra: usize) -> Result<(), String> {
+        if self.nodes.len() + extra > MAX_NODES {
+            return Err(format!("NFA too large: more than {MAX_NODES} nodes"));
+        }
+        Ok(())
     }
 
     /// Patch a placeholder node to point to `target`.
@@ -769,7 +775,7 @@ impl<'a> Compiler<'a> {
                 // Emit remaining mandatory copies (min-1 clones, or min if started with eps)
                 let mandatory_extra = if min == 0 { 0 } else { min - 1 };
                 for _ in 0..mandatory_extra {
-                    let (ns, ne) = self.clone_from_snapshot(&atom_snapshot, atom_node_start, s, e);
+                    let (ns, ne) = self.clone_from_snapshot(&atom_snapshot, atom_node_start, s, e)?;
                     self.patch(chain_end, ns);
                     chain_end = ne;
                 }
@@ -777,7 +783,7 @@ impl<'a> Compiler<'a> {
                 match max_opt {
                     None => {
                         // {n,}: mandatory done, add * for remainder
-                        let (ns, ne) = self.clone_from_snapshot(&atom_snapshot, atom_node_start, s, e);
+                        let (ns, ne) = self.clone_from_snapshot(&atom_snapshot, atom_node_start, s, e)?;
                         let split = self.emit(NfaNode::Split(ns, usize::MAX));
                         self.patch(ne, split); // loop
                         let out = self.emit(NfaNode::Epsilon(usize::MAX));
@@ -797,7 +803,7 @@ impl<'a> Compiler<'a> {
                         // {n,m}: add (max-min) optional copies
                         let mut opt_end = chain_end;
                         for _ in 0..(max - min) {
-                            let (ns, ne) = self.clone_from_snapshot(&atom_snapshot, atom_node_start, s, e);
+                            let (ns, ne) = self.clone_from_snapshot(&atom_snapshot, atom_node_start, s, e)?;
                             let out_e = self.emit(NfaNode::Epsilon(usize::MAX));
                             let split = if lazy {
                                 self.emit(NfaNode::Split(out_e, ns))
@@ -822,13 +828,15 @@ impl<'a> Compiler<'a> {
 
     /// Clone atom nodes from a pre-saved snapshot (not from `self.nodes`) so
     /// that intermediate patches to the original fragment do not corrupt clones.
+    /// Fails, without copying, if the copy would exceed the node limit.
     fn clone_from_snapshot(
         &mut self,
         snapshot: &[NfaNode],
         atom_node_start: usize,
         original_s: usize,
         original_e: usize,
-    ) -> (usize, usize) {
+    ) -> Result<(usize, usize), String> {
+        self.check_room_for(snapshot.len())?;
         let new_base = self.nodes.len();
         let delta = new_base - atom_node_start;
         let atom_node_end = atom_node_start + snapshot.len();
@@ -839,7 +847,7 @@ impl<'a> Compiler<'a> {
         for node in clones {
             self.nodes.push(node);
         }
-        (original_s + delta, original_e + delta)
+        Ok((original_s + delta, original_e + delta))
     }
 
     /// Parse zero or more ASCII digits and return the integer value, or `None`

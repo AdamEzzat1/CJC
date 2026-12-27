@@ -94,3 +94,4 @@ not copied, and an interview version that serves as the answer key for the learn
 | [0085](0085-digits-in-the-tail.md) | `norm_sf`, `norm_logsf` and `exp_ppf` keep their digits in the tails | 2026-12-27 | C-107 |
 | [0086](0086-a-length-from-a-file.md) | `snap_load` returns an error for a length that overflows | 2026-12-27 | C-108 |
 | [0087](0087-data-that-points-outside-itself.md) | The decoder refuses category codes and sparse indices that point outside the data | 2026-12-27 | C-109 |
+| [0088](0088-a-limit-that-came-too-late.md) | The regex size limit holds while a pattern is compiled | 2026-12-27 | C-110 |

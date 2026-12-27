@@ -915,3 +915,8 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **Verdict:** SUPPORTED (journal 0087, `crates/cjc-snap/tests/decode_invalid_indices.rs`)
 - **As tested:** both places that decode categories; all 1,024 small sparse matrices in one test (27 valid, 997 refused). 8 of 8 planted mistakes caught.
 - **Scope:** Trust level: Tested. Columns out of order within a row are accepted. Deep nesting (SNAP-1) is still open.
+
+### C-110 "Compiling a regular expression stops at the node limit and refuses the same patterns as before"
+- **Verdict:** SUPPORTED (journal 0088, `crates/cjc-regex/tests/node_limit.rs`, `node_limit_memory.rs`)
+- **As tested:** eight patterns far over the limit stay under 16 MB; the exact boundary for four kinds of repeats; 17,115 random patterns, old against new (run once). 5 of 6 planted mistakes caught, the sixth is harmless.
+- **Scope:** Trust level: Tested. Memory while compiling only. Deeply nested patterns can still overflow a small stack, and invalid patterns still count as "no match".

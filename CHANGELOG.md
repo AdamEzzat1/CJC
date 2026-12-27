@@ -8,6 +8,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Changed
 
+#### Regular expressions: the size limit holds during compilation
+- A short pattern with huge or nested counts, such as `a{99999999999}`, is refused at once. It used to exhaust memory. The same patterns are accepted as before.
+- The error text is now "NFA too large: more than 65536 nodes".
+
 #### `snap_decode`: damaged categories and sparse matrices are errors
 - A category code without a category used to become an empty text. It is now an error.
 - A sparse matrix whose row offsets or columns point outside it is now an error. It used to load and panic later.
