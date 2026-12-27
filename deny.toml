@@ -1,0 +1,10 @@
+# `cargo deny check advisories sources`, in CI and by hand. It reads Cargo.lock.
+# To accept an advisory, add its id to `ignore` with the reason why it cannot reach our code.
+[advisories]
+yanked = "deny"
+ignore = []
+
+# Every crate comes from crates.io.
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

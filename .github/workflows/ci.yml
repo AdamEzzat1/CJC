@@ -88,3 +88,18 @@ jobs:
       - name: Run property-based tests
         run: cargo test --test test_cjc_v0_1_hardening -- prop
         timeout-minutes: 15
+
+  # Known security advisories, and crates from anywhere but crates.io. A new advisory can
+  # turn this red without a change of ours: see deny.toml.
+  dependencies:
+    name: Dependency Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - run: rustup toolchain install --no-self-update  # the version in rust-toolchain.toml
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: Install cargo-deny
+        run: cargo install cargo-deny --locked --version 0.20.2
+      - name: The workspace
+        run: cargo deny --locked check advisories sources
+    timeout-minutes: 20
