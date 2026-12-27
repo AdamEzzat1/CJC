@@ -893,5 +893,5 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 
 ### C-105 "Bastion can be imported, and its functions agree with numpy, scipy and statsmodels on the tested calls"
 - **Verdict:** SUPPORTED (journal 0083, `tests/test_bastion_library.rs`)
-- **As tested:** 104 calls of the 56 shipped functions, run through `import`; both executors print the same. One function, `fractional_diff`, is known to be wrong and named in the test. 626 of 736 planted mistakes in the library caught.
+- **As tested:** 108 calls of the 56 shipped functions, run through `import`; both executors print the same. 639 of 736 planted mistakes in the library caught.
 - **Scope:** Trust level: Tested. One or a few inputs per function. BAS-2 (`rolling_var` on large offsets) and BAS-3 (`norm_sf` far in the tail) are open. Results with random draws are checked only within 0.03 to 0.05.

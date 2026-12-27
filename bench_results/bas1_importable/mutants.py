@@ -29,7 +29,7 @@ def one(k):
         open(d+"/t.cjcl","w").write(f"import bastion.{m}\nprint({r[1]});\n")
         try: p=subprocess.run([C,"run","--multi-file",d+"/t.cjcl"],capture_output=True,text=True,timeout=4)
         except subprocess.TimeoutExpired: return True
-        if p.returncode or ok(p.stdout,r)==(f=="fractional_diff"): return True
+        if p.returncode or ok(p.stdout,r)==False: return True
     return False
 random.seed(1)
 with ThreadPoolExecutor(6) as P: res=list(P.map(one,enumerate(muts)))

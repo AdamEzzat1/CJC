@@ -13,7 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - **Removed from Bastion:** `acf`, `cohens_d`, `diff`, `ewma`, `jarque_bera` and `robust_scale`. The builtins with these names stay and need no import.
 - **Results change** in the last digits: `pacf`, `acf_with_ci`, `rolling_autocorr` and `hedges_g` now use the builtins. `hedges_g` reports an error for a group with fewer than two values.
 - `norm_logpdf` and `lognorm_pdf` always failed with "undefined variable `PI`". Fixed.
-- Known fault, not fixed yet: `fractional_diff` has the wrong sign in its weights.
+- **Results change:** `fractional_diff` had the wrong sign in its weights and computed (1+B)^d, not (1-B)^d. With `d = 1` it added neighbours; now it subtracts them.
 
 #### `cjcl run` with and without `--mir-opt`: casts, methods and errors are the same
 - **Results change** with `--mir-opt`: `x as bool` gives a `bool`; before, it gave the number. A program's own function `float`, `int` or `to_string` no longer replaces a cast.

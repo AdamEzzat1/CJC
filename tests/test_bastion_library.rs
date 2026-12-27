@@ -356,11 +356,6 @@ print(len(fd));
 // The whole library
 // ═══════════════════════════════════════════════════════════════
 
-/// Functions whose result is known to be wrong. Fixing one means taking it off this list.
-///
-/// `fractional_diff` drops the minus sign of the weights and computes (1+B)^d, not (1-B)^d.
-const KNOWN_WRONG: [&str; 1] = ["fractional_diff"];
-
 struct Row {
     module: String,
     call: String,
@@ -419,7 +414,7 @@ fn every_function_agrees_with_its_reference() {
     let mut wrong = Vec::new();
     for row in references() {
         let printed = mir_output(&format!("import bastion.{}\nprint({});", row.module, row.call));
-        if matches(&printed[0], &row) == KNOWN_WRONG.contains(&function_of(&row.call)) {
+        if !matches(&printed[0], &row) {
             wrong.push(format!("{}: got {}, want {:?}", row.call, printed[0], row.want));
         }
     }

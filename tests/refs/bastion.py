@@ -98,6 +98,11 @@ row("tsa", f"rolling_autocorr({X}, 5, 1)", [stattools.acf(w, nlags=1, fft=False)
 weights = (-1.0) ** np.arange(n) * special.binom(0.4, np.arange(n))
 weights = weights[: np.argmax(np.abs(weights) < 0.05)]
 row("tsa", f"fractional_diff({X}, 0.4, 0.05)", np.convolve(x, weights, "valid"))
+row("tsa", f"fractional_diff({X}, 1.0, 0.0001)", np.diff(x))
+row("tsa", f"fractional_diff({X}, 2.0, 0.0001)", np.diff(x, n=2))
+row("tsa", f"fractional_diff({X}, 0.0, 0.0001)", x)
+weights = (-1.0) ** np.arange(n) * special.binom(0.7, np.arange(n))
+row("tsa", f"fractional_diff({X}, 0.7, 0.0)", np.dot(weights, x[::-1]))
 
 # infer
 sp = math.sqrt((x.var(ddof=1) + y.var(ddof=1)) / 2)

@@ -243,11 +243,11 @@ pub fn rolling_autocorr(xs: Any, w: i64, k: i64) -> Any {
 // thresh is the minimum weight magnitude to include
 pub fn fractional_diff(xs: Any, d: f64, thresh: f64) -> Any {
     let n = len(xs);
-    // Compute weights: w[0]=1, w[k] = w[k-1] * (d-k+1)/k
+    // Weights of (1-B)^d: w[0]=1, w[k] = -w[k-1] * (d-k+1)/k
     let weights = [1.0];
     let k = 1;
     while k < n {
-        let w = weights[k - 1] * (d - float(k) + 1.0) / float(k);
+        let w = -weights[k - 1] * (d - float(k) + 1.0) / float(k);
         if abs(w) < thresh {
             k = n;
         } else {

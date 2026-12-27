@@ -101,4 +101,4 @@ Today the first import wins silently. New: an error, but only if the name is use
 
 - The names of the six and their users are as in D2. `hedges_g` also changes in one special case: with fewer than two values in a group it gives an error, not NaN.
 - Two functions had never worked: `norm_logpdf` and `lognorm_pdf` used `PI`, which is the function `PI()`. Corrected in PR 1.
-- `fractional_diff` computes (1+B)^d, not (1-B)^d. **Not** corrected in PR 1, because it changes results and Adam has not decided it. The test names it as known wrong.
+- `fractional_diff` computes (1+B)^d, not (1-B)^d. Adam decided to correct it, in a commit of its own after PR 1.

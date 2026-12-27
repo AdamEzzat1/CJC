@@ -32,6 +32,8 @@ Every function of the statistics library was private, so no program could import
 
 **`fractional_diff` is wrong.** The weights of (1-B)^d alternate through a minus sign, and the code lacks it. With d = 1 it adds neighbours: `[1, 2, 4, 7, 11]` gives `[3, 6, 11, 18]`, not `[1, 2, 3, 4]`. The old test only asked for more than zero values. The correction is one character and gives the reference values. It changes results, so it waits for Adam. The test lists the function as known wrong and fails when it is corrected, so that the entry is removed.
 
+**Corrected afterwards, in its own commit (Adam's decision).** `fractional_diff` now uses `-w[k-1]`. The example above gives `[1, 2, 3, 4]`. It agrees with the reference for d = 0, 0.4, 0.7, 1 and 2, also with all weights and no threshold. The list of known-wrong functions is gone from the test. With the four new calls, 639 of 736 planted mistakes are caught; in this function 1 is left, which only matters if a weight equals the threshold exactly. No other code uses the function, so only the 26 tests of the library ran again, not the full suite.
+
 ## What the checks found
 
 - **My reference table was too weak.** I changed each operator and constant of the library in turn. The first table caught 566 of 736. My sample spectrum had a geometric mean of exactly 1, which hid mistakes in `spectral_flatness`, and most special cases were never reached. With 43 more calls it catches 626. Most of the other 110 change no result, or lie in the random resampling, which is checked only within 0.03 to 0.05.
