@@ -122,11 +122,19 @@ pub fn resolve_modules(graph: &ModuleGraph) -> Result<ResolvedModules, crate::Mo
     let mut notes = BTreeMap::new();
     let mut private_hints: BTreeMap<String, BTreeSet<ModuleId>> = BTreeMap::new();
     let mut libraries = BTreeSet::new();
+    // The builtins that the modules so far use. The functions of the main file have no prefix, so
+    // one with such a name would replace the builtin there too.
+    let mut builtins_used: BTreeSet<String> = BTreeSet::new();
 
     for id in &order {
         let module = &graph.modules[id];
         let Some(ast) = &module.ast else { continue };
-        let own_prefix = if module.is_entry { String::new() } else { id.symbol_prefix() };
+        // The entry comes last, after every module that could use a builtin.
+        let own_name = |name: &str, builtins_used: &BTreeSet<String>| match module.is_entry {
+            true if builtins_used.contains(name) => format!("main::{name}"),
+            true => name.to_string(),
+            false => format!("{}{name}", id.symbol_prefix()),
+        };
 
         // Bare names, names behind `m.`, and what the module passes on.
         let mut names = Names::new();
@@ -143,6 +151,10 @@ pub fn resolve_modules(graph: &ModuleGraph) -> Result<ResolvedModules, crate::Mo
                 None => {
                     let name = &import.path[0];
                     libraries.insert(name.clone());
+                    if !module.is_entry {
+                        let functions = crate::runtime_library(name).unwrap_or_default();
+                        builtins_used.extend(functions.iter().map(|f| f.to_string()));
+                    }
                     let functions = crate::runtime_library(name).unwrap_or_default();
                     library = functions.iter().map(|f| (f.to_string(), BTreeSet::from([f.to_string()]))).collect();
                     (ModuleId(name.clone()), &library)
@@ -188,7 +200,7 @@ pub fn resolve_modules(graph: &ModuleGraph) -> Result<ResolvedModules, crate::Mo
         }
         // The module's own functions win over imported ones, inside and outside.
         for (name, is_pub) in &fns[id] {
-            let own = BTreeSet::from([format!("{own_prefix}{name}")]);
+            let own = BTreeSet::from([own_name(name, &builtins_used)]);
             exports.remove(name);
             if *is_pub {
                 exports.insert(name.clone(), own.clone());
@@ -250,10 +262,15 @@ pub fn resolve_modules(graph: &ModuleGraph) -> Result<ResolvedModules, crate::Mo
         // Rename this module's top-level function declarations.
         for decl in &mut program.declarations {
             if let DeclKind::Fn(f) = &mut decl.kind {
-                f.name.name = format!("{own_prefix}{}", f.name.name);
+                f.name.name = own_name(&f.name.name, &builtins_used);
             }
         }
 
+        for name in &r.unresolved {
+            if cjc_types::effect_registry::effects_of(name).is_some() {
+                builtins_used.insert(name.clone());
+            }
+        }
         for name in r.unresolved {
             if let Some((q, _)) = qualifiers.iter().find(|(_, n)| n.contains_key(&name)) {
                 let text = format!("`{name}` is imported as `{q}.{name}`");

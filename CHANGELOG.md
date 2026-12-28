@@ -15,6 +15,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Changed
 
+#### Functions of the main file no longer replace builtins inside libraries
+- **Programs change:** with `fn mean` in the main file, `mean(..)` in an imported file called that function. It calls the builtin now. The main file still sees its own function.
+
 #### Assignment to a part at any depth
 - `m[i][j] = v`, `s.items[0] = v`, `a[0].x = v` and the `op=` forms work, in any mix. Copies keep their value, and only a level that is shared is copied.
 - **Programs change:** `a[g()] += v` calls `g` once, not twice. The index is computed before `v`, so `a[i] += { i = 1; 5 }` writes the part it read.

@@ -101,3 +101,4 @@ not copied, and an interview version that serves as the answer key for the learn
 | [0092](0092-names-that-were-taken.md) | `col` is a normal name; Vizor works in programs with several files | 2026-12-27 | C-114, C-115 |
 | [0093](0093-the-same-and-equal.md) | One rule for `==`, `!=` and `assert_eq`; new builtin `sum` | 2026-12-27 | C-116, C-117 |
 | [0094](0094-a-part-of-a-part.md) | Assignment to a part at any depth; `op=` computes its index once | 2026-12-27 | C-118, C-119 |
+| [0095](0095-whose-mean.md) | A function of the main file no longer replaces a builtin inside a library | 2026-12-27 | C-120 |

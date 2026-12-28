@@ -967,3 +967,8 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **Verdict:** SUPPORTED (journal 0094; `a_failed_write_changes_nothing` checks the pointers)
 - **As measured:** release build, interleaved, 9 pairs: rows of 100 take 0.30 to 0.31 of the time of the form by hand, rows of 4,000 take 0.02 to 0.03. Plain writes `a[i] = v` got slower: 2 to 13% more CPU time in a loop that does nothing else.
 - **Scope:** Trust level: Tested; the times are Checked on one machine.
+
+### C-120 "A function of the main file does not replace a builtin inside an imported module"
+- **Verdict:** SUPPORTED (journal 0095, `tests/test_library_imports.rs`)
+- **As tested:** calls, values, closures, pipes, recursion, default arguments, top-level code of a library, and functions of `vizor`; `cjc-eval` and plain MIR. All planted mistakes caught, one after a test was added.
+- **Scope:** Trust level: Tested. Functions only: a top-level *variable* of the main file that holds a function still replaces a builtin that is missing in the executors' name lists, such as `sum`. A library also still finds other functions of the main file without an import.

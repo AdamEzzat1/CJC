@@ -336,3 +336,77 @@ fn import_bastion_provides_every_function() {
     std::fs::write(dir.path().join("main.cjcl"), main).unwrap();
     assert_eq!(run_in(dir.path()).as_deref(), Ok("[[0.25, 0.25, 0.25], [0.25, 0.25, 0.25], 2]"));
 }
+
+// ── functions of the main file with a builtin's name ────────────
+
+const STATS: (&str, &str) = (
+    "stats.cjcl",
+    "pub fn avg(a: Any) -> Any { mean(a) }\npub fn total(a: Any) -> Any { let f = |x: Any| sum(x); f(a) }\n\
+     pub fn apply(f: Any, a: Any) -> Any { f(a) }\nlet at_start = mean([1.0, 2.0]);\npub fn start() -> Any { at_start }",
+);
+
+#[test]
+fn a_function_of_the_main_file_does_not_replace_a_builtin_in_a_library() {
+    let main = |body: &str| {
+        format!("import stats\nfn mean(a: Any) -> Any {{ 70 }}\nfn sum(a: Any) -> Any {{ 700 }}\nfn main() -> Any {{ {body} }}")
+    };
+    for (body, want) in [
+        ("avg([1.0, 2.0])", "1.5"),
+        ("total([1, 2])", "3"),
+        ("start()", "1.5"),
+        // The main file still sees its own functions, also as values and in closures.
+        ("mean([1.0, 2.0])", "70"),
+        ("apply(mean, [1.0, 2.0])", "70"),
+        ("[1.0, 2.0] |> mean()", "70"),
+        ("let f = |x: Any| mean(x) + sum(x); f([1.0])", "770"),
+        ("apply(avg, [1.0, 2.0])", "1.5"),
+    ] {
+        gives(&[("main.cjcl", &main(body)), STATS], want);
+    }
+    // Recursion, and a default argument.
+    let main = "import stats\nfn sum(n: i64, step: i64 = sum(0, 1)) -> i64 { if n < 1 { 5 } else { n + sum(n - 1, step) } }\n\
+                fn main() -> Any { [sum(3, 1), total([1, 2])] }";
+    gives(&[("main.cjcl", main), STATS], "[11, 3]");
+}
+
+/// The same between a library and a library that it imports: this was right before.
+#[test]
+fn a_function_of_a_library_does_not_replace_a_builtin_in_another() {
+    let mid = ("mid.cjcl", "import stats\npub fn mean(a: Any) -> Any { 70 }\npub fn both(a: Any) -> Any { [mean(a), avg(a)] }");
+    let main = "import mid\nimport stats\nfn main() -> Any { [both([1.0, 2.0]), mean([1.0]), avg([3.0])] }";
+    gives(&[("main.cjcl", main), mid, STATS], "[[70, 1.5], 70, 3]");
+}
+
+/// Names stay as written if no library uses the builtin.
+#[test]
+fn functions_keep_their_names_without_a_conflict() {
+    let names = |main: &str, lib: (&str, &str)| {
+        let dir = write(&[("main.cjcl", main), lib]);
+        let graph = cjc_module::build_module_graph(&dir.path().join("main.cjcl")).unwrap();
+        let program = cjc_module::merge_programs(&graph).unwrap();
+        program.functions.iter().map(|f| f.name.clone()).collect::<Vec<_>>()
+    };
+    let main = "import a\nfn mean(x: Any) -> Any { x }\nfn other(x: Any) -> Any { mean(x) }";
+    let kept = names(main, ("a.cjcl", "pub fn f(mean: Any) -> Any { mean }"));
+    assert!(kept.contains(&"mean".to_string()) && kept.contains(&"other".to_string()), "{kept:?}");
+    let full = names(main, ("a.cjcl", "pub fn f(x: Any) -> Any { mean(x) }"));
+    assert!(full.contains(&"main::mean".to_string()) && full.contains(&"other".to_string()), "{full:?}");
+}
+
+/// Not a rule of the language but its state: a library also finds functions of the main file that
+/// are no builtins, without an import (journal 0095, open question).
+#[test]
+fn a_library_still_finds_other_functions_of_the_main_file() {
+    let lib = ("a.cjcl", "pub fn f() -> Any { helper() }");
+    gives(&[("main.cjcl", "import a\nfn helper() -> Any { 8 }\nfn main() -> Any { f() }"), lib], "8");
+}
+
+/// A function of a runtime library counts as a builtin.
+#[test]
+fn a_function_of_the_main_file_does_not_replace_vizor_in_a_library() {
+    let lib = ("plots.cjcl", "import vizor\npub fn plot(x: Any) -> Any { to_string(vizor_plot(x, x)) }");
+    let main = |own: &str| format!("import plots\n{own}\nfn main() -> Any {{ plot([1.0, 2.0]) }}");
+    let want = run(&[("main.cjcl", &main("")), lib]).unwrap();
+    gives(&[("main.cjcl", &main("fn vizor_plot(x: Any, y: Any) -> Any { 7 }")), lib], &want);
+    assert_ne!(want, "7");
+}

@@ -70,3 +70,9 @@ These programs change:
 - Single files do not change: after `import vizor as v` only the plain name works.
 
 The resolver takes the names from `cjc_vizor::dispatch::BUILTINS`; a unit test compares that list with the dispatch function. Details: `docs/journal/0092-names-that-were-taken.md`.
+
+## Amendment (2026-12-27): functions of the main file
+
+The functions of the main file have no prefix. So a `fn mean` there replaced the builtin `mean` in every module. Now a function of the main file gets the name `main::mean` if another module uses the builtin (or the `vizor` function) of that name. Other names stay as written, so messages do not change.
+
+Not decided: a module still finds functions of the main file that are *no* builtins, without an import. Closing that breaks programs that work by accident. See journal 0095.
