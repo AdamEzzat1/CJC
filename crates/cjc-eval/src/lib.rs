@@ -62,6 +62,24 @@ fn tensor_op(op: BinOp) -> Option<cjc_runtime::tensor_simd::BinOp> {
 // Error type
 // ---------------------------------------------------------------------------
 
+/// The scopes that a running function sees: its own from `own` on, then the first `top`, which were
+/// there when the top level called a function. Those in between belong to its callers.
+#[derive(Debug, Clone, Copy)]
+struct CallScopes {
+    top: usize,
+    own: usize,
+}
+
+/// The scopes that running code sees, the innermost first.
+fn visible_mut(
+    scopes: &mut [BTreeMap<String, Value>],
+    call: Option<CallScopes>,
+) -> impl Iterator<Item = &mut BTreeMap<String, Value>> {
+    let CallScopes { top, own } = call.unwrap_or(CallScopes { top: 0, own: 0 });
+    let (below, own) = scopes.split_at_mut(own);
+    own.iter_mut().rev().chain(below[..top].iter_mut().rev())
+}
+
 /// Runtime errors produced by the tree-walk interpreter.
 ///
 /// Includes control-flow signals ([`EvalError::Return`], [`EvalError::Break`],
@@ -207,6 +225,8 @@ pub struct Interpreter {
     /// Function calls active now, and the most allowed; the next one is `E8003`.
     call_depth: usize,
     max_call_depth: usize,
+    /// The scopes that the running function sees; `None` at the top level, which sees all.
+    call_scopes: Option<CallScopes>,
 
     /// Libraries enabled via `import <lib>` declarations.
     libraries_enabled: BTreeSet<String>,
@@ -256,6 +276,7 @@ impl Interpreter {
             record_names: BTreeSet::new(),
             memo_cache: BTreeMap::new(),
             call_depth: 0,
+            call_scopes: None,
             max_call_depth: cjc_runtime::call_stack::MAX_CALL_DEPTH,
             libraries_enabled: BTreeSet::new(),
             trait_defs: BTreeMap::new(),
@@ -322,16 +343,13 @@ impl Interpreter {
     }
 
     fn lookup(&self, name: &str) -> Option<&Value> {
-        for scope in self.scopes.iter().rev() {
-            if let Some(v) = scope.get(name) {
-                return Some(v);
-            }
-        }
-        None
+        let CallScopes { top, own } = self.call_scopes.unwrap_or(CallScopes { top: 0, own: 0 });
+        let mut scopes = self.scopes[own..].iter().rev().chain(self.scopes[..top].iter().rev());
+        scopes.find_map(|scope| scope.get(name))
     }
 
     fn assign(&mut self, name: &str, val: Value) -> Result<(), EvalError> {
-        for scope in self.scopes.iter_mut().rev() {
+        for scope in visible_mut(&mut self.scopes, self.call_scopes) {
             if scope.contains_key(name) {
                 scope.insert(name.to_string(), val);
                 return Ok(());
@@ -344,7 +362,7 @@ impl Interpreter {
 
     /// Mutable access to the binding `assign(name, ..)` would write.
     fn lookup_mut(&mut self, name: &str) -> Option<&mut Value> {
-        self.scopes.iter_mut().rev().find_map(|scope| scope.get_mut(name))
+        visible_mut(&mut self.scopes, self.call_scopes).find_map(|scope| scope.get_mut(name))
     }
 
     // -- Move on last use (ADR-0048) ------------------------------------------
@@ -2342,21 +2360,24 @@ impl Interpreter {
         // synthetic `<lambda@..>` function, so the `Value::Fn` arm is the
         // one that fires here; the `Value::Closure` arm keeps the dispatch
         // symmetric with MIR-exec, which captures lexically into a Closure.
-        // Gated on `!is_known_builtin` so a builtin name still wins over a
-        // same-named local (matching MIR-exec's precedence).
-        if !self.is_known_builtin(name) {
-            if let Some(val) = self.lookup(name).cloned() {
-                match val {
-                    Value::Closure { fn_name, env, .. } => {
-                        let mut full_args = env;
-                        full_args.extend(args);
-                        return self.call_function(&fn_name, &full_args);
-                    }
-                    Value::Fn(fv) => {
-                        return self.call_function(&fv.name, &args);
-                    }
-                    _ => {}
+        // A local variable of the running function wins over a builtin too, a
+        // top-level variable does not (matching MIR-exec's precedence).
+        let variable = if self.is_known_builtin(name) {
+            self.call_scopes.and_then(|call| self.scopes[call.own..].iter().rev().find_map(|scope| scope.get(name)))
+        } else {
+            self.lookup(name)
+        };
+        if let Some(val) = variable.cloned() {
+            match val {
+                Value::Closure { fn_name, env, .. } => {
+                    let mut full_args = env;
+                    full_args.extend(args);
+                    return self.call_function(&fn_name, &full_args);
                 }
+                Value::Fn(fv) => {
+                    return self.call_function(&fv.name, &args);
+                }
+                _ => {}
             }
         }
         self.dispatch_builtin_call(name, args)
@@ -4349,7 +4370,11 @@ impl Interpreter {
             ));
         }
         self.call_depth += 1;
+        let own = self.scopes.len();
+        let caller = self.call_scopes;
+        self.call_scopes = Some(CallScopes { top: caller.map_or(own, |c| c.top), own });
         let result = self.run_function(name, args);
+        self.call_scopes = caller;
         self.call_depth -= 1;
         result
     }
@@ -4632,7 +4657,7 @@ impl Interpreter {
     /// then copy the whole value on every write.
     fn assign_part(&mut self, root: &str, path: &Path, val: Value) -> Result<(), EvalError> {
         // Not `lookup_mut`: that borrows `record_names` too.
-        let Some(root) = self.scopes.iter_mut().rev().find_map(|scope| scope.get_mut(root)) else {
+        let Some(root) = visible_mut(&mut self.scopes, self.call_scopes).find_map(|scope| scope.get_mut(root)) else {
             return Err(EvalError::Runtime(format!("undefined variable `{root}`")));
         };
         place::assign(root, path, val, |name| self.record_names.contains(name)).map_err(|e| match e {

@@ -2172,6 +2172,12 @@ impl MirExecutor {
                         full_args.extend(arg_vals);
                         return self.call_function(&fn_name, &full_args);
                     }
+                    // `fn f(mean: f64) { mean([1.0]) }` calls the builtin.
+                    Some(CalleeKind::NotCallable(_))
+                        if self.is_known_builtin(name) || cjc_types::effect_registry::effects_of(name).is_some() =>
+                    {
+                        return self.dispatch_builtin_call(name, arg_vals);
+                    }
                     Some(CalleeKind::NotCallable(type_name)) => {
                         return Err(MirExecError::Runtime(format!(
                             "cannot call value of type {type_name}"

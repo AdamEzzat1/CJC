@@ -15,6 +15,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Changed
 
+#### Which variable a name means
+- **Wrong results fixed in `cjc-eval`** (the default of `cjcl run`): a function could read and overwrite the local variables of the function that called it. It sees its own and the top-level ones now, as in MIR.
+- A local variable that holds a function wins over a builtin of that name, in both executors. If it holds something else, the builtin is called.
+
 #### Functions of the main file no longer replace builtins inside libraries
 - **Programs change:** with `fn mean` in the main file, `mean(..)` in an imported file called that function. It calls the builtin now. The main file still sees its own function.
 

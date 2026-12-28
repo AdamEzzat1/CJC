@@ -972,3 +972,13 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **Verdict:** SUPPORTED (journal 0095, `tests/test_library_imports.rs`)
 - **As tested:** calls, values, closures, pipes, recursion, default arguments, top-level code of a library, and functions of `vizor`; `cjc-eval` and plain MIR. All planted mistakes caught, one after a test was added.
 - **Scope:** Trust level: Tested. Functions only: a top-level *variable* of the main file that holds a function still replaces a builtin that is missing in the executors' name lists, such as `sum`. A library also still finds other functions of the main file without an import.
+
+### C-121 "Both executors call the same thing for a name that is a local variable and a builtin"
+- **Verdict:** SUPPORTED (journal 0096, `tests/test_local_function_names.rs`)
+- **As tested:** 48 programs where a local function wins and 16 where the builtin is called, for four builtins; `cjc-eval`, MIR and `--mir-opt`. All planted mistakes caught.
+- **Scope:** Trust level: Tested. In MIR, `for x in array` still calls the program's own `len`.
+
+### C-122 "A function does not see or change the local variables of its caller"
+- **Verdict:** SUPPORTED (journal 0097, `tests/test_function_scopes.rs`)
+- **As tested:** 21 programs by hand and 400 random ones; `cjc-eval`, MIR and `--mir-opt` agree. All planted mistakes caught.
+- **Scope:** Trust level: Tested. A function still sees the variables of a top-level block that calls it, in both executors.

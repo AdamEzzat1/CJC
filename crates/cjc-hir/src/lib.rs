@@ -791,33 +791,6 @@ impl AstLowering {
         false
     }
 
-    /// Builtin names that should not be treated as captures.
-    fn is_builtin(name: &str) -> bool {
-        matches!(
-            name,
-            "print"
-                | "Tensor"
-                | "matmul"
-                | "Buffer"
-                | "len"
-                | "push"
-                | "assert"
-                | "assert_eq"
-                | "clock"
-                | "gc_alloc"
-                | "gc_collect"
-                | "gc_live_count"
-                | "true"
-                | "false"
-                | "Some"
-                | "None"
-                | "Ok"
-                | "Err"
-                | "bf16_to_f32"
-                | "f32_to_bf16"
-        )
-    }
-
     /// Lowers a complete AST [`Program`](cjc_ast::Program) into a [`HirProgram`].
     ///
     /// Performs a pre-scan to register all top-level function names and enum
@@ -1790,12 +1763,7 @@ impl AstLowering {
                     if self.known_functions.contains(var_name.as_str()) {
                         continue;
                     }
-                    // Skip builtins
-                    if Self::is_builtin(var_name) {
-                        continue;
-                    }
-                    // Skip names with no enclosing binding (builtins such
-                    // as `array_len` that aren't in `is_builtin`, globals
+                    // Skip names with no enclosing binding (builtins, globals
                     // resolved at call time). Capturing them made
                     // `MakeClosure` evaluate an unbound `Var` and fail with
                     // "undefined variable". Same rule as cjc-eval's lexical
