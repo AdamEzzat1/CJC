@@ -947,3 +947,13 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **Verdict:** SUPPORTED (journal 0092, `tests/test_library_imports.rs`)
 - **As tested:** plots from the main file, from a module, through `pub import`, behind an alias and as a single function; five ways to use it without the import. Both executors.
 - **Scope:** Trust level: Tested. Only with `--multi-file`; single files keep their old rule.
+
+### C-116 "`==`, `!=` and `assert_eq` follow one rule for arrays, tuples, structs and enums, and never call something different because it cannot be compared"
+- **Verdict:** SUPPORTED (journal 0093, `tests/test_equality_and_sum.rs`)
+- **As tested:** 38 pairs in both orders, at the top level, in a function and with `assert_eq`; 144 pairs of plain values alone and inside an array. `cjc-eval`, MIR and `--mir-opt` agree. 16 of 16 planted mistakes caught (with C-117), two of them after a test was added.
+- **Scope:** Trust level: Tested. The first difference decides, so a tensor behind it gives no error. `array_contains` and `array_unique` still compare printed text.
+
+### C-117 "`sum` of Floats does not depend on the order and has the bits of `Tensor.sum`"
+- **Verdict:** SUPPORTED (journal 0093, `tests/test_equality_and_sum.rs`)
+- **As tested:** 20 orders of 200 numbers from 1e-20 to 1e19; cancellation cases; Ints, NA, empty arrays.
+- **Scope:** Trust level: Tested. `sum(a) / n` can differ from `mean(a)`, which uses Kahan summation. Ints wrap on overflow, as `+` does.

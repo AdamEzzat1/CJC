@@ -1,6 +1,6 @@
 # Four language blockers for library authors: design
 
-- **Status:** recommended options approved by Adam on 2026-12-27. Parts 1 and 4 are built (journal 0092).
+- **Status:** recommended options approved by Adam on 2026-12-27. Parts 1 and 4 (journal 0092) and part 3 (journal 0093) are built.
 - **From:** Run 2 ecosystem prompt, Phase 0, blockers 4 to 7. Blockers 1 to 3 are done (ADR-0070).
 - **Checked on:** `ca1ba14`. Both executors gave the same result in every probe below.
 

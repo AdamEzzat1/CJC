@@ -15,6 +15,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Changed
 
+#### `==` on arrays, tuples and enums; new builtin `sum`
+- `==` and `!=` compare arrays, tuples and enums part by part. `assert_eq` uses the same rule, so `assert_eq([1, 2], [1, 2])` passes.
+- **Programs change:** parts compare as plain values do, so `P { x: 1 } == P { x: 1.0 }` is now `true`, and so is `assert_eq(1, 1.0)`. Two structs with equal enums are now equal. Comparing structs whose parts are tensors, maps or functions is an error; it gave `false`.
+- `sum(x)` adds an array or a tensor. Ints give an Int; otherwise the result is the one of `Tensor.sum`. A function `sum` of the program wins.
+- Rust API: new `cjc_runtime::equality::equal`; `builtins::values_equal` is removed.
+
 #### `col` is a normal name
 - `col` can name variables, parameters, fields and functions. `col("price")` is still a column, unless the program defines a function `col`.
 - `col(name)` with a variable works.

@@ -149,16 +149,22 @@ pub fn value_to_bytes(val: &Value) -> Result<Vec<u8>, String> {
     }
 }
 
-/// Structural equality comparison for assertion builtins.
-pub fn values_equal(a: &Value, b: &Value) -> bool {
-    match (a, b) {
-        (Value::Int(a), Value::Int(b)) => a == b,
-        (Value::Float(a), Value::Float(b)) => a == b,
-        (Value::Bool(a), Value::Bool(b)) => a == b,
-        (Value::String(a), Value::String(b)) => a == b,
-        (Value::Void, Value::Void) => true,
-        _ => false,
+/// The sum of an array or a tensor.
+///
+/// Only Ints give an Int, which wraps on overflow like `+`; an empty array gives `0`.
+/// Otherwise the sum is exact until it is rounded once, as in [`Tensor::sum`], and does
+/// not depend on the order. NA values are skipped, as in `mean`.
+fn sum(value: &Value) -> Result<Value, String> {
+    let items = match value {
+        Value::Tensor(t) => return Ok(Value::Float(t.sum())),
+        Value::Array(items) => items,
+        _ => return Err(format!("expected Array or Tensor, got {}", value.type_name())),
+    };
+    if items.iter().all(|v| matches!(v, Value::Int(_) | Value::Na)) {
+        let ints = items.iter().map(|v| if let Value::Int(i) = v { *i } else { 0 });
+        return Ok(Value::Int(ints.fold(0, i64::wrapping_add)));
     }
+    Ok(Value::Float(crate::accumulator::binned_sum_f64(&value_to_f64_vec(value)?)))
 }
 
 // ---------------------------------------------------------------------------
@@ -1640,7 +1646,7 @@ pub fn dispatch_builtin(name: &str, args: &[Value]) -> Result<Option<Value>, Str
             if args.len() != 2 {
                 return Err("assert_eq requires exactly 2 arguments".into());
             }
-            if values_equal(&args[0], &args[1]) {
+            if crate::equality::equal(&args[0], &args[1]).map_err(|e| format!("assert_eq: {e}"))? {
                 Ok(Some(Value::Void))
             } else {
                 Err(format!("assertion failed: `{}` != `{}`", args[0], args[1]))
@@ -2660,6 +2666,10 @@ pub fn dispatch_builtin(name: &str, args: &[Value]) -> Result<Option<Value>, Str
             let data = value_to_f64_vec(&args[0])?;
             if data.is_empty() { return Err("mean: empty data".into()); }
             Ok(Some(Value::Float(cjc_repro::kahan_sum_f64(&data) / data.len() as f64)))
+        }
+        "sum" => {
+            if args.len() != 1 { return Err("sum requires 1 argument".into()); }
+            Ok(Some(sum(&args[0]).map_err(|e| format!("sum: {e}"))?))
         }
         "variance" => {
             if args.len() != 1 { return Err("variance requires 1 argument".into()); }
@@ -6654,12 +6664,13 @@ mod tests {
 
     #[test]
     fn test_values_equal() {
+        let values_equal = |a, b| crate::equality::equal(a, b).unwrap();
         assert!(values_equal(&Value::Int(42), &Value::Int(42)));
         assert!(!values_equal(&Value::Int(1), &Value::Int(2)));
         assert!(values_equal(&Value::Float(3.14), &Value::Float(3.14)));
         assert!(values_equal(&Value::Bool(true), &Value::Bool(true)));
         assert!(values_equal(&Value::Void, &Value::Void));
-        assert!(!values_equal(&Value::Int(1), &Value::Float(1.0)));
+        assert!(values_equal(&Value::Int(1), &Value::Float(1.0))); // as `1 == 1.0`
     }
 
     #[test]

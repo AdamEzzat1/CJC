@@ -99,3 +99,4 @@ not copied, and an interview version that serves as the answer key for the learn
 | [0090](0090-pin-what-you-run.md) | Compiler, CI actions and dependencies are pinned and checked; CI proves the rewrite rules | 2026-12-27 | C-01, C-112 |
 | [0091](0091-no-match-or-no-pattern.md) | A broken regex pattern is an error, not "no match" | 2026-12-27 | C-113 |
 | [0092](0092-names-that-were-taken.md) | `col` is a normal name; Vizor works in programs with several files | 2026-12-27 | C-114, C-115 |
+| [0093](0093-the-same-and-equal.md) | One rule for `==`, `!=` and `assert_eq`; new builtin `sum` | 2026-12-27 | C-116, C-117 |

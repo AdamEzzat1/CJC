@@ -285,6 +285,8 @@ s ~= /pat/              // regex match (Bool)
 s !~ /pat/              // regex not-match (Bool)
 ```
 
+`==` compares arrays, tuples, structs and enums part by part. `1 == 1.0` is true, also inside them; NaN and NA are equal to nothing. Two tensors, maps or functions cannot be compared: that is an error, also when they are parts of something else.
+
 **AST:** `ExprKind::Binary { op: BinOp, left, right }`.
 
 The `~=` (Match) and `!~` (NotMatch) operators require the left operand to be `String`, `ByteSlice`, or `StrView` and the right operand to be `Regex`. They return `Bool`.

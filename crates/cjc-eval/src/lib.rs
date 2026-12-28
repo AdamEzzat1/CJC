@@ -144,55 +144,6 @@ impl From<cjc_runtime::RuntimeError> for EvalError {
 pub type EvalResult = Result<Value, EvalError>;
 
 // ---------------------------------------------------------------------------
-// Structural equality helpers
-// ---------------------------------------------------------------------------
-
-/// Recursive structural equality for struct/record values.
-fn value_structural_eq(
-    n1: &str,
-    f1: &BTreeMap<String, Value>,
-    n2: &str,
-    f2: &BTreeMap<String, Value>,
-) -> bool {
-    if n1 != n2 || f1.len() != f2.len() {
-        return false;
-    }
-    for (k, v1) in f1.iter() {
-        match f2.get(k) {
-            Some(v2) => {
-                if !value_deep_eq(v1, v2) {
-                    return false;
-                }
-            }
-            None => return false,
-        }
-    }
-    true
-}
-
-/// Deep equality for values (used by structural equality for nested fields).
-fn value_deep_eq(a: &Value, b: &Value) -> bool {
-    match (a, b) {
-        (Value::Int(x), Value::Int(y)) => x == y,
-        (Value::Float(x), Value::Float(y)) => x == y,
-        (Value::Bool(x), Value::Bool(y)) => x == y,
-        (Value::String(x), Value::String(y)) => x == y,
-        (Value::Void, Value::Void) => true,
-        (
-            Value::Struct { name: n1, fields: f1 },
-            Value::Struct { name: n2, fields: f2 },
-        ) => value_structural_eq(n1, f1, n2, f2),
-        (Value::Array(a), Value::Array(b)) => {
-            a.len() == b.len() && a.iter().zip(b.iter()).all(|(x, y)| value_deep_eq(x, y))
-        }
-        (Value::Tuple(a), Value::Tuple(b)) => {
-            a.len() == b.len() && a.iter().zip(b.iter()).all(|(x, y)| value_deep_eq(x, y))
-        }
-        _ => false,
-    }
-}
-
-// ---------------------------------------------------------------------------
 // Interpreter
 // ---------------------------------------------------------------------------
 
@@ -1812,18 +1763,19 @@ impl Interpreter {
             (Value::Tensor(_), Value::Tensor(_)) => Err(EvalError::Runtime(format!(
                 "cannot apply `{op}` to Tensor values"
             ))),
-            // Structural equality for records and structs.
-            (
-                Value::Struct { name: n1, fields: f1 },
-                Value::Struct { name: n2, fields: f2 },
-            ) => match op {
-                BinOp::Eq => Ok(Value::Bool(value_structural_eq(n1, f1, n2, f2))),
-                BinOp::Ne => Ok(Value::Bool(!value_structural_eq(n1, f1, n2, f2))),
-                _ => Err(EvalError::Runtime(format!(
-                    "cannot apply `{op}` to {} and {}",
-                    n1, n2
-                ))),
-            },
+            (Value::Array(_), Value::Array(_))
+            | (Value::Tuple(_), Value::Tuple(_))
+            | (Value::Struct { .. }, Value::Struct { .. })
+            | (Value::Enum { .. }, Value::Enum { .. })
+                if matches!(op, BinOp::Eq | BinOp::Ne) =>
+            {
+                let equal = cjc_runtime::equality::equal(&lv, &rv)
+                    .map_err(|e| EvalError::Runtime(format!("`{op}`: {e}")))?;
+                Ok(Value::Bool(equal == (op == BinOp::Eq)))
+            }
+            (Value::Struct { name: n1, .. }, Value::Struct { name: n2, .. }) => Err(EvalError::Runtime(
+                format!("cannot apply `{op}` to {n1} and {n2}"),
+            )),
             _ => Err(EvalError::Runtime(format!(
                 "cannot apply `{op}` to {} and {}",
                 lv.type_name(),

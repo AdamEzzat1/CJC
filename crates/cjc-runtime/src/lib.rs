@@ -118,6 +118,8 @@ pub mod spread;
 pub mod tensor_pool;
 /// Deterministic hash map using MurmurHash3 -- iteration order is fixed.
 pub mod det_map;
+/// Equality of values: `==`, `!=` and `assert_eq`.
+pub mod equality;
 /// The recursion limit and the thread that has room for it.
 pub mod call_stack;
 
