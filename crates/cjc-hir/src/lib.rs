@@ -736,6 +736,30 @@ impl AstLowering {
 
     // -- Scope tracking for capture analysis --
 
+    /// Lower the place that `op=` writes. Each index becomes a `let` in `indices`.
+    fn lower_place(&mut self, target: &cjc_ast::Expr, indices: &mut Vec<HirStmt>) -> HirExpr {
+        let kind = match &target.kind {
+            cjc_ast::ExprKind::Field { object, name } => HirExprKind::Field {
+                object: Box::new(self.lower_place(object, indices)),
+                name: name.name.clone(),
+            },
+            cjc_ast::ExprKind::Index { object, index } => {
+                let object = Box::new(self.lower_place(object, indices));
+                let init = self.lower_expr(index);
+                let hir_id = self.fresh_id();
+                let name = format!("__index_{}", hir_id.0);
+                indices.push(HirStmt {
+                    kind: HirStmtKind::Let { name: name.clone(), mutable: false, ty_name: None, init },
+                    hir_id,
+                });
+                let index = HirExpr { kind: HirExprKind::Var(name), hir_id: self.fresh_id() };
+                HirExprKind::Index { object, index: Box::new(index) }
+            }
+            _ => return self.lower_expr(target),
+        };
+        HirExpr { kind, hir_id: self.fresh_id() }
+    }
+
     fn push_scope(&mut self) {
         self.scopes.push(BTreeMap::new());
     }
@@ -1921,10 +1945,17 @@ impl AstLowering {
 
             // CompoundAssign: `target op= value` desugars to `target = target op value`
             cjc_ast::ExprKind::CompoundAssign { op, target, value } => {
-                let hir_target = self.lower_expr(target);
+                // `a[g()] op= value` computes the index once, before the right side:
+                // `{ let t = g(); a[t] = a[t] op value }`.
+                let mut indices = Vec::new();
+                let hir_target = if target.op_assign_computes_indices_first(value) {
+                    self.lower_place(target, &mut indices)
+                } else {
+                    self.lower_expr(target)
+                };
                 let hir_value = self.lower_expr(value);
                 // Build: target = target op value
-                HirExprKind::Assign {
+                let assign = HirExprKind::Assign {
                     target: Box::new(hir_target.clone()),
                     value: Box::new(HirExpr {
                         hir_id: self.fresh_id(),
@@ -1934,6 +1965,15 @@ impl AstLowering {
                             right: Box::new(hir_value),
                         },
                     }),
+                };
+                if indices.is_empty() {
+                    assign
+                } else {
+                    let assign = HirExpr { kind: assign, hir_id: self.fresh_id() };
+                    // A statement, not the block's result: escape analysis would say that the
+                    // indices leave the function, and `nogc` functions would be refused.
+                    indices.push(HirStmt { kind: HirStmtKind::Expr(assign), hir_id: self.fresh_id() });
+                    HirExprKind::Block(HirBlock { stmts: indices, expr: None, hir_id: self.fresh_id() })
                 }
             }
 

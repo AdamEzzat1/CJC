@@ -15,6 +15,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Changed
 
+#### Assignment to a part at any depth
+- `m[i][j] = v`, `s.items[0] = v`, `a[0].x = v` and the `op=` forms work, in any mix. Copies keep their value, and only a level that is shared is copied.
+- **Programs change:** `a[g()] += v` calls `g` once, not twice. The index is computed before `v`, so `a[i] += { i = 1; 5 }` writes the part it read.
+- `cjcl check` reports E0160 also for a part of a record's field (`r.x[0] = v`) and for `op=`.
+
 #### `==` on arrays, tuples and enums; new builtin `sum`
 - `==` and `!=` compare arrays, tuples and enums part by part. `assert_eq` uses the same rule, so `assert_eq([1, 2], [1, 2])` passes.
 - **Programs change:** parts compare as plain values do, so `P { x: 1 } == P { x: 1.0 }` is now `true`, and so is `assert_eq(1, 1.0)`. Two structs with equal enums are now equal. Comparing structs whose parts are tensors, maps or functions is an error; it gave `false`.

@@ -299,7 +299,7 @@ a[i] = val
 obj.field = val
 ```
 
-Right-associative. Target must be a variable, index expression, or field access. Requires the target to be declared `mut`.
+Right-associative. Target must be a variable, or a part of one: any mix of `[i]` and `.field`, as in `m[i][j] = v` or `s.items[0].x = v`. Values stay values: after `let r = m[0]; m[0][1] = 9`, `r` is unchanged. `=` evaluates the value first, then the indices from left to right. `op=` evaluates each index once, then the value. A record on the way is an error; so is `t[i, j] = v` for a tensor (use `t = t.set([i, j], v)`). Requires the target to be declared `mut`.
 
 **AST:** `ExprKind::Assign { target, value }`.
 

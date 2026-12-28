@@ -764,6 +764,50 @@ pub struct CallArg {
     pub span: Span,
 }
 
+impl Expr {
+    /// The variable that an assignment to this expression writes, and the indices on the way to the
+    /// part, from left to right. `None` if this is no part of a variable.
+    pub fn place(&self) -> Option<(&Ident, Vec<&Expr>)> {
+        match &self.kind {
+            ExprKind::Ident(id) => Some((id, Vec::new())),
+            ExprKind::Field { object, .. } => object.place(),
+            ExprKind::Index { object, index } => {
+                let (root, mut indices) = object.place()?;
+                indices.push(index);
+                Some((root, indices))
+            }
+            _ => None,
+        }
+    }
+
+    /// In `self op= value`, whether the indices of `self` must be computed once, before the right
+    /// side. Otherwise computing them for the read and again for the write is the same.
+    /// Both executors ask here, so that they also report the same error first.
+    pub fn op_assign_computes_indices_first(&self, value: &Expr) -> bool {
+        // Nearly always so; `cjc-eval` asks on every execution.
+        if self.only_reads() && value.only_reads() {
+            return false;
+        }
+        self.place().is_some_and(|(_, indices)| !indices.iter().all(|i| matches!(i.kind, ExprKind::IntLit(_))))
+    }
+
+    /// No calls, assignments or blocks: evaluating it twice is the same as once, and it changes
+    /// nothing.
+    fn only_reads(&self) -> bool {
+        match &self.kind {
+            ExprKind::IntLit(_) | ExprKind::FloatLit(_) | ExprKind::StringLit(_) | ExprKind::BoolLit(_)
+            | ExprKind::NaLit | ExprKind::Ident(_) => true,
+            ExprKind::Unary { operand: e, .. } | ExprKind::Field { object: e, .. } | ExprKind::Cast { expr: e, .. } => {
+                e.only_reads()
+            }
+            ExprKind::Binary { left, right, .. } => left.only_reads() && right.only_reads(),
+            ExprKind::Index { object, index } => object.only_reads() && index.only_reads(),
+            ExprKind::ArrayLit(es) | ExprKind::TupleLit(es) => es.iter().all(|e| e.only_reads()),
+            _ => false,
+        }
+    }
+}
+
 impl ExprKind {
     /// `col("name")` as a normal call, for a program that has its own `col`.
     pub fn col_call(name: &str, span: Span) -> Expr {

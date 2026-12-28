@@ -92,6 +92,7 @@ mod kernel_bridge;
 pub use kernel_bridge::kernel;
 /// Block-paged KV-cache (vLLM-style) for efficient autoregressive decoding.
 pub mod paged_kv;
+pub mod place;
 /// Size-class binned allocator for deterministic memory management.
 pub mod binned_alloc;
 /// Bump-arena per function frame for non-escaping temporaries.

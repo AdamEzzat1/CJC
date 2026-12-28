@@ -957,3 +957,13 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **Verdict:** SUPPORTED (journal 0093, `tests/test_equality_and_sum.rs`)
 - **As tested:** 20 orders of 200 numbers from 1e-20 to 1e19; cancellation cases; Ints, NA, empty arrays.
 - **Scope:** Trust level: Tested. `sum(a) / n` can differ from `mean(a)`, which uses Kahan summation. Ints wrap on overflow, as `+` does.
+
+### C-118 "Assigning to a part at any depth gives the same result as reading, changing and writing back each level by hand"
+- **Verdict:** SUPPORTED (journal 0094, `tests/test_nested_assignment.rs`)
+- **As tested:** 600 random programs with 2 to 4 levels of arrays and structs, 4 to 11 statements each, with `=`, `+=`, `-=`, `*=`, copies of the whole value, and indices with side effects. `cjc-eval`, MIR and `--mir-opt` agree. All planted mistakes caught, two of them after a test was added.
+- **Scope:** Trust level: Tested. The random programs have no errors; those are tested one by one. Tuples and tensors cannot be written this way.
+
+### C-119 "A nested write copies only levels that have another handle, so its time does not depend on the length of the row"
+- **Verdict:** SUPPORTED (journal 0094; `a_failed_write_changes_nothing` checks the pointers)
+- **As measured:** release build, interleaved, 9 pairs: rows of 100 take 0.30 to 0.31 of the time of the form by hand, rows of 4,000 take 0.02 to 0.03. Plain writes `a[i] = v` got slower: 2 to 13% more CPU time in a loop that does nothing else.
+- **Scope:** Trust level: Tested; the times are Checked on one machine.

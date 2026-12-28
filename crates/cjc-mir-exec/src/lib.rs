@@ -49,6 +49,7 @@ use cjc_data::tidy_dispatch;
 use cjc_data::{Column, CsvConfig, CsvReader, DataFrame, StreamingCsvProcessor, TidyView};
 use cjc_mir::*;
 use cjc_repro::Rng;
+use cjc_runtime::place::{self, Path, PlaceError, Step};
 use cjc_runtime::{GcHeap, Tensor, Value};
 use cjc_vizor::dispatch as vizor_dispatch;
 
@@ -6099,20 +6100,48 @@ impl MirExecutor {
 
     // -- Assignment ---------------------------------------------------------
 
-    /// The variable that `x[i] = ..` or `x.f = ..` writes to, in place. A clone here would be a
-    /// second handle, and copy-on-write would then copy the whole value on every write.
+    /// Write a part of the variable `root`, in place. A clone of the variable would be a second
+    /// handle, and copy-on-write would then copy the whole value on every write.
     /// A `VarLocal` lives in its frame slot; the scope chain is its fallback when no frame is active.
-    fn assigned_object(&mut self, object: &MirExpr) -> Result<&mut Value, MirExecError> {
-        let (MirExprKind::Var(name) | MirExprKind::VarLocal { name, .. }) = &object.kind else {
-            return Err(MirExecError::Runtime("invalid assignment target".to_string()));
+    fn assign_part(&mut self, root: &MirExpr, path: &Path, val: Value) -> Result<(), MirExecError> {
+        let (slot, name) = match &root.kind {
+            MirExprKind::Var(name) => (None, name),
+            MirExprKind::VarLocal { slot, name } => (Some(*slot as usize), name),
+            _ => return Err(MirExecError::Runtime("invalid assignment target".to_string())),
         };
-        if self.binding_mut(&object.kind).is_some() {
-            return Ok(self.binding_mut(&object.kind).expect("checked above"));
-        }
-        self.lookup_mut(name)
-            .ok_or_else(|| MirExecError::Runtime(format!("undefined variable `{name}`")))
+        // Not `binding_mut`: that borrows `struct_defs` too.
+        let slot = slot.and_then(|slot| self.frame.get_mut(self.frame_stack.last()? + slot));
+        let root = slot.or_else(|| self.scopes.iter_mut().rev().find_map(|scope| scope.get_mut(name)));
+        let Some(root) = root else {
+            return Err(MirExecError::Runtime(format!("undefined variable `{name}`")));
+        };
+        let is_record = |name: &str| self.struct_defs.get(name).is_some_and(|sd| sd.is_record);
+        place::assign(root, path, val, is_record).map_err(|e| match e {
+            PlaceError::OutOfBounds(text) => MirExecError::Coded(cjc_diag::ErrorCode::E8001, text),
+            PlaceError::Other(text) => MirExecError::Runtime(text),
+        })
     }
 
+    /// The variable that `target` is a part of. Evaluates the indices, from left to right.
+    fn place_steps<'e>(&mut self, target: &'e MirExpr, steps: &mut Path<'e>) -> Result<&'e MirExpr, MirExecError> {
+        match &target.kind {
+            MirExprKind::Var(_) | MirExprKind::VarLocal { .. } => Ok(target),
+            MirExprKind::Field { object, name } => {
+                let root = self.place_steps(object, steps)?;
+                steps.push(Step::Field(name));
+                Ok(root)
+            }
+            MirExprKind::Index { object, index } => {
+                let root = self.place_steps(object, steps)?;
+                let Value::Int(i) = self.eval_expr(index)? else {
+                    return Err(MirExecError::Runtime("index must be Int".to_string()));
+                };
+                steps.push(Step::Index(i as usize));
+                Ok(root)
+            }
+            _ => Err(MirExecError::Runtime("invalid assignment target".to_string())),
+        }
+    }
 
     fn exec_assign(&mut self, target: &MirExpr, val: Value) -> Result<(), MirExecError> {
         match &target.kind {
@@ -6135,63 +6164,10 @@ impl MirExecutor {
                     ))
                 }
             }
-            MirExprKind::Field { object, name } => {
-                if !matches!(object.kind, MirExprKind::Var(_) | MirExprKind::VarLocal { .. }) {
-                    return Err(MirExecError::Runtime(
-                        "complex field assignment not supported".to_string(),
-                    ));
-                }
-                // Enforce record immutability at runtime.
-                if let Value::Struct { name: struct_name, .. } = self.assigned_object(object)? {
-                    let struct_name = struct_name.clone();
-                    if self.struct_defs.get(&struct_name).is_some_and(|sd| sd.is_record) {
-                        return Err(MirExecError::Runtime(format!(
-                            "cannot assign to field `{name}` of record `{struct_name}`: records are immutable",
-                        )));
-                    }
-                }
-                match self.assigned_object(object)? {
-                    Value::Struct { fields, .. } => {
-                        fields.insert(name.clone(), val);
-                        Ok(())
-                    }
-                    other => Err(MirExecError::Runtime(format!(
-                        "cannot assign field on {}",
-                        other.type_name()
-                    ))),
-                }
-            }
-            MirExprKind::Index { object, index } => {
-                let idx = self.eval_expr(index)?;
-                let idx = match idx {
-                    Value::Int(i) => i as usize,
-                    _ => return Err(MirExecError::Runtime("index must be Int".to_string())),
-                };
-                if !matches!(object.kind, MirExprKind::Var(_) | MirExprKind::VarLocal { .. }) {
-                    return Err(MirExecError::Runtime(
-                        "complex index assignment not supported".to_string(),
-                    ));
-                }
-                match self.assigned_object(object)? {
-                    Value::Array(arr) => {
-                        if idx >= arr.len() {
-                            return Err(MirExecError::Coded(
-                                cjc_diag::ErrorCode::E8001,
-                                format!(
-                                    "index {idx} out of bounds for array of length {}",
-                                    arr.len()
-                                ),
-                            ));
-                        }
-                        // Copies only if another handle to the array exists.
-                        Rc::make_mut(arr)[idx] = val;
-                        Ok(())
-                    }
-                    other => Err(MirExecError::Runtime(format!(
-                        "cannot index-assign on {}",
-                        other.type_name()
-                    ))),
-                }
+            MirExprKind::Field { .. } | MirExprKind::Index { .. } => {
+                let mut path = Path::new();
+                let root = self.place_steps(target, &mut path)?;
+                self.assign_part(root, &path, val)
             }
             _ => Err(MirExecError::Runtime(
                 "invalid assignment target".to_string(),

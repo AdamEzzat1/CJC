@@ -3211,6 +3211,31 @@ impl TypeChecker {
         );
     }
 
+    /// LH10: records are immutable, so no field of a record can be on the way to the written part.
+    fn check_no_record_written(&mut self, target: &Expr, span: Span) {
+        match &target.kind {
+            ExprKind::Index { object, .. } => self.check_no_record_written(object, span),
+            ExprKind::Field { object, name } => {
+                if let Type::Record(rt) = self.check_expr(object) {
+                    self.diagnostics.emit(
+                        Diagnostic::error(
+                            "E0160",
+                            format!(
+                                "cannot assign to field `{}` of record `{}`: records are immutable",
+                                name.name, rt.name
+                            ),
+                            to_diag_span(span),
+                        )
+                        .with_hint("consider using a struct instead of a record if you need mutability".to_string()),
+                    );
+                    return;
+                }
+                self.check_no_record_written(object, span);
+            }
+            _ => {}
+        }
+    }
+
     pub fn check_expr(&mut self, expr: &Expr) -> Type {
         match &expr.kind {
             ExprKind::IntLit(_) => Type::I64,
@@ -3474,23 +3499,7 @@ impl TypeChecker {
                         }
                     }
                 }
-                // LH10: Enforce record immutability — field assignment on records is a type error.
-                if let ExprKind::Field { object, name: field_name } = &target.kind {
-                    let obj_ty = self.check_expr(object);
-                    if let Type::Record(ref rt) = obj_ty {
-                        self.diagnostics.emit(
-                            Diagnostic::error(
-                                "E0160",
-                                format!(
-                                    "cannot assign to field `{}` of record `{}`: records are immutable",
-                                    field_name.name, rt.name
-                                ),
-                                to_diag_span(expr.span),
-                            )
-                            .with_hint("consider using a struct instead of a record if you need mutability".to_string()),
-                        );
-                    }
-                }
+                self.check_no_record_written(target, expr.span);
                 Type::Void
             }
             ExprKind::Pipe { left, right } => {
@@ -3712,6 +3721,7 @@ impl TypeChecker {
                 let vt = self.check_expr(value);
                 // Type-check the binary operation (target op value)
                 let _result_ty = self.check_binary_op(*op, &tt, &vt, expr.span);
+                self.check_no_record_written(target, expr.span);
                 // Check mutability like a regular assignment
                 if let ExprKind::Ident(id) = &target.kind {
                     if let Some((_ty, is_mut)) = self.env.lookup_var_entry(&id.name) {

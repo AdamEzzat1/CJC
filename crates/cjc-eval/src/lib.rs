@@ -42,6 +42,7 @@ use cjc_ast::{
 use cjc_data::{Column, CsvConfig, CsvReader, DataFrame, StreamingCsvProcessor, TidyView};
 use cjc_data::tidy_dispatch;
 use cjc_repro::Rng;
+use cjc_runtime::place::{self, Path, PlaceError, Step};
 use cjc_runtime::{GcHeap, Tensor, Value};
 use cjc_vizor::dispatch as vizor_dispatch;
 
@@ -1493,6 +1494,9 @@ impl Interpreter {
             }
 
             ExprKind::CompoundAssign { op, target, value } => {
+                if target.op_assign_computes_indices_first(value) {
+                    return self.eval_op_assign(*op, target, value);
+                }
                 let current = self.eval_expr(target)?;
                 let rhs = self.eval_expr(value)?;
                 let result = self.eval_binary_values(*op, current, rhs)?;
@@ -4477,7 +4481,11 @@ impl Interpreter {
 
     fn eval_field(&mut self, object: &Expr, field: &str) -> EvalResult {
         let obj = self.eval_expr(object)?;
-        match &obj {
+        Self::field_of(&obj, field)
+    }
+
+    fn field_of(obj: &Value, field: &str) -> EvalResult {
+        match obj {
             Value::Struct { fields, name, .. } => {
                 fields.get(field).cloned().ok_or_else(|| {
                     EvalError::Runtime(format!("no field `{field}` on struct `{name}`"))
@@ -4531,8 +4539,11 @@ impl Interpreter {
     fn eval_index(&mut self, object: &Expr, index: &Expr) -> EvalResult {
         let obj = self.eval_expr(object)?;
         let idx = self.eval_expr(index)?;
+        Self::element_of(&obj, &idx)
+    }
 
-        match (&obj, &idx) {
+    fn element_of(obj: &Value, idx: &Value) -> EvalResult {
+        match (obj, idx) {
             (Value::Array(arr), Value::Int(i)) => {
                 let i = *i as usize;
                 arr.get(i).cloned().ok_or_else(|| {
@@ -4591,73 +4602,105 @@ impl Interpreter {
 
     // -- Assignment ---------------------------------------------------------
 
-    /// The variable that `x[i] = ..` or `x.f = ..` writes to, in place. A clone here would be a
-    /// second handle, and copy-on-write would then copy the whole value on every write.
-    fn assigned_object(&mut self, name: &str) -> Result<&mut Value, EvalError> {
-        self.lookup_mut(name)
-            .ok_or_else(|| EvalError::Runtime(format!("undefined variable `{name}`")))
+    /// The variable that `target` is a part of. Evaluates the indices, from left to right.
+    fn place_steps<'e>(&mut self, target: &'e Expr, steps: &mut Path<'e>) -> Result<&'e str, EvalError> {
+        match &target.kind {
+            ExprKind::Ident(id) => Ok(&id.name),
+            ExprKind::Field { object, name } => {
+                let root = self.place_steps(object, steps)?;
+                steps.push(Step::Field(&name.name));
+                Ok(root)
+            }
+            ExprKind::Index { object, index } => {
+                let root = self.place_steps(object, steps)?;
+                let index = self.eval_expr(index)?;
+                steps.push(Self::index_step(&index)?);
+                Ok(root)
+            }
+            _ => Err(EvalError::Runtime("invalid assignment target".to_string())),
+        }
+    }
+
+    fn index_step(index: &Value) -> Result<Step<'static>, EvalError> {
+        match index {
+            Value::Int(i) => Ok(Step::Index(*i as usize)),
+            _ => Err(EvalError::Runtime("index must be Int".to_string())),
+        }
+    }
+
+    /// Writes in place. A clone of the variable would be a second handle, and copy-on-write would
+    /// then copy the whole value on every write.
+    fn assign_part(&mut self, root: &str, path: &Path, val: Value) -> Result<(), EvalError> {
+        // Not `lookup_mut`: that borrows `record_names` too.
+        let Some(root) = self.scopes.iter_mut().rev().find_map(|scope| scope.get_mut(root)) else {
+            return Err(EvalError::Runtime(format!("undefined variable `{root}`")));
+        };
+        place::assign(root, path, val, |name| self.record_names.contains(name)).map_err(|e| match e {
+            PlaceError::OutOfBounds(text) => EvalError::Coded(cjc_diag::ErrorCode::E8001, text),
+            PlaceError::Other(text) => EvalError::Runtime(text),
+        })
+    }
+
+    /// `target op= value` where the indices are computed once, before `value`. HIR does the same
+    /// with a `let` for each index.
+    fn eval_op_assign(&mut self, op: BinOp, target: &Expr, value: &Expr) -> EvalResult {
+        let Some((root, indices)) = target.place() else {
+            return Err(EvalError::Runtime("invalid assignment target".to_string()));
+        };
+        let indices = indices.into_iter().map(|i| self.eval_expr(i)).collect::<Result<Vec<_>, _>>()?;
+        let current = self.read_place(target, &mut indices.iter())?;
+        let rhs = self.eval_expr(value)?;
+        let result = self.eval_binary_values(op, current, rhs)?;
+        let mut path = Path::new();
+        let mut left = indices.iter();
+        Self::place_steps_at(target, &mut left, &mut path)?;
+        self.assign_part(&root.name, &path, result)?;
+        Ok(Value::Void)
+    }
+
+    /// The value at `target`, with the indices already computed.
+    fn read_place<'v>(&mut self, target: &Expr, indices: &mut impl Iterator<Item = &'v Value>) -> EvalResult {
+        match &target.kind {
+            ExprKind::Field { object, name } => {
+                let object = self.read_place(object, indices)?;
+                Self::field_of(&object, &name.name)
+            }
+            ExprKind::Index { object, .. } => {
+                let object = self.read_place(object, indices)?;
+                let index = indices.next().expect("one value for each index");
+                Self::element_of(&object, index)
+            }
+            _ => self.eval_expr(target),
+        }
+    }
+
+    /// As [`Self::place_steps`], with the indices already computed.
+    fn place_steps_at<'e, 'v>(
+        target: &'e Expr,
+        indices: &mut impl Iterator<Item = &'v Value>,
+        steps: &mut Path<'e>,
+    ) -> Result<(), EvalError> {
+        match &target.kind {
+            ExprKind::Field { object, name } => {
+                Self::place_steps_at(object, indices, steps)?;
+                steps.push(Step::Field(&name.name));
+            }
+            ExprKind::Index { object, .. } => {
+                Self::place_steps_at(object, indices, steps)?;
+                steps.push(Self::index_step(indices.next().expect("one value for each index"))?);
+            }
+            _ => {}
+        }
+        Ok(())
     }
 
     fn exec_assign(&mut self, target: &Expr, val: Value) -> Result<(), EvalError> {
         match &target.kind {
             ExprKind::Ident(id) => self.assign(&id.name, val),
-            ExprKind::Field { object, name } => {
-                // Field assignment on a struct (rejected for records).
-                let ExprKind::Ident(obj) = &object.kind else {
-                    return Err(EvalError::Runtime(
-                        "complex field assignment not supported".to_string(),
-                    ));
-                };
-                // Enforce record immutability at runtime.
-                if let Some(Value::Struct { name: struct_name, .. }) = self.lookup(&obj.name) {
-                    if self.record_names.contains(struct_name.as_str()) {
-                        return Err(EvalError::Runtime(format!(
-                            "cannot assign to field `{}` of record `{struct_name}`: records are immutable",
-                            name.name
-                        )));
-                    }
-                }
-                match self.assigned_object(&obj.name)? {
-                    Value::Struct { fields, .. } => {
-                        fields.insert(name.name.clone(), val);
-                        Ok(())
-                    }
-                    other => Err(EvalError::Runtime(format!(
-                        "cannot assign field on {}",
-                        other.type_name()
-                    ))),
-                }
-            }
-            ExprKind::Index { object, index } => {
-                let ExprKind::Ident(obj) = &object.kind else {
-                    return Err(EvalError::Runtime(
-                        "complex index assignment not supported".to_string(),
-                    ));
-                };
-                let idx = match self.eval_expr(index)? {
-                    Value::Int(i) => i as usize,
-                    _ => return Err(EvalError::Runtime("index must be Int".to_string())),
-                };
-                match self.assigned_object(&obj.name)? {
-                    Value::Array(arr) => {
-                        if idx >= arr.len() {
-                            return Err(EvalError::Coded(
-                                cjc_diag::ErrorCode::E8001,
-                                format!(
-                                    "index {idx} out of bounds for array of length {}",
-                                    arr.len()
-                                ),
-                            ));
-                        }
-                        // Copies only if another handle to the array exists.
-                        Rc::make_mut(arr)[idx] = val;
-                        Ok(())
-                    }
-                    other => Err(EvalError::Runtime(format!(
-                        "cannot index-assign on {}",
-                        other.type_name()
-                    ))),
-                }
+            ExprKind::Field { .. } | ExprKind::Index { .. } => {
+                let mut path = Path::new();
+                let root = self.place_steps(target, &mut path)?;
+                self.assign_part(root, &path, val)
             }
             _ => Err(EvalError::Runtime(
                 "invalid assignment target".to_string(),
