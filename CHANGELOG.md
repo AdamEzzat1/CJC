@@ -15,6 +15,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Changed
 
+#### Loops and f-strings in the MIR executor
+- **Wrong results fixed:** `for x in array` called the program's own `len` if there was one, and `f"{x}"` its own `to_string`.
+- `for x in value` with a string, tuple or number gives the same error as in `cjc-eval`. An empty string or tuple used to run zero times.
+
 #### Which variable a name means
 - **Wrong results fixed in `cjc-eval`** (the default of `cjcl run`): a function could read and overwrite the local variables of the function that called it. It sees its own and the top-level ones now, as in MIR.
 - A local variable that holds a function wins over a builtin of that name, in both executors. If it holds something else, the builtin is called.

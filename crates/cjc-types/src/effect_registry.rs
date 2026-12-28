@@ -147,6 +147,7 @@ pub fn builtin_effects() -> BTreeMap<&'static str, EffectSet> {
     // Collection queries — no allocation, deterministic
     // -----------------------------------------------------------------
     m.insert("len", pure);
+    m.insert("for len", pure);
 
     // -----------------------------------------------------------------
     // Collection mutations — allocates new collection

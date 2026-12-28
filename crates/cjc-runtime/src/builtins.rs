@@ -864,6 +864,14 @@ pub fn dispatch_builtin(name: &str, args: &[Value]) -> Result<Option<Value>, Str
                 other => Err(format!("len not supported for {}", other.type_name())),
             }
         }
+        // How often `for x in value` runs. `cjc-hir` makes this call; the space keeps the name apart
+        // from every function that a program can define.
+        "for len" => match args {
+            [Value::Array(arr)] => Ok(Some(Value::Int(arr.len() as i64))),
+            [Value::Tensor(t)] => Ok(Some(Value::Int(t.len() as i64))),
+            [other] => Err(format!("for-in expression must be an Array, got {}", other.type_name())),
+            _ => Err("`for len` requires exactly 1 argument".into()),
+        },
         "push" => {
             let arr = check_push(args)?;
             Ok(Some(array_push_rc(Rc::clone(arr), args[1].clone())))

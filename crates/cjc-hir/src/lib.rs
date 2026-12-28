@@ -1260,11 +1260,11 @@ impl AstLowering {
             hir_id: let_arr_id,
         };
 
-        // let __for_len_N = len(__for_arr_N);
+        // let __for_len_N = `for len`(__for_arr_N); no program can define a function with a space
         let len_call = HirExpr {
             kind: HirExprKind::Call {
                 callee: Box::new(HirExpr {
-                    kind: HirExprKind::Var("len".to_string()),
+                    kind: HirExprKind::Var("for len".to_string()),
                     hir_id: self.fresh_id(),
                 }),
                 args: vec![HirExpr {
@@ -1531,14 +1531,14 @@ impl AstLowering {
                         });
                     }
                     if let Some(e) = interp {
-                        // Wrap the interpolated expr in a to_string() call
+                        // `e as String`; a `to_string` could be the program's own function
                         let inner = self.lower_expr(e);
                         parts.push(HirExpr {
                             hir_id: self.fresh_id(),
                             kind: HirExprKind::Call {
                                 callee: Box::new(HirExpr {
                                     hir_id: self.fresh_id(),
-                                    kind: HirExprKind::Var("to_string".to_string()),
+                                    kind: HirExprKind::Var("as String".to_string()),
                                 }),
                                 args: vec![inner],
                             },

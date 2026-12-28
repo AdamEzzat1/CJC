@@ -2248,6 +2248,7 @@ impl MirExecutor {
             name,
             "print"
                 | "to_string"
+                | "for len"
                 | "Tensor.zeros"
                 | "Tensor.ones"
                 | "Tensor.randn"

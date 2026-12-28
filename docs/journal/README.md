@@ -104,3 +104,4 @@ not copied, and an interview version that serves as the answer key for the learn
 | [0095](0095-whose-mean.md) | A function of the main file no longer replaces a builtin inside a library | 2026-12-27 | C-120 |
 | [0096](0096-local-wins.md) | A local variable that holds a function wins over a builtin, in both executors | 2026-12-27 | C-121 |
 | [0097](0097-whose-x.md) | Wrong results fixed: in `cjc-eval` a function saw its caller's local variables | 2026-12-27 | C-122 |
+| [0098](0098-the-loop-that-called-you.md) | Wrong results fixed in MIR: loops and f-strings called the program's own `len` and `to_string` | 2026-12-28 | C-123 |

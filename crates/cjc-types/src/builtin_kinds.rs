@@ -85,6 +85,7 @@ pub const BUILTIN_RETURNS: &[(&str, Returns)] = &[
     ("expm1", Always(Float)),
     ("float", Always(Float)),
     ("floor", SameNumber),
+    ("for len", Always(Int)),
     ("hypot", Always(Float)),
     ("int", Always(Int)),
     ("isinf", Always(Bool)),
