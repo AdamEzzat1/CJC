@@ -1002,3 +1002,8 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **Verdict:** SUPPORTED (journal 0101, `tests/test_permutation_tests.rs`)
 - **As tested:** 40 random data sets per function as whole numbers and in 9 (mean) or 7 (correlation) other units, with the same random orders; `cjc-eval`, MIR and `--mir-opt` agree. Before the fix, 213 of 560 such pairs differed. All planted mistakes caught.
 - **Scope:** Trust level: Tested, for up to 9 values per sample. For a correlation, not when the values are more than about 1e5 times their spread. The p-value can be 0, because the observed order is not counted.
+
+### C-127 "The hash of a library function changes when, and only when, code that it can reach changes"
+- **Verdict:** SUPPORTED (journal 0102, `tests/test_pkg_hashes.rs`)
+- **As tested:** 180 random edits in 60 generated libraries with four styles of imports, against the graph that they were generated from. One edit in each of Bastion's 56 functions, against a search for words. The runtime hash is computed again with other code.
+- **Scope:** Trust level: Tested. "Only when" holds for functions. Types, constants and methods are followed by bare name, and code at the top of a file counts for every function, so those can change a hash without need. The runtime hash covers the sources of 28 crates, not the compiler, its flags or external crates such as rayon.

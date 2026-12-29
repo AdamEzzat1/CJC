@@ -483,10 +483,17 @@ pub fn resolve_file(root: &Path, import_path: &[String]) -> Result<PathBuf, Modu
 ///
 /// All internal state uses `BTreeMap`/`BTreeSet` for deterministic ordering.
 pub fn build_module_graph(entry_path: &Path) -> Result<ModuleGraph, ModuleError> {
-    let root = entry_path
-        .parent()
-        .unwrap_or_else(|| Path::new("."))
-        .to_path_buf();
+    let root = entry_path.parent().unwrap_or_else(|| Path::new("."));
+    module_graph(root, entry_path, None)
+}
+
+/// Like [`build_module_graph`], for a main program that is not a file. Its imports are searched
+/// in `root`.
+pub fn module_graph_of(root: &Path, program: &str) -> Result<ModuleGraph, ModuleError> {
+    module_graph(root, &root.join("main.cjcl"), Some(program))
+}
+
+fn module_graph(root: &Path, entry_path: &Path, program: Option<&str>) -> Result<ModuleGraph, ModuleError> {
 
     let mut modules = BTreeMap::new();
     let mut edges = BTreeMap::new();
@@ -501,10 +508,13 @@ pub fn build_module_graph(entry_path: &Path) -> Result<ModuleGraph, ModuleError>
 
     while let Some((mod_id, file_path, is_entry)) = queue.pop() {
         // Read and parse the source file
-        let source = std::fs::read_to_string(&file_path).map_err(|e| ModuleError::IoError {
-            path: file_path.clone(),
-            message: e.to_string(),
-        })?;
+        let source = match program {
+            Some(program) if is_entry => program.to_string(),
+            _ => std::fs::read_to_string(&file_path).map_err(|e| ModuleError::IoError {
+                path: file_path.clone(),
+                message: e.to_string(),
+            })?,
+        };
 
         let (tokens, _lex_diag) = cjc_lexer::Lexer::new(&source).tokenize();
         let (program, parse_diag) = cjc_parser::Parser::new(tokens).parse_program();
@@ -536,16 +546,16 @@ pub fn build_module_graph(entry_path: &Path) -> Result<ModuleGraph, ModuleError>
                 // `f` of module `m` (see `classify_import`).
                 if symbol.is_none()
                     && module_path.len() > 1
-                    && resolve_file(&root, &module_path).is_err()
+                    && resolve_file(root, &module_path).is_err()
                 {
                     let parent = module_path[..module_path.len() - 1].to_vec();
-                    if resolve_file(&root, &parent).is_ok() {
+                    if resolve_file(root, &parent).is_ok() {
                         symbol = module_path.pop();
                     }
                 }
 
                 // Resolve the file for the module portion
-                let resolved_module = match resolve_file(&root, &module_path) {
+                let resolved_module = match resolve_file(root, &module_path) {
                     Ok(resolved_path) => {
                         let dep_id = ModuleId::from_import_path(&module_path);
                         deps.insert(dep_id.clone());

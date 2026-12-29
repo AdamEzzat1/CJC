@@ -180,6 +180,8 @@ Question 4 changes a rule of your prompt, so please look at it in particular.
 
 **Changes while building A1:** package names use letters, digits and `_`, not the hyphens of ADR-0013, because `import my-lib` does not parse. `cjcl pkg check` compares the manifest with the files; `verify` keeps its name for the step that checks evidence. The tables `[[replay]]`, `[[dependency]]`, `[policy]` and `[[override]]` are errors until the step that uses them.
 
+**Changes while building A2:** the module resolver says which function a name means, so the hash also contains the resolved names: two swapped import aliases leave the text of a function equal but not its meaning. A file with code that runs at the import counts as a whole, for every function. `cjcl pkg check` also reports a `code_hash` in the manifest that is not that of the files. The file with the runtime hash for a released crate (`crates/cjc-cli/runtime_hash.txt`) is read, but nothing writes it yet; without it the hash is "unknown".
+
 ## 11. Found while writing this
 
 `rolling_cov` has the fault of BAS-2: it computes E[XY] - E[X]E[Y]. For `[1e8, 1e8+1, 1e8+2, 1e8+3]` against `[1e8, 1e8+2, 1e8+4, 1e8+6]` with a window of 3 it returns `[0, 2]`; without the offset, the right `[1.333, 1.333]`. `rolling_corr` and `rolling_beta` return `[0, NaN]` for the same input. The audit names only `rolling_var`. It fits with your fix of BAS-2.

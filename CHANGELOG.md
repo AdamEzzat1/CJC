@@ -156,6 +156,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 #### Library manifests
 - `cjcl pkg check FOLDER` compares a library's manifest `cjc.toml` with its `pub fn`s. The manifest names a trust level, the scope and the assumptions of each function. `lib/bastion` has one. The evidence for the levels is not checked yet.
+- `cjcl pkg hash [--write] FOLDER` gives each function a hash of its code with everything that it uses, and one hash for the Rust runtime. `cjcl pkg check` reports functions that changed since their hash was written.
 
 #### Quantum: OpenQASM 2.0 import and export
 - `q_to_qasm(circuit)` returns OpenQASM 2.0 text. `q_from_qasm(text[, "pure"])` parses it into a circuit. Both work on both backends and in both executors.

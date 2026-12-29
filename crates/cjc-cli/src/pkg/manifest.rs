@@ -3,7 +3,7 @@
 //! The reader is strict: a key or table that it does not know is an error. A misspelled
 //! `assumptions` that is ignored would make a label claim too much.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use crate::toml_min::{self, TomlTable, TomlValue};
@@ -57,7 +57,7 @@ pub struct Export {
     pub scope: String,
     /// What the level depends on.
     pub assumptions: Vec<String>,
-    /// `sha256:` and 64 hex digits; `None` until step A2 writes it.
+    /// `sha256:` and 64 hex digits, written by `cjcl pkg hash --write`.
     pub code_hash: Option<String>,
     /// Files below the package's folder.
     pub certificates: Vec<String>,
@@ -172,6 +172,38 @@ impl Manifest {
             exports.push(export);
         }
         Ok(Manifest { name, version, exports })
+    }
+}
+
+/// The text of a manifest with new code hashes. Comments and everything else stay as they are.
+pub fn with_hashes(text: &str, hashes: &BTreeMap<String, String>) -> Result<String, String> {
+    let mut wanted = Manifest::parse(text)?;
+    for export in &mut wanted.exports {
+        export.code_hash = hashes.get(&export.name).cloned();
+    }
+    let key = |line: &str| line.split_once('=').map(|(k, _)| k.trim().to_string());
+    let mut hashes = wanted.exports.iter().map(|e| e.code_hash.as_deref());
+    let mut hash = None;
+    let mut out = String::new();
+    for line in text.split_inclusive('\n') {
+        if line.trim_start().starts_with("[[export]]") {
+            hash = hashes.next().flatten();
+        }
+        if key(line).as_deref() == Some("code_hash") {
+            continue;
+        }
+        out += line;
+        if key(line).as_deref() == Some("determinism") {
+            if let Some(hash) = hash {
+                let end = if line.ends_with("\r\n") { "\r\n" } else { "\n" };
+                out += &format!("code_hash = \"{hash}\"{end}");
+            }
+        }
+    }
+    // The lines were edited without understanding TOML, so look at the result.
+    match Manifest::parse(&out) {
+        Ok(new) if new == wanted => Ok(out),
+        _ => Err("the manifest is written in a way that `--write` cannot change; add the hashes by hand".into()),
     }
 }
 
