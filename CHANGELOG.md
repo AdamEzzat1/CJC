@@ -15,6 +15,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Changed
 
+#### Bastion: permutation tests
+- **Wrong results fixed:** `permutation_test_mean` and `permutation_test_corr` lost ties by rounding, so the p-value could be far too small: 0.035 instead of 0.10 for `[0.1, 0.2, 0.3]` against `[0.4, 0.5, 0.6]`. P-values stay the same or become larger.
+- Data with NaN or infinity gives the p-value NaN. It gave 0.
+
 #### Loops over tensors
 - `for x in t` works in both executors for a tensor with one dimension; before, only in MIR. Tensors with another number of dimensions are an error in both.
 

@@ -107,3 +107,4 @@ not copied, and an interview version that serves as the answer key for the learn
 | [0098](0098-the-loop-that-called-you.md) | Wrong results fixed in MIR: loops and f-strings called the program's own `len` and `to_string` | 2026-12-28 | C-123 |
 | [0099](0099-loops-over-vectors.md) | `for x in t` works for tensors with one dimension in both executors | 2026-12-28 | C-124 |
 | [0100](0100-what-the-library-claims.md) | A manifest says how well each of Bastion's 56 functions is checked, and `cjcl pkg check` compares it with the files | 2026-12-28 | C-125 |
+| [0101](0101-ties-lost-by-rounding.md) | Wrong results fixed: Bastion's permutation tests lost ties by rounding, and p-values were too small | 2026-12-28 | C-126 |

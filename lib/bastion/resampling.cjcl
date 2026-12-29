@@ -118,7 +118,11 @@ pub fn jackknife_ci(xs: Any, conf: f64) -> Any {
 }
 
 // Permutation test for difference in means
-// Returns [observed_diff, p_value]
+// Returns [observed_diff, p_value]; the p-value is NaN if the difference is not a finite number.
+//
+// Orders that give the same difference must count, but rounding makes some of them a little
+// smaller: 0.1 + 0.5 and 0.2 + 0.4 are different numbers. `tol` is more than all roundings together
+// (n + 4 of them, each at most eps / 2 times the largest value, in both differences).
 pub fn permutation_test_mean(xs: Any, ys: Any, b: i64, seed: i64) -> Any {
     let nx = len(xs);
     let ny = len(ys);
@@ -138,6 +142,18 @@ pub fn permutation_test_mean(xs: Any, ys: Any, b: i64, seed: i64) -> Any {
         j = j + 1;
     }
 
+    if obs_diff - obs_diff != 0.0 {
+        return [obs_diff, 0.0 / 0.0];
+    }
+    let largest = 0.0;
+    let v = 0;
+    while v < n {
+        if abs(combined[v]) > largest {
+            largest = float(abs(combined[v]));
+        }
+        v = v + 1;
+    }
+    let tol = 2.220446049250313e-16 * float(n + 4) * largest;
     // Count permutations where |diff| >= |obs_diff|
     let count = 0;
     let p = 0;
@@ -156,7 +172,7 @@ pub fn permutation_test_mean(xs: Any, ys: Any, b: i64, seed: i64) -> Any {
             m = m + 1;
         }
         let perm_diff = sum_x / float(nx) - sum_y / float(ny);
-        if abs(perm_diff) >= abs(obs_diff) {
+        if abs(perm_diff) >= abs(obs_diff) - tol {
             count = count + 1;
         }
         p = p + 1;
@@ -166,10 +182,29 @@ pub fn permutation_test_mean(xs: Any, ys: Any, b: i64, seed: i64) -> Any {
 }
 
 // Permutation test for correlation
-// Returns [observed_cor, p_value]
+// Returns [observed_cor, p_value]; the p-value is NaN if the correlation is.
+//
+// `tol` as above. A rounding of a value matters more if the values are large compared with their
+// spread, so each side adds its largest value / its standard deviation.
 pub fn permutation_test_corr(xs: Any, ys: Any, b: i64, seed: i64) -> Any {
     let n = len(xs);
     let obs_r = cor(xs, ys);
+    if obs_r - obs_r != 0.0 {
+        return [obs_r, 0.0 / 0.0];
+    }
+    let largest_x = 0.0;
+    let largest_y = 0.0;
+    let v = 0;
+    while v < n {
+        if abs(xs[v]) > largest_x {
+            largest_x = float(abs(xs[v]));
+        }
+        if abs(ys[v]) > largest_y {
+            largest_y = float(abs(ys[v]));
+        }
+        v = v + 1;
+    }
+    let tol = 2.220446049250313e-16 * 12.0 * (largest_x / sd(xs) + largest_y / sd(ys));
 
     let count = 0;
     let p = 0;
@@ -183,7 +218,7 @@ pub fn permutation_test_corr(xs: Any, ys: Any, b: i64, seed: i64) -> Any {
             k = k + 1;
         }
         let perm_r = cor(xs, ys_perm);
-        if abs(perm_r) >= abs(obs_r) {
+        if abs(perm_r) >= abs(obs_r) - tol {
             count = count + 1;
         }
         p = p + 1;

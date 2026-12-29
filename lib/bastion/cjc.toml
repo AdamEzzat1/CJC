@@ -196,15 +196,15 @@ assumptions = ["2 values or more", "The mean is nearly normal"]
 name = "resampling.permutation_test_mean"
 trust = "Tested"
 determinism = "attested"
-scope = "[difference, share of b random orders with a difference at least as large]. The share can be 0: the observed order is not counted."
-assumptions = ["b >= 1", "Order i uses seed + i, so runs with near seeds share orders", "Known fault: equal differences can count as smaller by rounding, so the share can be far too small (0.035 instead of 0.10 for [0.1, 0.2, 0.3] against [0.4, 0.5, 0.6]); whole numbers are safe"]
+scope = "[difference, share of b random orders with a difference at least as large]. Differences that are equal up to rounding count as equal. The share can be 0: the observed order is not counted. NaN if the difference is not finite."
+assumptions = ["b >= 1", "Order i uses seed + i, so runs with near seeds share orders"]
 
 [[export]]
 name = "resampling.permutation_test_corr"
 trust = "Tested"
 determinism = "attested"
-scope = "[correlation, share of b random orders with one at least as large]. The share can be 0: the observed order is not counted."
-assumptions = ["b >= 1", "Order i uses seed + i, so runs with near seeds share orders", "Equal correlations can count as smaller by rounding, so the share can be too small"]
+scope = "[correlation, share of b random orders with one at least as large]. Correlations that are equal up to rounding count as equal. The share can be 0: the observed order is not counted. NaN if the correlation is not finite."
+assumptions = ["b >= 1", "Order i uses seed + i, so runs with near seeds share orders"]
 
 [[export]]
 name = "robust.trimmed_std"
