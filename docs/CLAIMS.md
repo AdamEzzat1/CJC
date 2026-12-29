@@ -992,3 +992,8 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **Verdict:** SUPPORTED (journal 0099, `tests/test_generated_calls.rs`)
 - **As tested:** arrays, 7 programs with tensors of one dimension, 4 tensors with other shapes, 8 other values; `cjc-eval`, MIR and `--mir-opt` agree. One function decides for both. All planted mistakes caught.
 - **Scope:** Trust level: Tested. `cjcl check` does not know the loop variable inside functions (E0106).
+
+### C-125 "Bastion's manifest lists every function that a program can call, and no other"
+- **Verdict:** SUPPORTED (journal 0100, `tests/test_pkg_manifest.rs`)
+- **As tested:** `cjcl pkg check lib/bastion`: 56 `pub fn`s, 56 entries. A missing, private or invented name is an error, and so is an unknown key. All planted mistakes caught.
+- **Scope:** Trust level: Tested. The claim is about the list. The levels, scopes and assumptions were written by reading and running each function; no tool checks them yet (steps A3 and A4).

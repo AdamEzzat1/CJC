@@ -39,3 +39,6 @@ pub mod abng;
 
 // Locke — evidence-aware analytics (cjcl locke …)
 pub mod locke;
+
+// Packages and their manifests (cjcl pkg …)
+pub mod pkg;

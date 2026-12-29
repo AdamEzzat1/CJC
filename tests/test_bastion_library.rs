@@ -436,7 +436,8 @@ fn every_function_has_a_reference_and_can_be_imported() {
         }
     }
     assert_eq!(shipped, tested);
-    let files = std::fs::read_dir(library()).unwrap().count();
+    let is_module = |f: &std::fs::DirEntry| f.path().extension().is_some_and(|e| e == "cjcl");
+    let files = std::fs::read_dir(library()).unwrap().filter(|f| is_module(f.as_ref().unwrap())).count();
     assert_eq!(files, MODULES.len() + 1, "MODULES and mod.cjcl cover every file");
 }
 

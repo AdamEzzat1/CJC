@@ -1,0 +1,403 @@
+# What Bastion claims about its functions. Format: docs/program/PHASE-A-DESIGN.md
+# Compare it with the files: cjcl pkg check lib/bastion
+#
+# "Tested" means here: tests/test_bastion_library.rs compares the function with numpy, scipy or
+# statsmodels on small inputs (tests/refs/bastion.txt), and both executors print the same bits.
+# It says nothing about large inputs, or about speed. Unless a scope says more, the arguments are
+# finite numbers; NaN and infinities were not tested as inputs.
+
+[package]
+name = "bastion"
+version = "0.1.0"
+
+[[export]]
+name = "descriptive.cummean"
+trust = "Tested"
+determinism = "attested"
+scope = "Mean of the first i values, for every i. The sum is a plain running sum."
+assumptions = []
+
+[[export]]
+name = "descriptive.pct_change"
+trust = "Tested"
+determinism = "attested"
+scope = "(x[i] - x[i-lag]) / x[i-lag] for i >= lag; NaN where x[i-lag] is 0. A fraction, not a percentage."
+assumptions = ["lag >= 0"]
+
+[[export]]
+name = "descriptive.ecdf"
+trust = "Tested"
+determinism = "attested"
+scope = "[sorted values, (i+1)/n]. Equal values keep one entry each."
+assumptions = []
+
+[[export]]
+name = "descriptive.quantile_bins"
+trust = "Tested"
+determinism = "attested"
+scope = "Bin 1 to k by floor(rank * k / (n+1)) + 1. Equal values share an average rank, so bins can be unequal or empty."
+assumptions = ["k >= 1"]
+
+[[export]]
+name = "dist.unif_pdf"
+trust = "Tested"
+determinism = "attested"
+scope = "Density of the uniform distribution on [a, b], both ends included."
+assumptions = ["a < b"]
+
+[[export]]
+name = "dist.unif_cdf"
+trust = "Tested"
+determinism = "attested"
+scope = "P(X <= x), uniform on [a, b]."
+assumptions = ["a < b"]
+
+[[export]]
+name = "dist.unif_ppf"
+trust = "Tested"
+determinism = "attested"
+scope = "a + q (b - a). q outside [0, 1] is not refused."
+assumptions = ["a < b", "0 <= q <= 1"]
+
+[[export]]
+name = "dist.exp_ppf"
+trust = "Tested"
+determinism = "attested"
+scope = "Quantile of the exponential distribution; NaN for q < 0, infinity for q >= 1."
+assumptions = ["rate > 0"]
+
+[[export]]
+name = "dist.norm_sf"
+trust = "Tested"
+determinism = "attested"
+scope = "P(X > x), standard normal; keeps its digits in the upper tail as far as the builtin normal_cdf does in the lower."
+assumptions = []
+
+[[export]]
+name = "dist.norm_logpdf"
+trust = "Tested"
+determinism = "attested"
+scope = "Log of the normal density."
+assumptions = ["sig > 0"]
+
+[[export]]
+name = "dist.norm_logsf"
+trust = "Tested"
+determinism = "attested"
+scope = "Log of P(X > x), normal. From z = 30 on a series with 4 terms."
+assumptions = ["sig > 0"]
+
+[[export]]
+name = "dist.norm_cdf_param"
+trust = "Tested"
+determinism = "attested"
+scope = "P(X <= x), normal with mean mu and standard deviation sig."
+assumptions = ["sig > 0"]
+
+[[export]]
+name = "dist.norm_pdf_param"
+trust = "Tested"
+determinism = "attested"
+scope = "Density, normal with mean mu and standard deviation sig."
+assumptions = ["sig > 0"]
+
+[[export]]
+name = "dist.norm_ppf_param"
+trust = "Tested"
+determinism = "attested"
+scope = "Quantile, normal with mean mu and standard deviation sig."
+assumptions = ["sig > 0", "0 < q < 1"]
+
+[[export]]
+name = "dist.lognorm_pdf"
+trust = "Tested"
+determinism = "attested"
+scope = "Density of exp(N(mu, sig)); 0 for x <= 0."
+assumptions = ["sig > 0"]
+
+[[export]]
+name = "dist.lognorm_cdf"
+trust = "Tested"
+determinism = "attested"
+scope = "P(X <= x) of exp(N(mu, sig)); 0 for x <= 0."
+assumptions = ["sig > 0"]
+
+[[export]]
+name = "infer.hedges_g"
+trust = "Tested"
+determinism = "attested"
+scope = "Cohen's d times the approximate correction 1 - 3/(4 df - 1); not the exact one with gamma functions."
+assumptions = ["Each sample has 2 values or more"]
+
+[[export]]
+name = "infer.mean_diff_ci"
+trust = "Tested"
+determinism = "attested"
+scope = "[difference, lower, upper] with Welch's degrees of freedom."
+assumptions = ["Independent samples, means nearly normal", "Each sample has 2 values or more, and they are not all equal"]
+
+[[export]]
+name = "infer.odds_ratio"
+trust = "Tested"
+determinism = "attested"
+scope = "[a d / (b c), lower, upper]; always 95%, with 1.96 and the log method. No correction for a cell of 0, which gives NaN."
+assumptions = ["All four counts > 0"]
+
+[[export]]
+name = "infer.rank_biserial"
+trust = "Tested"
+determinism = "attested"
+scope = "(pairs with x > y minus pairs with x < y) / all pairs. Takes time n * m."
+assumptions = ["No sample is empty"]
+
+[[export]]
+name = "infer.cliffs_delta"
+trust = "Tested"
+determinism = "attested"
+scope = "The same number as rank_biserial."
+assumptions = ["No sample is empty"]
+
+[[export]]
+name = "resampling.bootstrap_mean"
+trust = "Tested"
+determinism = "attested"
+scope = "Mean of the means of b resamples. An estimate that depends on the seed."
+assumptions = ["b >= 1", "Resample i uses seed + i, so runs with near seeds share draws"]
+
+[[export]]
+name = "resampling.bootstrap_ci"
+trust = "Tested"
+determinism = "attested"
+scope = "[mean, lower, upper], percentile method, no bias correction. An estimate that depends on the seed."
+assumptions = ["b >= 1", "Resample i uses seed + i, so runs with near seeds share draws"]
+
+[[export]]
+name = "resampling.bootstrap_se"
+trust = "Tested"
+determinism = "attested"
+scope = "Standard deviation of the means of b resamples. An estimate that depends on the seed."
+assumptions = ["b >= 2", "Resample i uses seed + i, so runs with near seeds share draws"]
+
+[[export]]
+name = "resampling.jackknife_mean"
+trust = "Tested"
+determinism = "attested"
+scope = "[mean, bias, standard error] of the mean, leaving out one value at a time. For a mean the bias is 0 except for rounding."
+assumptions = ["2 values or more"]
+
+[[export]]
+name = "resampling.jackknife_ci"
+trust = "Tested"
+determinism = "attested"
+scope = "[mean, lower, upper] with the normal quantile, not Student's t."
+assumptions = ["2 values or more", "The mean is nearly normal"]
+
+[[export]]
+name = "resampling.permutation_test_mean"
+trust = "Tested"
+determinism = "attested"
+scope = "[difference, share of b random orders with a difference at least as large]. The share can be 0: the observed order is not counted."
+assumptions = ["b >= 1", "Order i uses seed + i, so runs with near seeds share orders", "Known fault: equal differences can count as smaller by rounding, so the share can be far too small (0.035 instead of 0.10 for [0.1, 0.2, 0.3] against [0.4, 0.5, 0.6]); whole numbers are safe"]
+
+[[export]]
+name = "resampling.permutation_test_corr"
+trust = "Tested"
+determinism = "attested"
+scope = "[correlation, share of b random orders with one at least as large]. The share can be 0: the observed order is not counted."
+assumptions = ["b >= 1", "Order i uses seed + i, so runs with near seeds share orders", "Equal correlations can count as smaller by rounding, so the share can be too small"]
+
+[[export]]
+name = "robust.trimmed_std"
+trust = "Tested"
+determinism = "attested"
+scope = "Standard deviation (n-1) after floor(n * trim) values are cut from each end; 0 if nothing is left. Not corrected for the cut."
+assumptions = ["0 <= trim < 0.5"]
+
+[[export]]
+name = "robust.winsorized_mean"
+trust = "Tested"
+determinism = "attested"
+scope = "Mean after the lowest floor(n * lo_frac) and highest floor(n * hi_frac) values are moved to the next one."
+assumptions = ["lo_frac + hi_frac < 1", "Not empty"]
+
+[[export]]
+name = "robust.mad_std"
+trust = "Tested"
+determinism = "attested"
+scope = "Median absolute deviation times 1.4826."
+assumptions = ["1.4826 fits data that is normal except for outliers"]
+
+[[export]]
+name = "robust.biweight_midvariance"
+trust = "Tested"
+determinism = "attested"
+scope = "Biweight midvariance with c = 9 and a scale of 1.4826 MAD. 0 if the MAD is 0, even when the values differ."
+assumptions = ["Not empty"]
+
+[[export]]
+name = "robust.huber_location"
+trust = "Tested"
+determinism = "attested"
+scope = "Huber's estimate of location, starting at the median. Returns the last value after 50 steps without saying so."
+assumptions = ["c is in the units of the data, not in standard deviations", "c > 0"]
+
+[[export]]
+name = "rolling.rolling_var"
+trust = "Tested"
+determinism = "attested"
+scope = "Variance (division by w) of each window of w values; an empty result if w > n."
+assumptions = ["Known fault BAS-2: loses its digits when the values are large compared with their spread (for values near 1e8 it can be wrong in every digit)"]
+
+[[export]]
+name = "rolling.rolling_std"
+trust = "Tested"
+determinism = "attested"
+scope = "Square root of rolling_var."
+assumptions = ["Known fault BAS-2: loses its digits when the values are large compared with their spread (for values near 1e8 it can be wrong in every digit)"]
+
+[[export]]
+name = "rolling.rolling_zscore"
+trust = "Tested"
+determinism = "attested"
+scope = "(last value of the window - its mean) / rolling_std; 0 where the deviation is 0."
+assumptions = ["Known fault BAS-2: loses its digits when the values are large compared with their spread (for values near 1e8 it can be wrong in every digit)"]
+
+[[export]]
+name = "rolling.rolling_cov"
+trust = "Tested"
+determinism = "attested"
+scope = "Covariance (division by w) of each window of w pairs."
+assumptions = ["xs and ys have the same length", "Known fault BAS-2: loses its digits when the values are large compared with their spread (for values near 1e8 it can be wrong in every digit)"]
+
+[[export]]
+name = "rolling.rolling_corr"
+trust = "Tested"
+determinism = "attested"
+scope = "rolling_cov / (rolling_std of xs times that of ys); NaN where a deviation is 0. Can leave [-1, 1] by rounding."
+assumptions = ["xs and ys have the same length", "Known fault BAS-2: loses its digits when the values are large compared with their spread (for values near 1e8 it can be wrong in every digit)"]
+
+[[export]]
+name = "rolling.rolling_beta"
+trust = "Tested"
+determinism = "attested"
+scope = "rolling_cov / rolling_var of xs; NaN where the variance is 0."
+assumptions = ["xs and ys have the same length", "Known fault BAS-2: loses its digits when the values are large compared with their spread (for values near 1e8 it can be wrong in every digit)"]
+
+[[export]]
+name = "transform.minmax_scale"
+trust = "Tested"
+determinism = "attested"
+scope = "(x - min) / (max - min); all 0 if the values are equal."
+assumptions = ["Not empty"]
+
+[[export]]
+name = "transform.demean"
+trust = "Tested"
+determinism = "attested"
+scope = "x - mean. The mean of the result is 0 except for rounding."
+assumptions = ["Not empty"]
+
+[[export]]
+name = "transform.standard_scale"
+trust = "Tested"
+determinism = "attested"
+scope = "The builtin z_score: (x - mean) / standard deviation."
+assumptions = ["2 values or more, not all equal"]
+
+[[export]]
+name = "transform.log_transform"
+trust = "Tested"
+determinism = "attested"
+scope = "Natural logarithm; NaN for values <= 0."
+assumptions = []
+
+[[export]]
+name = "transform.rank_transform"
+trust = "Tested"
+determinism = "attested"
+scope = "The builtin rank; equal values share their average rank."
+assumptions = []
+
+[[export]]
+name = "transform.boxcox"
+trust = "Tested"
+determinism = "attested"
+scope = "(x^lambda - 1) / lambda, or log(x) for lambda = 0. Loses digits for a lambda near 0 that is not 0."
+assumptions = ["All values > 0"]
+
+[[export]]
+name = "tsa.acovf"
+trust = "Tested"
+determinism = "attested"
+scope = "Autocovariance for lags 0 to nlags, divided by n for every lag: the biased estimate, although the comment in the file says unbiased. 0 for a lag of n or more."
+assumptions = []
+
+[[export]]
+name = "tsa.pacf"
+trust = "Tested"
+determinism = "attested"
+scope = "Partial autocorrelation by Levinson-Durbin from the builtin acf; the first entry is 1. If all values are equal, the others are 0."
+assumptions = ["nlags < n"]
+
+[[export]]
+name = "tsa.ccf"
+trust = "Tested"
+determinism = "attested"
+scope = "Cross-correlation for lags -nlags to nlags. Divides by n but uses standard deviations with n-1, so a series with itself gives (n-1)/n at lag 0, not 1."
+assumptions = ["xs and ys have the same length"]
+
+[[export]]
+name = "tsa.acf_with_ci"
+trust = "Tested"
+determinism = "attested"
+scope = "[acf, 1.96 / sqrt(n)]. The band is the 95% one for white noise, the same for every lag."
+assumptions = ["n is large"]
+
+[[export]]
+name = "tsa.durbin_watson"
+trust = "Tested"
+determinism = "attested"
+scope = "Sum of squared steps / sum of squares; NaN for fewer than 2 values or all 0. Gives no p-value."
+assumptions = []
+
+[[export]]
+name = "tsa.spectral_entropy"
+trust = "Tested"
+determinism = "attested"
+scope = "Entropy of psd / sum(psd), divided by log(n), so between 0 and 1."
+assumptions = ["psd has no negative values"]
+
+[[export]]
+name = "tsa.dominant_frequency"
+trust = "Tested"
+determinism = "attested"
+scope = "The frequency of the largest psd value, the first one if several are equal."
+assumptions = ["freqs and psd have the same length, not 0"]
+
+[[export]]
+name = "tsa.spectral_flatness"
+trust = "Tested"
+determinism = "attested"
+scope = "Geometric mean / arithmetic mean; 0 if any value is <= 0."
+assumptions = ["psd has no negative values", "Not empty"]
+
+[[export]]
+name = "tsa.band_power"
+trust = "Tested"
+determinism = "attested"
+scope = "Plain sum of psd where f1 <= freq <= f2; not an integral over frequency."
+assumptions = ["freqs and psd have the same length"]
+
+[[export]]
+name = "tsa.rolling_autocorr"
+trust = "Tested"
+determinism = "attested"
+scope = "Autocorrelation at lag k of each window of w values, by the builtin acf; 0 for a window of equal values."
+assumptions = ["0 <= k < w"]
+
+[[export]]
+name = "tsa.fractional_diff"
+trust = "Tested"
+determinism = "attested"
+scope = "(1-B)^d with weights cut at the first one below thresh; the result has n - (number of weights) + 1 values."
+assumptions = ["thresh > 0"]

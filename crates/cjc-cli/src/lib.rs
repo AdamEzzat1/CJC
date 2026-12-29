@@ -28,6 +28,7 @@ pub mod formats;
 pub mod highlight;
 pub mod line_editor;
 pub mod output;
+pub mod pkg;
 pub mod table;
 pub mod toml_min;
 
@@ -80,6 +81,7 @@ enum Command {
     // Phase 0.4 Track A — ABNG CLI surface
     Abng,
     Locke,
+    Pkg,
 }
 
 /// Output format for `cjc run` and `cjc eval`.
@@ -169,6 +171,7 @@ const KNOWN_COMMANDS: &[&str] = &[
     "emit", "explain", "gc", "nogc", "audit", "precision", "lock", "parity", "test", "ci",
     "abng",
     "locke",
+    "pkg",
 ];
 
 impl Config {
@@ -177,7 +180,7 @@ impl Config {
         "view", "proof", "flow", "patch", "seek", "drift", "forge",
         "inspect", "schema", "check", "trace", "mem", "bench", "pack", "doctor",
         "emit", "explain", "gc", "nogc", "audit", "precision", "lock", "parity", "test", "ci",
-        "abng", "locke",
+        "abng", "locke", "pkg",
     ];
 
     /// Parse CLI arguments from `std::env::args()`. Exits on error.
@@ -249,6 +252,7 @@ impl Config {
                     "ci" => Command::Ci,
                     "abng" => Command::Abng,
                     "locke" => Command::Locke,
+                    "pkg" => Command::Pkg,
                     _ => unreachable!(),
                 };
                 return Config {
@@ -715,7 +719,7 @@ fn run_cli() {
         Command::Mem | Command::Bench | Command::Pack | Command::Doctor |
         Command::Emit | Command::Explain | Command::Gc | Command::Nogc |
         Command::Audit | Command::Precision | Command::Lock | Command::Parity |
-        Command::Test | Command::Ci | Command::Abng | Command::Locke => {
+        Command::Test | Command::Ci | Command::Abng | Command::Locke | Command::Pkg => {
             // Find the command name in args, pass everything after it
             let cmd_name = match config.command {
                 Command::View => "view",
@@ -745,6 +749,7 @@ fn run_cli() {
                 Command::Ci => "ci",
                 Command::Abng => "abng",
                 Command::Locke => "locke",
+                Command::Pkg => "pkg",
                 _ => unreachable!(),
             };
             let cmd_idx = all_args.iter().position(|a| a == cmd_name).unwrap_or(1);
@@ -782,6 +787,7 @@ fn run_cli() {
                     Command::Ci => commands::ci::print_help(),
                     Command::Abng => commands::abng::print_help(),
                     Command::Locke => commands::locke::print_help(),
+                    Command::Pkg => commands::pkg::print_help(),
                     _ => unreachable!(),
                 }
                 return;
@@ -815,6 +821,7 @@ fn run_cli() {
                 Command::Ci => commands::ci::run(&sub_args),
                 Command::Abng => commands::abng::run(&sub_args),
                 Command::Locke => commands::locke::run(&sub_args),
+                Command::Pkg => commands::pkg::run(&sub_args),
                 _ => unreachable!(),
             }
             return;

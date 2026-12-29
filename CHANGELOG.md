@@ -150,6 +150,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
+#### Library manifests
+- `cjcl pkg check FOLDER` compares a library's manifest `cjc.toml` with its `pub fn`s. The manifest names a trust level, the scope and the assumptions of each function. `lib/bastion` has one. The evidence for the levels is not checked yet.
+
 #### Quantum: OpenQASM 2.0 import and export
 - `q_to_qasm(circuit)` returns OpenQASM 2.0 text. `q_from_qasm(text[, "pure"])` parses it into a circuit. Both work on both backends and in both executors.
 - The accepted subset is the `qelib1` gates CJC simulates exactly: `h x y z s t rx ry rz cx CX cz swap ccx id`, plus `barrier`, `creg`, multiple `qreg`s (flattened in declaration order), whole-register broadcast, and trailing `measure`. Parameter expressions take `pi`, `+ - * / ^`, and `sin cos tan exp ln sqrt`, evaluated with `cjc_repro::dmath`.
