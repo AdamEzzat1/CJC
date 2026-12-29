@@ -68,16 +68,33 @@ fn the_programs_own_functions_are_still_called_by_name() {
 fn both_executors_refuse_the_same_values() {
     for (value, kind) in [("\"ab\"", "String"), ("\"\"", "String"), ("(1, 2)", "Tuple"), ("5", "Int"), ("2.5", "Float"), ("true", "Bool"), ("Some(1)", "Enum"), ("NA", "Na")] {
         let err = run(&format!("for x in {value} {{ print(x); }}")).unwrap_err();
-        assert!(err.contains(&format!("for-in expression must be an Array, got {kind}")), "{value}: {err}");
+        assert!(err.contains(&format!("for-in expression must be an Array or a Tensor with one dimension, got {kind}")), "{value}: {err}");
     }
 }
 
-/// Only MIR runs these; `cjc-eval` refuses every tensor.
 #[test]
-fn mir_still_loops_over_vectors() {
-    let src = "fn len(a: Any) -> i64 { 1 } let mut s = 0.0; for x in Tensor.from_vec([1.0, 2.0, 4.0], [3]) { s = s * 10.0 + x; } print(s);";
-    let program = cjc_parser::parse_source(src).0;
-    assert_eq!(cjc_mir_exec::run_program_with_executor(&program, 1).unwrap().1.output, ["124"]);
+fn loops_over_vectors() {
+    for (src, want) in [
+        ("for x in Tensor.from_vec([1.0, -0.0, 4.5], [3]) { print(x); }", "1; -0; 4.5"),
+        ("for x in Tensor.zeros([0]) { print(x); } print(0);", "0"),
+        ("fn len(a: Any) -> i64 { 1 } let mut s = 0.0; for x in Tensor.from_vec([1.0, 2.0, 4.0], [3]) { s = s * 10.0 + x; } print(s);", "124"),
+        ("fn f(t: Any) -> Any { let mut s = 0.0; for x in t { if x == 2.0 { continue; } if x > 3.0 { break; } s = s + x; } s } print(f(Tensor.from_vec([1.0, 2.0, 3.0, 4.0], [4])));", "4"),
+        // the loop goes over the tensor as it was at the start
+        ("let mut t = Tensor.from_vec([1.0, 2.0], [2]); for x in t { t = Tensor.zeros([5]); print(x); } print(t.len());", "1; 2; 5"),
+        // a vector made from part of a matrix, and one from a calculation
+        ("let m = Tensor.from_vec([1.0, 2.0, 3.0, 4.0], [2, 2]).transpose(); for x in m.reshape([4]) { print(x); }", "1; 3; 2; 4"),
+        ("let t = Tensor.from_vec([1.0, 2.0], [2]); for x in t + t { print(x); }", "2; 4"),
+    ] {
+        assert_eq!(run(src).as_deref(), Ok(want), "{src}");
+    }
+}
+
+#[test]
+fn both_executors_refuse_other_tensors() {
+    for (value, n) in [("Tensor.zeros([2, 2])", 2), ("Tensor.zeros([0, 3])", 2), ("Tensor.zeros([1, 1, 1])", 3), ("Tensor.zeros([])", 0)] {
+        let err = run(&format!("for x in {value} {{ print(x); }}")).unwrap_err();
+        assert!(err.contains(&format!("or a Tensor with one dimension, got a Tensor with {n} dimensions")), "{value}: {err}");
+    }
 }
 
 #[test]

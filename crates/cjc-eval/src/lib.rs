@@ -1154,14 +1154,11 @@ impl Interpreter {
             }
             ForIter::Expr(expr) => {
                 let collection = self.eval_expr(expr)?;
+                cjc_runtime::builtins::for_len(&collection).map_err(EvalError::Runtime)?;
                 let items: Vec<Value> = match &collection {
                     Value::Array(arr) => (**arr).clone(),
-                    other => {
-                        return Err(EvalError::Runtime(format!(
-                            "for-in expression must be an Array, got {}",
-                            other.type_name()
-                        )));
-                    }
+                    Value::Tensor(t) => t.to_vec().into_iter().map(Value::Float).collect(),
+                    other => unreachable!("`for_len` accepted {}", other.type_name()),
                 };
                 for item in items {
                     self.push_scope();

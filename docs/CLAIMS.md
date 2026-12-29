@@ -986,4 +986,9 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 ### C-123 "Loops and f-strings do not call functions of the program"
 - **Verdict:** SUPPORTED (journal 0098, `tests/test_generated_calls.rs`)
 - **As tested:** six ways to have an own `len` or `to_string`, with several loops, f-strings and wrong results: 120 programs; `cjc-eval`, MIR and `--mir-opt` agree. All planted mistakes caught.
-- **Scope:** Trust level: Tested. MIR still accepts loops over tensors with one dimension; `cjc-eval` refuses them.
+- **Scope:** Trust level: Tested. Loops over tensors: C-124.
+
+### C-124 "Both executors loop over the same values"
+- **Verdict:** SUPPORTED (journal 0099, `tests/test_generated_calls.rs`)
+- **As tested:** arrays, 7 programs with tensors of one dimension, 4 tensors with other shapes, 8 other values; `cjc-eval`, MIR and `--mir-opt` agree. One function decides for both. All planted mistakes caught.
+- **Scope:** Trust level: Tested. `cjcl check` does not know the loop variable inside functions (E0106).

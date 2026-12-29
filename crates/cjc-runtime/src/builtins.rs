@@ -424,6 +424,18 @@ pub fn compile_regex(caller: &str, pattern: &str, flags: &str) -> Result<cjc_reg
     cjc_regex::Regex::new(pattern, flags).map_err(|e| format!("{caller}: {e}"))
 }
 
+/// How often `for x in value` runs; both executors ask this. Arrays and tensors with one dimension
+/// can be looped over.
+pub fn for_len(value: &Value) -> Result<usize, String> {
+    let got = match value {
+        Value::Array(arr) => return Ok(arr.len()),
+        Value::Tensor(t) if t.ndim() == 1 => return Ok(t.len()),
+        Value::Tensor(t) => format!("a Tensor with {} dimensions", t.ndim()),
+        other => other.type_name().to_string(),
+    };
+    Err(format!("for-in expression must be an Array or a Tensor with one dimension, got {got}"))
+}
+
 /// Dispatch a stateless builtin function by name.
 /// Returns `Ok(Some(value))` if handled, `Ok(None)` if not a known builtin.
 pub fn dispatch_builtin(name: &str, args: &[Value]) -> Result<Option<Value>, String> {
@@ -867,9 +879,7 @@ pub fn dispatch_builtin(name: &str, args: &[Value]) -> Result<Option<Value>, Str
         // How often `for x in value` runs. `cjc-hir` makes this call; the space keeps the name apart
         // from every function that a program can define.
         "for len" => match args {
-            [Value::Array(arr)] => Ok(Some(Value::Int(arr.len() as i64))),
-            [Value::Tensor(t)] => Ok(Some(Value::Int(t.len() as i64))),
-            [other] => Err(format!("for-in expression must be an Array, got {}", other.type_name())),
+            [value] => for_len(value).map(|n| Some(Value::Int(n as i64))),
             _ => Err("`for len` requires exactly 1 argument".into()),
         },
         "push" => {

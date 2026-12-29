@@ -15,6 +15,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Changed
 
+#### Loops over tensors
+- `for x in t` works in both executors for a tensor with one dimension; before, only in MIR. Tensors with another number of dimensions are an error in both.
+
 #### Loops and f-strings in the MIR executor
 - **Wrong results fixed:** `for x in array` called the program's own `len` if there was one, and `f"{x}"` its own `to_string`.
 - `for x in value` with a string, tuple or number gives the same error as in `cjc-eval`. An empty string or tuple used to run zero times.
