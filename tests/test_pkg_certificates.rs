@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use cjc_cli::pkg::attest;
+use cjc_cli::pkg::{attest, references};
 use cjc_cli::pkg::certificate::{now, read_all, supports, Certificate, Kind};
 use cjc_cli::pkg::exports::{find, open};
 use cjc_cli::pkg::hashes::{runtime_hash, text_hash};
@@ -63,6 +63,17 @@ fn every_executor_is_compared() {
         assert_eq!(attest::agree(runs).unwrap_err(), format!("cjc-eval and {way} disagree, line 1: `2` and `3`"));
     }
     assert!(attest::agree(Vec::new()).is_err());
+}
+
+/// No program is known whose result depends on the number of threads, so this one is invented.
+#[test]
+fn one_and_eight_threads_are_compared() {
+    let e = attest::same_with_threads(|threads| Ok(format!("same\n{threads}\n"))).unwrap_err();
+    assert_eq!(e, "1 and 8 threads disagree, line 2: `1` and `8`");
+    assert_eq!(attest::same_with_threads(|_| Ok("same\n".into())).unwrap(), "same\n");
+    let fails = |at: &'static str| move |threads: &str| if threads == at { Err(at.to_string()) } else { Ok(String::new()) };
+    assert_eq!(attest::same_with_threads(fails("1")).unwrap_err(), "1");
+    assert_eq!(attest::same_with_threads(fails("8")).unwrap_err(), "8");
 }
 
 #[test]
@@ -174,6 +185,10 @@ fn mistakes_in_a_certificate_are_errors() {
         ("certs/attest.cjcl", "../other/a.cjcl", "is not a path below"),
         ("certs/attest.cjcl", "/etc/passwd", "is not a path below"),
         ("certs/attest.cjcl", "C:/a.cjcl", "is not a path below"),
+        ("[[function]]", "theorems = [\"a\"]\n[[function]]", "`lean` has `theorems`, and no other has"),
+        ("\"parity\"", "\"lean\"", "`lean` has `theorems`, and no other has"),
+        ("\"parity\"", "\"lean\"\ntheorems = [\"a] do x\"]", "`a] do x` is not a name of a theorem"),
+        ("\"parity\"", "\"lean\"\ntheorems = [\"a..b\"]", "`a..b` is not a name of a theorem"),
         ("[certificate]", "[certificat]", "unknown table `[certificat]`"),
         ("[[function]]", "[[functions]]", "unknown table `[[functions]]`"),
         ("[certificate]", "x = 1\n[certificate]", "before the first table"),
@@ -215,18 +230,21 @@ fn levels_need_their_evidence() {
 }
 
 /// The recorded result holds on every platform. If a change of the runtime changes these bits on
-/// purpose, run `cjcl pkg attest --write lib/bastion`.
+/// purpose, run `cjcl pkg verify --write lib/bastion`.
 #[test]
 fn bastion_prints_the_recorded_bits() {
     let package = open(&bastion()).unwrap();
     let output = attest::run(&bastion(), &package).unwrap();
-    let calls = include_str!("refs/bastion.txt").lines().count();
+    let calls = include_str!("../lib/bastion/certs/references.txt").lines().count();
     assert_eq!(output.len(), calls + 1);
     let certificates: BTreeMap<String, Certificate> = read_all(&bastion(), &package).unwrap();
-    assert_eq!(certificates.len(), 2);
+    let references = references::run(&bastion(), &package, "certs/references.txt").unwrap();
+    assert_eq!(references.len(), calls);
+    assert_eq!(certificates.values().map(|c| c.kind).collect::<Vec<_>>(), [Kind::Parity, Kind::Replay, Kind::Tests]);
     for (path, c) in &certificates {
-        assert_eq!(c.result_hash, text_hash(&(output.join("\n") + "\n")), "{path}");
-        assert_eq!(c.functions, package.hashes, "{path}: run `cjcl pkg attest --write lib/bastion`");
+        let lines = if c.kind == Kind::Tests { &references } else { &output };
+        assert_eq!(c.result_hash, text_hash(&(lines.join("\n") + "\n")), "{path}");
+        assert_eq!(c.functions, package.hashes, "{path}: run `cjcl pkg verify --write lib/bastion`");
         let program = std::fs::read_to_string(bastion().join(&c.evidence)).unwrap();
         assert_eq!(c.evidence_hash, text_hash(&program), "{path}");
     }

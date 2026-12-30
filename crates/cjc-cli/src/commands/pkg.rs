@@ -7,7 +7,8 @@ use std::process;
 use crate::pkg::exports::{self, Package};
 use crate::pkg::certificate::{self, Certificate, Kind};
 use crate::pkg::manifest::Trust;
-use crate::pkg::{attest, hashes, manifest};
+use crate::pkg::verify::{self, Finding};
+use crate::pkg::{attest, hashes, manifest, references};
 
 pub fn print_help() {
     eprintln!("cjcl pkg: what a library claims about its functions");
@@ -16,40 +17,73 @@ pub fn print_help() {
     eprintln!("       cjcl pkg hash [--write] [FOLDER]");
     eprintln!("       cjcl pkg attest [--write] [FOLDER]");
     eprintln!("       cjcl pkg trust [FOLDER]");
+    eprintln!("       cjcl pkg verify [--write] [--no-cache] [FOLDER]");
     eprintln!();
     eprintln!("  check   compare the manifest `cjc.toml` with the library's files (default: this folder)");
     eprintln!("  hash    print a hash of each function's code, with all that it calls, and of the runtime;");
     eprintln!("          --write puts the code hashes into the manifest");
     eprintln!("  attest  run `certs/attest.cjcl` in both executors, with and without the optimizer, with 1 and");
     eprintln!("          8 threads, and compare; --write records the result in certs/parity.toml and replay.toml");
-    eprintln!("  trust   what each level is worth, now that the code may have changed");
+    eprintln!("  trust   what each level is worth, now that the code may have changed; compares only hashes");
+    eprintln!("  verify  the same, but runs the evidence of every certificate again. A tool that is not here is");
+    eprintln!("          reported, and its certificate does not count. --write puts new hashes into the");
+    eprintln!("          certificates whose evidence holds; --no-cache repeats what passed earlier here");
     eprintln!();
-    eprintln!("The trust levels are claims of the library's author. Nothing checks their evidence yet.");
+    eprintln!("verify runs the library's own programs and proofs. Look at a library from strangers first.");
+    eprintln!("Tools: Lean from elan or $CJC_LEAN, z3 and scholium from the PATH or $CJC_Z3 and $CJC_SCHOLIUM.");
 }
 
 pub fn run(args: &[String]) {
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
-    let (command, write, folder) = match words[..] {
-        [command @ ("hash" | "attest"), "--write"] => (command, true, "."),
-        [command @ ("hash" | "attest"), "--write", folder] => (command, true, folder),
-        [command] => (command, false, "."),
-        [command, folder] => (command, false, folder),
-        _ => ("", false, ""),
+    // For `verify`, which starts this program again.
+    if let ["tests-here", folder, evidence] = words[..] {
+        let folder = Path::new(folder);
+        finish(exports::open(folder).and_then(|package| {
+            let lines = references::run(folder, &package, evidence)?;
+            Ok((attest::child_text(&lines), true))
+        }));
+        return;
+    }
+    // Options stand between the command and the folder.
+    let (command, rest) = words.split_first().map_or(("", &[][..]), |(command, rest)| (*command, rest));
+    let (options, rest) = rest.split_at(rest.iter().take_while(|w| w.starts_with("--")).count());
+    let folder = match rest[..] {
+        [] => ".",
+        [folder] => folder,
+        _ => "-",
     };
-    if !["check", "hash", "attest", "attest-here", "trust"].contains(&command) || folder.starts_with('-') {
+    let known: &[&str] = match command {
+        "hash" | "attest" => &["--write"],
+        "verify" => &["--write", "--no-cache"],
+        "check" | "attest-here" | "trust" => &[],
+        _ => {
+            print_help();
+            process::exit(2);
+        }
+    };
+    if folder.starts_with('-') || options.iter().any(|o| !known.contains(o)) {
         print_help();
         process::exit(2);
     }
+    let write = options.contains(&"--write");
     let folder = Path::new(folder);
-    let result = exports::open(folder).and_then(|package| match (command, write) {
+    finish(exports::open(folder).and_then(|package| match (command, write) {
         ("check", _) => Ok((report(&package), package.problems.is_empty() && package.changed().is_empty())),
         ("attest", _) => attest_with_threads(folder, &package, write).map(|text| (text, true)),
         // For `attest`, which starts this program with different numbers of threads.
-        ("attest-here", _) => attest::run(folder, &package).map(|lines| (format!("{RESULT}{}\n", lines.join("\n")), true)),
-        ("trust", _) => certificate::worth(folder, &package).map(|levels| trust_report(&levels)),
+        ("attest-here", _) => attest::run(folder, &package).map(|lines| (attest::child_text(&lines), true)),
+        ("trust", _) => {
+            let certificates = certificate::read_all(folder, &package)?;
+            let now = certificate::now(folder, &package, &certificates)?;
+            Ok(trust_report(&certificate::worth(&package, &now, &certificates)))
+        }
+        ("verify", _) => verify_report(folder, &package, write, !options.contains(&"--no-cache")),
         (_, false) => Ok((hash_report(&package), true)),
         (_, true) => write_hashes(folder, &package).map(|text| (text, true)),
-    });
+    }));
+}
+
+fn finish(result: Result<(String, bool), String>) {
     match result {
         Ok((text, fine)) => {
             print!("{text}");
@@ -74,8 +108,6 @@ pub fn hash_report(package: &Package) -> String {
     out
 }
 
-/// Before the result in the output of `attest-here`.
-const RESULT: &str = "==== result of attest ====\n";
 const PARITY: &str = "certs/parity.toml";
 const REPLAY: &str = "certs/replay.toml";
 
@@ -83,32 +115,7 @@ fn attest_with_threads(folder: &Path, package: &Package, write: bool) -> Result<
     if let Some(problem) = package.problems.first() {
         return Err(problem.clone());
     }
-    let exe = std::env::current_exe().map_err(|e| format!("cannot start cjcl again: {e}"))?;
-    let run = |threads: &str| -> Result<String, String> {
-        let result = process::Command::new(&exe)
-            .args(["pkg", "attest-here"])
-            .arg(folder)
-            .env("RAYON_NUM_THREADS", threads)
-            .output()
-            .map_err(|e| format!("cannot start cjcl again: {e}"))?;
-        match result.status.success() {
-            // The executors print while they run; the result follows once more after `RESULT`.
-            true => match String::from_utf8_lossy(&result.stdout).rsplit_once(RESULT) {
-                Some((_, text)) => Ok(text.to_string()),
-                None => Err(format!("with {threads} threads: no result")),
-            },
-            false => {
-                let text = String::from_utf8_lossy(&result.stderr);
-                Err(format!("with {threads} threads: {}", text.trim().trim_start_matches("error: ")))
-            }
-        }
-    };
-    let (one, eight) = (run("1")?, run("8")?);
-    let lines = |text: &str| text.lines().map(str::to_string).collect::<Vec<_>>();
-    if let Some(difference) = attest::difference(&lines(&one), &lines(&eight)) {
-        return Err(format!("1 and 8 threads disagree, {difference}"));
-    }
-
+    let one = attest::with_threads(folder)?;
     let result_hash = hashes::text_hash(&one);
     let count = package.manifest.exports.len();
     let mut out = format!(
@@ -134,6 +141,7 @@ fn attest_with_threads(folder: &Path, package: &Package, write: bool) -> Result<
                 evidence: attest::PROGRAM.into(),
                 evidence_hash: hashes::text_hash(&program),
                 result_hash: result_hash.clone(),
+                theorems: Vec::new(),
             };
             std::fs::write(folder.join(path), certificate.text()).map_err(|e| format!("cannot write {path}: {e}"))?;
             out += &format!("written: {path}\n");
@@ -142,13 +150,49 @@ fn attest_with_threads(folder: &Path, package: &Package, write: bool) -> Result<
     Ok(out)
 }
 
+/// The text of `cjcl pkg verify`, and whether everything holds.
+fn verify_report(folder: &Path, package: &Package, write: bool, cached: bool) -> Result<(String, bool), String> {
+    if let Some(problem) = package.problems.first() {
+        return Err(problem.clone());
+    }
+    let cache = verify::cache_folder().filter(|_| cached);
+    let mut out = String::new();
+    if write {
+        let lines = verify::renew(folder, package, cache.as_deref())?;
+        out += &lines.iter().map(|line| format!("{line}\n")).collect::<String>();
+    }
+    let report = verify::verify(folder, package, cache.as_deref())?;
+    for (path, kind, finding) in &report.certificates {
+        let (word, why) = match finding {
+            Finding::Passed { what, earlier: false } => ("passed", what.clone()),
+            Finding::Passed { what, earlier: true } => ("passed earlier", what.clone()),
+            Finding::Old(why) => ("OLD", why.clone()),
+            Finding::Failed(why) => ("FAILED", why.clone()),
+            Finding::NotChecked(why) => ("NOT CHECKED HERE", why.clone()),
+        };
+        out += &format!("{:<8}  {path}: {word}: {why}\n", kind.name());
+    }
+    let (levels, _) = levels_text(&report.levels);
+    out += &levels;
+    let changed = package.changed();
+    for name in &changed {
+        out += &format!("problem: the code of `{name}` is not the one that the manifest names (`cjcl pkg hash`)\n");
+    }
+    Ok((out, report.is_fine() && changed.is_empty()))
+}
+
 /// The text of `cjcl pkg trust`, and whether every level is worth what it says.
-pub fn trust_report(levels: &[(String, Trust, Trust)]) -> (String, bool) {
+fn trust_report(levels: &[(String, Trust, Trust)]) -> (String, bool) {
+    let (mut out, fine) = levels_text(levels);
+    out += "The certificates were compared with the code, not checked again.\n";
+    (out, fine)
+}
+
+fn levels_text(levels: &[(String, Trust, Trust)]) -> (String, bool) {
     let lower: Vec<_> = levels.iter().filter(|(_, declared, worth)| worth < declared).collect();
     let mut out: String =
         lower.iter().map(|(name, declared, worth)| format!("{name}: {declared}, but worth {worth}\n")).collect();
     out += &format!("{} functions, {} worth less than declared\n", levels.len(), lower.len());
-    out += "The certificates were compared with the code, not checked again.\n";
     (out, lower.is_empty())
 }
 

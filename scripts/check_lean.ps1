@@ -10,7 +10,7 @@
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $proj = Join-Path $root 'proofs/lean'
-$lake = Join-Path $env:USERPROFILE '.elan/bin/lake.exe'
+$lake = Join-Path $HOME '.elan/bin/lake.exe'  # on Linux and macOS: `lake` from the PATH
 if (-not (Test-Path $lake)) { $lake = 'lake' }
 
 Push-Location $proj

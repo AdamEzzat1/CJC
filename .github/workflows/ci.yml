@@ -127,3 +127,37 @@ jobs:
       - name: Wrong rules are refuted
         run: python oracles/rule_cert.py oracles/rule_cert_bad.txt --out bad.txt --seconds 150 --expect refuted
     timeout-minutes: 20
+
+  # Runs the evidence behind the trust levels of the libraries again, and the Lean proofs.
+  # Red after a change of the runtime: run `cjcl pkg verify --write lib/bastion` and look at what
+  # changed (docs/PROOF-MAINTENANCE.md).
+  evidence:
+    name: Library Evidence
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - run: rustup toolchain install --no-self-update  # the version in rust-toolchain.toml
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.11"
+      - name: Install Z3, as pinned in oracles/teachers.lock.json
+        run: pip install "z3-solver==$(jq -r '.z3["z3-solver"]' oracles/teachers.lock.json)"
+      - name: Install elan 4.5.0 and the Lean version of proofs/lean/lean-toolchain
+        run: |
+          curl -sSfL -o elan.tar.gz https://github.com/leanprover/elan/releases/download/v4.5.0/elan-x86_64-unknown-linux-gnu.tar.gz
+          echo "797beeb1244d07a6887942f85b32b5c03339c5a69adbb24ffa6ca747eb6bd5e4  elan.tar.gz" | sha256sum --check
+          tar -xzf elan.tar.gz
+          ./elan-init -y --default-toolchain "$(cat proofs/lean/lean-toolchain)"
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: The Lean proofs
+        shell: pwsh
+        run: ./scripts/check_lean.ps1
+      - name: Forged and wrong evidence is refused
+        run: cargo test --test test_pkg_verify
+        env:
+          CJC_REQUIRE_TOOLS: lean,z3
+      - name: The evidence of Bastion
+        if: always()
+        run: cargo run --bin cjcl -- pkg verify --no-cache lib/bastion
+    timeout-minutes: 40

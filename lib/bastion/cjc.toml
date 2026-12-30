@@ -1,8 +1,10 @@
 # What Bastion claims about its functions. Format: docs/program/PHASE-A-DESIGN.md
 # Compare it with the files: cjcl pkg check lib/bastion
 #
-# "Tested" means here: tests/test_bastion_library.rs compares the function with numpy, scipy or
-# statsmodels on small inputs (tests/refs/bastion.txt), and both executors print the same bits.
+# Run its evidence again:       cjcl pkg verify lib/bastion
+#
+# "Tested" means here: the function was compared with numpy, scipy or statsmodels on small inputs
+# (certs/references.txt), and both executors print the same bits (certs/attest.cjcl).
 # It says nothing about large inputs, or about speed. Unless a scope says more, the arguments are
 # finite numbers; NaN and infinities were not tested as inputs.
 
@@ -15,7 +17,7 @@ name = "descriptive.cummean"
 trust = "Tested"
 determinism = "attested"
 code_hash = "sha256:b2452ed18bea75a3c4f9298f43d7b3cfadd0986dd196a025df9a2a2d2a8e5062"
-certificates = ["certs/parity.toml", "certs/replay.toml"]
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
 scope = "Mean of the first i values, for every i. The sum is a plain running sum."
 assumptions = []
 
@@ -24,7 +26,7 @@ name = "descriptive.pct_change"
 trust = "Tested"
 determinism = "attested"
 code_hash = "sha256:0085d5112fe968b2db40b9cb13706535444608eeec6d958e36d5ffc5bab1e4f0"
-certificates = ["certs/parity.toml", "certs/replay.toml"]
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
 scope = "(x[i] - x[i-lag]) / x[i-lag] for i >= lag; NaN where x[i-lag] is 0. A fraction, not a percentage."
 assumptions = ["lag >= 0"]
 
@@ -33,7 +35,7 @@ name = "descriptive.ecdf"
 trust = "Tested"
 determinism = "attested"
 code_hash = "sha256:50d83aa8beeb31a187c426141e9d30539ef54948036f1bf83ffd15cf30a74e2e"
-certificates = ["certs/parity.toml", "certs/replay.toml"]
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
 scope = "[sorted values, (i+1)/n]. Equal values keep one entry each."
 assumptions = []
 
@@ -42,7 +44,7 @@ name = "descriptive.quantile_bins"
 trust = "Tested"
 determinism = "attested"
 code_hash = "sha256:bcfdab9d093768a67e74691a2128fe8e130456033bdec5a57d2b674d942dd57d"
-certificates = ["certs/parity.toml", "certs/replay.toml"]
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
 scope = "Bin 1 to k by floor(rank * k / (n+1)) + 1. Equal values share an average rank, so bins can be unequal or empty."
 assumptions = ["k >= 1"]
 
@@ -51,7 +53,7 @@ name = "dist.unif_pdf"
 trust = "Tested"
 determinism = "attested"
 code_hash = "sha256:d808984fd6dcfc210e1c1765aab5db66836fe962d3187d1c7c43db143fd8f22f"
-certificates = ["certs/parity.toml", "certs/replay.toml"]
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
 scope = "Density of the uniform distribution on [a, b], both ends included."
 assumptions = ["a < b"]
 
@@ -60,7 +62,7 @@ name = "dist.unif_cdf"
 trust = "Tested"
 determinism = "attested"
 code_hash = "sha256:3ad8f99e0d3a756234564a7aa7d25cbbaff81bc890ae7a89ebd919b2b845491e"
-certificates = ["certs/parity.toml", "certs/replay.toml"]
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
 scope = "P(X <= x), uniform on [a, b]."
 assumptions = ["a < b"]
 
@@ -69,7 +71,7 @@ name = "dist.unif_ppf"
 trust = "Tested"
 determinism = "attested"
 code_hash = "sha256:0cb85e2bfc292e6dfba76380d861606dac309c6dedd2266b19088ac984d2fb1e"
-certificates = ["certs/parity.toml", "certs/replay.toml"]
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
 scope = "a + q (b - a). q outside [0, 1] is not refused."
 assumptions = ["a < b", "0 <= q <= 1"]
 
@@ -78,7 +80,7 @@ name = "dist.exp_ppf"
 trust = "Tested"
 determinism = "attested"
 code_hash = "sha256:fe26cd87f8a27293ea367401e6193b6883437a51e7c2c949095e2d1199a1f69a"
-certificates = ["certs/parity.toml", "certs/replay.toml"]
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
 scope = "Quantile of the exponential distribution; NaN for q < 0, infinity for q >= 1."
 assumptions = ["rate > 0"]
 
@@ -87,7 +89,7 @@ name = "dist.norm_sf"
 trust = "Tested"
 determinism = "attested"
 code_hash = "sha256:18d8532902b03f1444899b9451735dc21c6250dc3d0de6c721771a7a8625d9e4"
-certificates = ["certs/parity.toml", "certs/replay.toml"]
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
 scope = "P(X > x), standard normal; keeps its digits in the upper tail as far as the builtin normal_cdf does in the lower."
 assumptions = []
 
@@ -96,7 +98,7 @@ name = "dist.norm_logpdf"
 trust = "Tested"
 determinism = "attested"
 code_hash = "sha256:6dc3b75b3d24e14b10333603b167653f724982f95563770520464967d264e482"
-certificates = ["certs/parity.toml", "certs/replay.toml"]
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
 scope = "Log of the normal density."
 assumptions = ["sig > 0"]
 
@@ -105,7 +107,7 @@ name = "dist.norm_logsf"
 trust = "Tested"
 determinism = "attested"
 code_hash = "sha256:e80700d9e613d451260b2bca0d15e8990c391a5aed7635a75198cd0432221090"
-certificates = ["certs/parity.toml", "certs/replay.toml"]
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
 scope = "Log of P(X > x), normal. From z = 30 on a series with 4 terms."
 assumptions = ["sig > 0"]
 
@@ -114,7 +116,7 @@ name = "dist.norm_cdf_param"
 trust = "Tested"
 determinism = "attested"
 code_hash = "sha256:70051cff1669a903f2d7b785dd39a00083cc93f0e1121ae89075df182dc87a10"
-certificates = ["certs/parity.toml", "certs/replay.toml"]
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
 scope = "P(X <= x), normal with mean mu and standard deviation sig."
 assumptions = ["sig > 0"]
 
@@ -123,7 +125,7 @@ name = "dist.norm_pdf_param"
 trust = "Tested"
 determinism = "attested"
 code_hash = "sha256:6a9f1c6605ebab7efd16c6f9e05be0f1a155fbfcc97719f4c113f3283d404c17"
-certificates = ["certs/parity.toml", "certs/replay.toml"]
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
 scope = "Density, normal with mean mu and standard deviation sig."
 assumptions = ["sig > 0"]
 
@@ -132,7 +134,7 @@ name = "dist.norm_ppf_param"
 trust = "Tested"
 determinism = "attested"
 code_hash = "sha256:8959fea484915e043077ef2adfb5e9ef1e484c5c9b0ff7dca1cdc52f8477d39f"
-certificates = ["certs/parity.toml", "certs/replay.toml"]
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
 scope = "Quantile, normal with mean mu and standard deviation sig."
 assumptions = ["sig > 0", "0 < q < 1"]
 
@@ -141,7 +143,7 @@ name = "dist.lognorm_pdf"
 trust = "Tested"
 determinism = "attested"
 code_hash = "sha256:ad44c2e78c7b5bc8d88c7a92e5f8edd33e72ad50cb83376f6766e9f932fd33f6"
-certificates = ["certs/parity.toml", "certs/replay.toml"]
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
 scope = "Density of exp(N(mu, sig)); 0 for x <= 0."
 assumptions = ["sig > 0"]
 
@@ -150,7 +152,7 @@ name = "dist.lognorm_cdf"
 trust = "Tested"
 determinism = "attested"
 code_hash = "sha256:9d5984b97b5667caa2000c73cc81fa8e77efe749b9c0a5ba13527321072b62fa"
-certificates = ["certs/parity.toml", "certs/replay.toml"]
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
 scope = "P(X <= x) of exp(N(mu, sig)); 0 for x <= 0."
 assumptions = ["sig > 0"]
 
@@ -159,7 +161,7 @@ name = "infer.hedges_g"
 trust = "Tested"
 determinism = "attested"
 code_hash = "sha256:ba79153e151f943f42c57671fdc866941738b65f2b97cb6fbadd589a3a2a4fec"
-certificates = ["certs/parity.toml", "certs/replay.toml"]
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
 scope = "Cohen's d times the approximate correction 1 - 3/(4 df - 1); not the exact one with gamma functions."
 assumptions = ["Each sample has 2 values or more"]
 
@@ -168,7 +170,7 @@ name = "infer.mean_diff_ci"
 trust = "Tested"
 determinism = "attested"
 code_hash = "sha256:91fe9deacdd9d79ab74cc0967db483fd7fec55733f3565666faf3d0bf29eea5c"
-certificates = ["certs/parity.toml", "certs/replay.toml"]
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
 scope = "[difference, lower, upper] with Welch's degrees of freedom."
 assumptions = ["Independent samples, means nearly normal", "Each sample has 2 values or more, and they are not all equal"]
 
@@ -177,7 +179,7 @@ name = "infer.odds_ratio"
 trust = "Tested"
 determinism = "attested"
 code_hash = "sha256:8177bba7ea69a21d33cbe36040690219fbccc6edaf42c6b70471390ba0aa4699"
-certificates = ["certs/parity.toml", "certs/replay.toml"]
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
 scope = "[a d / (b c), lower, upper]; always 95%, with 1.96 and the log method. No correction for a cell of 0, which gives NaN."
 assumptions = ["All four counts > 0"]
 
@@ -186,7 +188,7 @@ name = "infer.rank_biserial"
 trust = "Tested"
 determinism = "attested"
 code_hash = "sha256:90152e3d0b655f16d55eab277e985dd4314625676ab3c201ca9506c55be64146"
-certificates = ["certs/parity.toml", "certs/replay.toml"]
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
 scope = "(pairs with x > y minus pairs with x < y) / all pairs. Takes time n * m."
 assumptions = ["No sample is empty"]
 
@@ -195,7 +197,7 @@ name = "infer.cliffs_delta"
 trust = "Tested"
 determinism = "attested"
 code_hash = "sha256:54d40aae8eaf29d21afcdb0cf5c173d5664e54ab4fcb31c0e1e5882d6de078ea"
-certificates = ["certs/parity.toml", "certs/replay.toml"]
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
 scope = "The same number as rank_biserial."
 assumptions = ["No sample is empty"]
 
@@ -204,7 +206,7 @@ name = "resampling.bootstrap_mean"
 trust = "Tested"
 determinism = "attested"
 code_hash = "sha256:696cfcf9d956c825d338747b85ce9e8ab9cefc176cdab320e8a8ef807db59a87"
-certificates = ["certs/parity.toml", "certs/replay.toml"]
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
 scope = "Mean of the means of b resamples. An estimate that depends on the seed."
 assumptions = ["b >= 1", "Resample i uses seed + i, so runs with near seeds share draws"]
 
@@ -213,7 +215,7 @@ name = "resampling.bootstrap_ci"
 trust = "Tested"
 determinism = "attested"
 code_hash = "sha256:8baafddbadcec2c8a61b986106f4c50f1442a15b339a1c43e88886eee1a0da7f"
-certificates = ["certs/parity.toml", "certs/replay.toml"]
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
 scope = "[mean, lower, upper], percentile method, no bias correction. An estimate that depends on the seed."
 assumptions = ["b >= 1", "Resample i uses seed + i, so runs with near seeds share draws"]
 
@@ -222,7 +224,7 @@ name = "resampling.bootstrap_se"
 trust = "Tested"
 determinism = "attested"
 code_hash = "sha256:1df66bcec93c3ce4bc4bcf67f4c63308a615a54ba750716f5ce9e18ff98cb360"
-certificates = ["certs/parity.toml", "certs/replay.toml"]
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
 scope = "Standard deviation of the means of b resamples. An estimate that depends on the seed."
 assumptions = ["b >= 2", "Resample i uses seed + i, so runs with near seeds share draws"]
 
@@ -231,7 +233,7 @@ name = "resampling.jackknife_mean"
 trust = "Tested"
 determinism = "attested"
 code_hash = "sha256:b36609df17cb52491f3e3e43b4af44479f3eb06546cd1c721737baf97c535bc6"
-certificates = ["certs/parity.toml", "certs/replay.toml"]
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
 scope = "[mean, bias, standard error] of the mean, leaving out one value at a time. For a mean the bias is 0 except for rounding."
 assumptions = ["2 values or more"]
 
@@ -240,7 +242,7 @@ name = "resampling.jackknife_ci"
 trust = "Tested"
 determinism = "attested"
 code_hash = "sha256:6806b8344056193fd80506900d566f0350f4603662ba8ee03ee28701681ba409"
-certificates = ["certs/parity.toml", "certs/replay.toml"]
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
 scope = "[mean, lower, upper] with the normal quantile, not Student's t."
 assumptions = ["2 values or more", "The mean is nearly normal"]
 
@@ -249,7 +251,7 @@ name = "resampling.permutation_test_mean"
 trust = "Tested"
 determinism = "attested"
 code_hash = "sha256:c51ed33184e8404d9fedd2135b39602c0c8e466ff91e3736229ca9017f4d0be2"
-certificates = ["certs/parity.toml", "certs/replay.toml"]
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
 scope = "[difference, share of b random orders with a difference at least as large]. Differences that are equal up to rounding count as equal. The share can be 0: the observed order is not counted. NaN if the difference is not finite."
 assumptions = ["b >= 1", "Order i uses seed + i, so runs with near seeds share orders"]
 
@@ -258,7 +260,7 @@ name = "resampling.permutation_test_corr"
 trust = "Tested"
 determinism = "attested"
 code_hash = "sha256:2643463ce9ce70d538c0f6c04fea2140ff7516d99ee9af992ff8822672b1bc43"
-certificates = ["certs/parity.toml", "certs/replay.toml"]
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
 scope = "[correlation, share of b random orders with one at least as large]. Correlations that are equal up to rounding count as equal. The share can be 0: the observed order is not counted. NaN if the correlation is not finite."
 assumptions = ["b >= 1", "Order i uses seed + i, so runs with near seeds share orders"]
 
@@ -267,7 +269,7 @@ name = "robust.trimmed_std"
 trust = "Tested"
 determinism = "attested"
 code_hash = "sha256:2a1d5d6a90ffdde342f4b9ce90c508c8d122665e89f5be40675543debfa33be4"
-certificates = ["certs/parity.toml", "certs/replay.toml"]
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
 scope = "Standard deviation (n-1) after floor(n * trim) values are cut from each end; 0 if nothing is left. Not corrected for the cut."
 assumptions = ["0 <= trim < 0.5"]
 
@@ -276,7 +278,7 @@ name = "robust.winsorized_mean"
 trust = "Tested"
 determinism = "attested"
 code_hash = "sha256:7c0d559d0897125f0d328f6ede1488be16073466f9780c738d6ed286d1d0befc"
-certificates = ["certs/parity.toml", "certs/replay.toml"]
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
 scope = "Mean after the lowest floor(n * lo_frac) and highest floor(n * hi_frac) values are moved to the next one."
 assumptions = ["lo_frac + hi_frac < 1", "Not empty"]
 
@@ -285,7 +287,7 @@ name = "robust.mad_std"
 trust = "Tested"
 determinism = "attested"
 code_hash = "sha256:8139297e35f7d0fde7e9e3662dac522ff80c68615440aef725ce8597e8b72345"
-certificates = ["certs/parity.toml", "certs/replay.toml"]
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
 scope = "Median absolute deviation times 1.4826."
 assumptions = ["1.4826 fits data that is normal except for outliers"]
 
@@ -294,7 +296,7 @@ name = "robust.biweight_midvariance"
 trust = "Tested"
 determinism = "attested"
 code_hash = "sha256:4cdc2370873dd04c0b617c9e7a87170ca00c99d52066b451303d82915e897908"
-certificates = ["certs/parity.toml", "certs/replay.toml"]
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
 scope = "Biweight midvariance with c = 9 and a scale of 1.4826 MAD. 0 if the MAD is 0, even when the values differ."
 assumptions = ["Not empty"]
 
@@ -303,7 +305,7 @@ name = "robust.huber_location"
 trust = "Tested"
 determinism = "attested"
 code_hash = "sha256:e2e4284ed1a3875eb1d207d884cb2c968af9834f2afe5d845ae2048987cf3f89"
-certificates = ["certs/parity.toml", "certs/replay.toml"]
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
 scope = "Huber's estimate of location, starting at the median. Returns the last value after 50 steps without saying so."
 assumptions = ["c is in the units of the data, not in standard deviations", "c > 0"]
 
@@ -312,7 +314,7 @@ name = "rolling.rolling_var"
 trust = "Tested"
 determinism = "attested"
 code_hash = "sha256:b497d69dc14c024a8f9729a3efe2e44a41bbac030bdbab8cd5d6e6c9f7b7091a"
-certificates = ["certs/parity.toml", "certs/replay.toml"]
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
 scope = "Variance (division by w) of each window of w values; an empty result if w > n."
 assumptions = ["Known fault BAS-2: loses its digits when the values are large compared with their spread (for values near 1e8 it can be wrong in every digit)"]
 
@@ -321,7 +323,7 @@ name = "rolling.rolling_std"
 trust = "Tested"
 determinism = "attested"
 code_hash = "sha256:107b8504c06ffa568c5e0b7e294c1f2bb862b6f4709d880d6a1179ec5b390b3b"
-certificates = ["certs/parity.toml", "certs/replay.toml"]
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
 scope = "Square root of rolling_var."
 assumptions = ["Known fault BAS-2: loses its digits when the values are large compared with their spread (for values near 1e8 it can be wrong in every digit)"]
 
@@ -330,7 +332,7 @@ name = "rolling.rolling_zscore"
 trust = "Tested"
 determinism = "attested"
 code_hash = "sha256:dcaa060c96bf421f585614f57a2d05b1f8339b9d51793267d0eb97d25e0d5b7c"
-certificates = ["certs/parity.toml", "certs/replay.toml"]
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
 scope = "(last value of the window - its mean) / rolling_std; 0 where the deviation is 0."
 assumptions = ["Known fault BAS-2: loses its digits when the values are large compared with their spread (for values near 1e8 it can be wrong in every digit)"]
 
@@ -339,7 +341,7 @@ name = "rolling.rolling_cov"
 trust = "Tested"
 determinism = "attested"
 code_hash = "sha256:b262bc94f3f79be6c9bf47903940f9602fe65d332ccd7b16d964c683d7270528"
-certificates = ["certs/parity.toml", "certs/replay.toml"]
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
 scope = "Covariance (division by w) of each window of w pairs."
 assumptions = ["xs and ys have the same length", "Known fault BAS-2: loses its digits when the values are large compared with their spread (for values near 1e8 it can be wrong in every digit)"]
 
@@ -348,7 +350,7 @@ name = "rolling.rolling_corr"
 trust = "Tested"
 determinism = "attested"
 code_hash = "sha256:9b1b7d0bed042e22eb8bc1b65d24c91411e2253ac8bfea94cfda1ce6868fd9da"
-certificates = ["certs/parity.toml", "certs/replay.toml"]
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
 scope = "rolling_cov / (rolling_std of xs times that of ys); NaN where a deviation is 0. Can leave [-1, 1] by rounding."
 assumptions = ["xs and ys have the same length", "Known fault BAS-2: loses its digits when the values are large compared with their spread (for values near 1e8 it can be wrong in every digit)"]
 
@@ -357,7 +359,7 @@ name = "rolling.rolling_beta"
 trust = "Tested"
 determinism = "attested"
 code_hash = "sha256:0a5811348de6a938e337a8edeb850e51786c7408c38817444e2dfd4818ce2618"
-certificates = ["certs/parity.toml", "certs/replay.toml"]
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
 scope = "rolling_cov / rolling_var of xs; NaN where the variance is 0."
 assumptions = ["xs and ys have the same length", "Known fault BAS-2: loses its digits when the values are large compared with their spread (for values near 1e8 it can be wrong in every digit)"]
 
@@ -366,7 +368,7 @@ name = "transform.minmax_scale"
 trust = "Tested"
 determinism = "attested"
 code_hash = "sha256:f9f8c4983d0b88b933fb124b449194470295b2ff5193702e33bb636f85bb6b44"
-certificates = ["certs/parity.toml", "certs/replay.toml"]
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
 scope = "(x - min) / (max - min); all 0 if the values are equal."
 assumptions = ["Not empty"]
 
@@ -375,7 +377,7 @@ name = "transform.demean"
 trust = "Tested"
 determinism = "attested"
 code_hash = "sha256:4fcd14b6243071ced6fb971a4f693616f7d34643bdf5d46f7d4c70d08962b0db"
-certificates = ["certs/parity.toml", "certs/replay.toml"]
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
 scope = "x - mean. The mean of the result is 0 except for rounding."
 assumptions = ["Not empty"]
 
@@ -384,7 +386,7 @@ name = "transform.standard_scale"
 trust = "Tested"
 determinism = "attested"
 code_hash = "sha256:9e25f554e79a1084211c307632adde77dffc4c88bfc3549f9b5746da75474afc"
-certificates = ["certs/parity.toml", "certs/replay.toml"]
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
 scope = "The builtin z_score: (x - mean) / standard deviation."
 assumptions = ["2 values or more, not all equal"]
 
@@ -393,7 +395,7 @@ name = "transform.log_transform"
 trust = "Tested"
 determinism = "attested"
 code_hash = "sha256:64d0825b12375c1b934adee474002505e084ef323d26418e4daab694edb4515f"
-certificates = ["certs/parity.toml", "certs/replay.toml"]
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
 scope = "Natural logarithm; NaN for values <= 0."
 assumptions = []
 
@@ -402,7 +404,7 @@ name = "transform.rank_transform"
 trust = "Tested"
 determinism = "attested"
 code_hash = "sha256:4366dd3ab03cfdf4f1e391040dff3f21774372f69c434c295bef5437b0329aaf"
-certificates = ["certs/parity.toml", "certs/replay.toml"]
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
 scope = "The builtin rank; equal values share their average rank."
 assumptions = []
 
@@ -411,7 +413,7 @@ name = "transform.boxcox"
 trust = "Tested"
 determinism = "attested"
 code_hash = "sha256:2dcf6011ee8c3c75ca46caaa1cf9a34e6683510a4f9d3c025bf039678abdefc7"
-certificates = ["certs/parity.toml", "certs/replay.toml"]
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
 scope = "(x^lambda - 1) / lambda, or log(x) for lambda = 0. Loses digits for a lambda near 0 that is not 0."
 assumptions = ["All values > 0"]
 
@@ -420,7 +422,7 @@ name = "tsa.acovf"
 trust = "Tested"
 determinism = "attested"
 code_hash = "sha256:52f4193edbcaf47263b13035d5583bba771c159497c74b7d7e54cd92187ab233"
-certificates = ["certs/parity.toml", "certs/replay.toml"]
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
 scope = "Autocovariance for lags 0 to nlags, divided by n for every lag: the biased estimate, although the comment in the file says unbiased. 0 for a lag of n or more."
 assumptions = []
 
@@ -429,7 +431,7 @@ name = "tsa.pacf"
 trust = "Tested"
 determinism = "attested"
 code_hash = "sha256:448dd8572d8a361c874b13b135d4b5cc469117479e94da5e581a2d383ac4a53e"
-certificates = ["certs/parity.toml", "certs/replay.toml"]
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
 scope = "Partial autocorrelation by Levinson-Durbin from the builtin acf; the first entry is 1. If all values are equal, the others are 0."
 assumptions = ["nlags < n"]
 
@@ -438,7 +440,7 @@ name = "tsa.ccf"
 trust = "Tested"
 determinism = "attested"
 code_hash = "sha256:04c168aef08de3b46b9a87fdc174e80667519ca35e901d435a13b037d3d8cbf1"
-certificates = ["certs/parity.toml", "certs/replay.toml"]
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
 scope = "Cross-correlation for lags -nlags to nlags. Divides by n but uses standard deviations with n-1, so a series with itself gives (n-1)/n at lag 0, not 1."
 assumptions = ["xs and ys have the same length"]
 
@@ -447,7 +449,7 @@ name = "tsa.acf_with_ci"
 trust = "Tested"
 determinism = "attested"
 code_hash = "sha256:5683df90cedd36035c59a801d8b5cc312c592c8a2c2239ebb2a1f7309ea0f568"
-certificates = ["certs/parity.toml", "certs/replay.toml"]
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
 scope = "[acf, 1.96 / sqrt(n)]. The band is the 95% one for white noise, the same for every lag."
 assumptions = ["n is large"]
 
@@ -456,7 +458,7 @@ name = "tsa.durbin_watson"
 trust = "Tested"
 determinism = "attested"
 code_hash = "sha256:9d3371fd4d0063eaae737aa4da1153075b6d5f2840c244b36ffea09b41d6b0ab"
-certificates = ["certs/parity.toml", "certs/replay.toml"]
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
 scope = "Sum of squared steps / sum of squares; NaN for fewer than 2 values or all 0. Gives no p-value."
 assumptions = []
 
@@ -465,7 +467,7 @@ name = "tsa.spectral_entropy"
 trust = "Tested"
 determinism = "attested"
 code_hash = "sha256:8ccc735696efab0b1651ec89321eb17697a15bdd950a606943f372cf1854f9ed"
-certificates = ["certs/parity.toml", "certs/replay.toml"]
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
 scope = "Entropy of psd / sum(psd), divided by log(n), so between 0 and 1."
 assumptions = ["psd has no negative values"]
 
@@ -474,7 +476,7 @@ name = "tsa.dominant_frequency"
 trust = "Tested"
 determinism = "attested"
 code_hash = "sha256:6888d5d5b01da44ef323a0a7118f2b126f7c12da31e5e80b238dfebe7c2d4c2c"
-certificates = ["certs/parity.toml", "certs/replay.toml"]
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
 scope = "The frequency of the largest psd value, the first one if several are equal."
 assumptions = ["freqs and psd have the same length, not 0"]
 
@@ -483,7 +485,7 @@ name = "tsa.spectral_flatness"
 trust = "Tested"
 determinism = "attested"
 code_hash = "sha256:3b443191db7972787d5117dca0361886c8a622283aef99e5996071bdf594a389"
-certificates = ["certs/parity.toml", "certs/replay.toml"]
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
 scope = "Geometric mean / arithmetic mean; 0 if any value is <= 0."
 assumptions = ["psd has no negative values", "Not empty"]
 
@@ -492,7 +494,7 @@ name = "tsa.band_power"
 trust = "Tested"
 determinism = "attested"
 code_hash = "sha256:fc1b3930d7c37210a67da071bb826d309abc2d13a10710fbfdebd15ac6315675"
-certificates = ["certs/parity.toml", "certs/replay.toml"]
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
 scope = "Plain sum of psd where f1 <= freq <= f2; not an integral over frequency."
 assumptions = ["freqs and psd have the same length"]
 
@@ -501,7 +503,7 @@ name = "tsa.rolling_autocorr"
 trust = "Tested"
 determinism = "attested"
 code_hash = "sha256:4c53d9288756fa952c5c6edf593fb48636e5d3f2c1fa79ce9f80941a97043d88"
-certificates = ["certs/parity.toml", "certs/replay.toml"]
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
 scope = "Autocorrelation at lag k of each window of w values, by the builtin acf; 0 for a window of equal values."
 assumptions = ["0 <= k < w"]
 
@@ -510,6 +512,6 @@ name = "tsa.fractional_diff"
 trust = "Tested"
 determinism = "attested"
 code_hash = "sha256:d3abc2dab01d724c9457047d3b402b3a4c3ac640fd44ab79a079df9f29526c09"
-certificates = ["certs/parity.toml", "certs/replay.toml"]
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
 scope = "(1-B)^d with weights cut at the first one below thresh; the result has n - (number of weights) + 1 values."
 assumptions = ["thresh > 0"]

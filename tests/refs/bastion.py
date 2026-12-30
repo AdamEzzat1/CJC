@@ -1,6 +1,6 @@
 """Reference values for lib/bastion, from numpy, scipy and statsmodels.
 
-    python tests/refs/bastion.py > tests/refs/bastion.txt
+    python tests/refs/bastion.py > lib/bastion/certs/references.txt
 
 One line per call: module ; call ; expected numbers ; tolerance. The numbers are the flat contents
 of the result. The tolerance is absolute for numbers below 1 and relative above; "rel" makes it relative always. Where the result

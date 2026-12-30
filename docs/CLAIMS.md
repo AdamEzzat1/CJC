@@ -1012,3 +1012,8 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **Verdict:** SUPPORTED (journal 0103, `lib/bastion/certs/`, `tests/test_pkg_certificates.rs`)
 - **As tested:** `cjcl pkg attest lib/bastion`: 146 calls and one line with series of 3,000 values. The result is recorded, so each test run compares the executors with it; only that comparison does not vary the threads.
 - **Scope:** Trust level: Tested. It shows that the results do not depend on the way of running, for these inputs. It does not show that they are right. Whether a builtin really used several threads was not measured. The certificates name the runtime of 2026-12-29; after a change there `cjcl pkg trust` says Unverified until `cjcl pkg attest --write` runs again.
+
+### C-129 "`cjcl pkg verify` refuses invented results, unproved Lean theorems and Z3 claims without a case"
+- **Verdict:** SUPPORTED for the listed cases (journal 0104, `tests/test_pkg_verify.rs`)
+- **As tested:** a certificate with an invented result and right hashes; Lean files with `sorry`, an own axiom, `Classical.choice`, `native_decide`, a wrong proof, and a false statement added with the kernel check switched off; Z3 files with a counterexample, with contradicting assumptions and with `echo`; an edited cache entry.
+- **Scope:** Trust level: Tested. It does not judge whether a theorem says something about the code. The evidence runs without a sandbox. No library here uses Lean, Z3 or Scholium yet.

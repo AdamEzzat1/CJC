@@ -20,6 +20,7 @@ fn cert(kind: Kind) -> Certificate {
         evidence: format!("certs/{}", kind.name()),
         evidence_hash: "evidence".into(),
         result_hash: "result".into(),
+        theorems: Vec::new(),
     }
 }
 

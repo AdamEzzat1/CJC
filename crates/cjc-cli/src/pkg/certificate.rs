@@ -1,7 +1,7 @@
 //! Certificates: which evidence was seen, for which exact code. One file each, `certs/*.toml`.
 //!
-//! A certificate is a claim. Whoever can edit the library can edit it, so `cjcl pkg verify` (step
-//! A4) runs the evidence again.
+//! A certificate is a claim. Whoever can edit the library can edit it, so `cjcl pkg verify` runs the
+//! evidence again.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -27,10 +27,13 @@ pub enum Kind {
     Bound,
     /// Lean accepted a proof about a model of the code.
     Lean,
+    /// Z3 found no case in which a statement about a model fails. No level rests on this alone.
+    Z3,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 6] = [Kind::Parity, Kind::Replay, Kind::Tests, Kind::Scholium, Kind::Bound, Kind::Lean];
+    pub const ALL: [Kind; 7] =
+        [Kind::Parity, Kind::Replay, Kind::Tests, Kind::Scholium, Kind::Bound, Kind::Lean, Kind::Z3];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -40,7 +43,13 @@ impl Kind {
             Kind::Scholium => "scholium",
             Kind::Bound => "bound",
             Kind::Lean => "lean",
+            Kind::Z3 => "z3",
         }
+    }
+
+    /// Is it about a model, so that a person must say which code the model describes?
+    pub fn is_proof(self) -> bool {
+        matches!(self, Kind::Bound | Kind::Lean | Kind::Z3)
     }
 }
 
@@ -74,6 +83,8 @@ pub struct Certificate {
     pub evidence_hash: String,
     /// What the evidence printed.
     pub result_hash: String,
+    /// For Lean: the theorems in the evidence that the certificate is about.
+    pub theorems: Vec<String>,
 }
 
 /// The hashes of the files as they are now.
@@ -138,8 +149,25 @@ impl Certificate {
             evidence: fields.string("evidence")?,
             evidence_hash: hash(&mut fields, "evidence_hash")?,
             result_hash: hash(&mut fields, "result_hash")?,
+            theorems: match fields.optional("theorems") {
+                Some(value) => fields.strings_of("theorems", value)?,
+                None => Vec::new(),
+            },
         };
         fields.end()?;
+        if (kind == Kind::Lean) == certificate.theorems.is_empty() {
+            return Err("a certificate of the kind `lean` has `theorems`, and no other has".into());
+        }
+        // They become part of a Lean program.
+        let is_theorem = |t: &String| {
+            t.split('.').all(|part| {
+                part.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+                    && part.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '\'')
+            })
+        };
+        if let Some(name) = certificate.theorems.iter().find(|t| !is_theorem(t)) {
+            return Err(format!("`{name}` is not a name of a theorem"));
+        }
         if !is_inside(&certificate.evidence) {
             return Err(format!("`{}` is not a path below the package's folder", certificate.evidence));
         }
@@ -160,7 +188,7 @@ impl Certificate {
 
     pub fn text(&self) -> String {
         let mut out = format!(
-            "# Written by `cjcl pkg attest --write`.\n\n[certificate]\nkind = \"{}\"\ntool = \"{}\"\nevidence = \"{}\"\n\
+            "# The hashes are written by `cjcl pkg verify --write`.\n\n[certificate]\nkind = \"{}\"\ntool = \"{}\"\nevidence = \"{}\"\n\
              evidence_hash = \"{}\"\nresult_hash = \"{}\"\nruntime_hash = \"{}\"\n",
             self.kind.name(),
             self.tool,
@@ -169,6 +197,9 @@ impl Certificate {
             self.result_hash,
             self.runtime_hash
         );
+        if !self.theorems.is_empty() {
+            out += &format!("theorems = [\"{}\"]\n", self.theorems.join("\", \""));
+        }
         for (name, hash) in &self.functions {
             out += &format!("\n[[function]]\nname = \"{name}\"\ncode_hash = \"{hash}\"\n");
         }
@@ -210,13 +241,14 @@ pub fn now(folder: &Path, package: &Package, certificates: &BTreeMap<String, Cer
     Ok(Now { functions: package.hashes.clone(), runtime_hash, evidence })
 }
 
-/// What every function's level is worth: (name, declared, worth).
-pub fn worth(folder: &Path, package: &Package) -> Result<Vec<(String, Trust, Trust)>, String> {
-    let certificates = read_all(folder, package)?;
-    let now = now(folder, package, &certificates)?;
+/// What every function's level is worth with these certificates: (name, declared, worth).
+pub fn worth(package: &Package, now: &Now, certificates: &BTreeMap<String, Certificate>) -> Vec<(String, Trust, Trust)> {
     let one = |export: &super::manifest::Export| {
-        let own: Vec<Certificate> = export.certificates.iter().map(|path| certificates[path].clone()).collect();
-        (export.name.clone(), export.trust, effective_trust(&export.name, export.trust, &now, &own))
+        // Scholium checks operations of `cjc-ad`, which are Rust. Every export is written in CJC-Lang
+        // so far, so its result is about other code.
+        let counts = |path: &&String| certificates.get(*path).is_some_and(|c| c.kind != Kind::Scholium);
+        let own: Vec<Certificate> = export.certificates.iter().filter(counts).map(|p| certificates[p].clone()).collect();
+        (export.name.clone(), export.trust, effective_trust(&export.name, export.trust, now, &own))
     };
-    Ok(package.manifest.exports.iter().map(one).collect())
+    package.manifest.exports.iter().map(one).collect()
 }

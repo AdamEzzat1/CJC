@@ -201,7 +201,7 @@ fn the_command() {
     assert_eq!(bad.status.code(), Some(1));
     assert!(String::from_utf8(bad.stdout).unwrap().ends_with("The manifest does not match the files.\n"));
     assert_eq!(run(&["check", "no/such/folder"]).status.code(), Some(1));
-    for wrong in [&[][..], &["verify"], &["check", "--fast"], &["check", "a", "b"]] {
+    for wrong in [&[][..], &["verfy"], &["check", "--fast"], &["check", "a", "b"]] {
         assert_eq!(run(wrong).status.code(), Some(2), "{wrong:?}");
     }
 }

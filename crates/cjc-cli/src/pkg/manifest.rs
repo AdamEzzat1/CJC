@@ -82,7 +82,7 @@ impl<'a> Fields<'a> {
         Fields { what: what.into(), left: table.iter().collect() }
     }
 
-    fn optional(&mut self, key: &str) -> Option<&'a TomlValue> {
+    pub(super) fn optional(&mut self, key: &str) -> Option<&'a TomlValue> {
         let at = self.left.iter().position(|(k, _)| k == key)?;
         Some(&self.left.remove(at).1)
     }
@@ -100,7 +100,7 @@ impl<'a> Fields<'a> {
         self.string_of(key, value)
     }
 
-    fn strings_of(&self, key: &str, value: &TomlValue) -> Result<Vec<String>, String> {
+    pub(super) fn strings_of(&self, key: &str, value: &TomlValue) -> Result<Vec<String>, String> {
         let items = value
             .as_array()
             .ok_or_else(|| format!("{}: `{key}` must be an array, not {}", self.what, value.type_name()))?;

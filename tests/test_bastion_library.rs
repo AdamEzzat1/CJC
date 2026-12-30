@@ -368,9 +368,9 @@ struct Row {
     rel: bool,
 }
 
-/// `tests/refs/bastion.txt`, written by `tests/refs/bastion.py` (numpy, scipy, statsmodels).
+/// `lib/bastion/certs/references.txt`, written by `tests/refs/bastion.py` (numpy, scipy, statsmodels).
 fn references() -> Vec<Row> {
-    include_str!("refs/bastion.txt")
+    include_str!("../lib/bastion/certs/references.txt")
         .lines()
         .map(|line| {
             let f: Vec<&str> = line.split(" ; ").collect();

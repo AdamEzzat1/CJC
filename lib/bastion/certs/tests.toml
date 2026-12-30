@@ -1,0 +1,233 @@
+# The hashes are written by `cjcl pkg verify --write`.
+
+[certificate]
+kind = "tests"
+tool = "cjcl 0.1.11"
+evidence = "certs/references.txt"
+evidence_hash = "sha256:8772743199f34bab23efb9a3368d7b4a699e86ce507baa4f5c17527552197271"
+result_hash = "sha256:3495c6628a4f00b2e8354559a103b72a9a2aeedef5bc9eea7e1ba8d4c78e5cf9"
+runtime_hash = "sha256:4a7d58121b8357bc3f402cd84807d7b56543259a76fad6e75735f5638f6ad677"
+
+[[function]]
+name = "descriptive.cummean"
+code_hash = "sha256:b2452ed18bea75a3c4f9298f43d7b3cfadd0986dd196a025df9a2a2d2a8e5062"
+
+[[function]]
+name = "descriptive.ecdf"
+code_hash = "sha256:50d83aa8beeb31a187c426141e9d30539ef54948036f1bf83ffd15cf30a74e2e"
+
+[[function]]
+name = "descriptive.pct_change"
+code_hash = "sha256:0085d5112fe968b2db40b9cb13706535444608eeec6d958e36d5ffc5bab1e4f0"
+
+[[function]]
+name = "descriptive.quantile_bins"
+code_hash = "sha256:bcfdab9d093768a67e74691a2128fe8e130456033bdec5a57d2b674d942dd57d"
+
+[[function]]
+name = "dist.exp_ppf"
+code_hash = "sha256:fe26cd87f8a27293ea367401e6193b6883437a51e7c2c949095e2d1199a1f69a"
+
+[[function]]
+name = "dist.lognorm_cdf"
+code_hash = "sha256:9d5984b97b5667caa2000c73cc81fa8e77efe749b9c0a5ba13527321072b62fa"
+
+[[function]]
+name = "dist.lognorm_pdf"
+code_hash = "sha256:ad44c2e78c7b5bc8d88c7a92e5f8edd33e72ad50cb83376f6766e9f932fd33f6"
+
+[[function]]
+name = "dist.norm_cdf_param"
+code_hash = "sha256:70051cff1669a903f2d7b785dd39a00083cc93f0e1121ae89075df182dc87a10"
+
+[[function]]
+name = "dist.norm_logpdf"
+code_hash = "sha256:6dc3b75b3d24e14b10333603b167653f724982f95563770520464967d264e482"
+
+[[function]]
+name = "dist.norm_logsf"
+code_hash = "sha256:e80700d9e613d451260b2bca0d15e8990c391a5aed7635a75198cd0432221090"
+
+[[function]]
+name = "dist.norm_pdf_param"
+code_hash = "sha256:6a9f1c6605ebab7efd16c6f9e05be0f1a155fbfcc97719f4c113f3283d404c17"
+
+[[function]]
+name = "dist.norm_ppf_param"
+code_hash = "sha256:8959fea484915e043077ef2adfb5e9ef1e484c5c9b0ff7dca1cdc52f8477d39f"
+
+[[function]]
+name = "dist.norm_sf"
+code_hash = "sha256:18d8532902b03f1444899b9451735dc21c6250dc3d0de6c721771a7a8625d9e4"
+
+[[function]]
+name = "dist.unif_cdf"
+code_hash = "sha256:3ad8f99e0d3a756234564a7aa7d25cbbaff81bc890ae7a89ebd919b2b845491e"
+
+[[function]]
+name = "dist.unif_pdf"
+code_hash = "sha256:d808984fd6dcfc210e1c1765aab5db66836fe962d3187d1c7c43db143fd8f22f"
+
+[[function]]
+name = "dist.unif_ppf"
+code_hash = "sha256:0cb85e2bfc292e6dfba76380d861606dac309c6dedd2266b19088ac984d2fb1e"
+
+[[function]]
+name = "infer.cliffs_delta"
+code_hash = "sha256:54d40aae8eaf29d21afcdb0cf5c173d5664e54ab4fcb31c0e1e5882d6de078ea"
+
+[[function]]
+name = "infer.hedges_g"
+code_hash = "sha256:ba79153e151f943f42c57671fdc866941738b65f2b97cb6fbadd589a3a2a4fec"
+
+[[function]]
+name = "infer.mean_diff_ci"
+code_hash = "sha256:91fe9deacdd9d79ab74cc0967db483fd7fec55733f3565666faf3d0bf29eea5c"
+
+[[function]]
+name = "infer.odds_ratio"
+code_hash = "sha256:8177bba7ea69a21d33cbe36040690219fbccc6edaf42c6b70471390ba0aa4699"
+
+[[function]]
+name = "infer.rank_biserial"
+code_hash = "sha256:90152e3d0b655f16d55eab277e985dd4314625676ab3c201ca9506c55be64146"
+
+[[function]]
+name = "resampling.bootstrap_ci"
+code_hash = "sha256:8baafddbadcec2c8a61b986106f4c50f1442a15b339a1c43e88886eee1a0da7f"
+
+[[function]]
+name = "resampling.bootstrap_mean"
+code_hash = "sha256:696cfcf9d956c825d338747b85ce9e8ab9cefc176cdab320e8a8ef807db59a87"
+
+[[function]]
+name = "resampling.bootstrap_se"
+code_hash = "sha256:1df66bcec93c3ce4bc4bcf67f4c63308a615a54ba750716f5ce9e18ff98cb360"
+
+[[function]]
+name = "resampling.jackknife_ci"
+code_hash = "sha256:6806b8344056193fd80506900d566f0350f4603662ba8ee03ee28701681ba409"
+
+[[function]]
+name = "resampling.jackknife_mean"
+code_hash = "sha256:b36609df17cb52491f3e3e43b4af44479f3eb06546cd1c721737baf97c535bc6"
+
+[[function]]
+name = "resampling.permutation_test_corr"
+code_hash = "sha256:2643463ce9ce70d538c0f6c04fea2140ff7516d99ee9af992ff8822672b1bc43"
+
+[[function]]
+name = "resampling.permutation_test_mean"
+code_hash = "sha256:c51ed33184e8404d9fedd2135b39602c0c8e466ff91e3736229ca9017f4d0be2"
+
+[[function]]
+name = "robust.biweight_midvariance"
+code_hash = "sha256:4cdc2370873dd04c0b617c9e7a87170ca00c99d52066b451303d82915e897908"
+
+[[function]]
+name = "robust.huber_location"
+code_hash = "sha256:e2e4284ed1a3875eb1d207d884cb2c968af9834f2afe5d845ae2048987cf3f89"
+
+[[function]]
+name = "robust.mad_std"
+code_hash = "sha256:8139297e35f7d0fde7e9e3662dac522ff80c68615440aef725ce8597e8b72345"
+
+[[function]]
+name = "robust.trimmed_std"
+code_hash = "sha256:2a1d5d6a90ffdde342f4b9ce90c508c8d122665e89f5be40675543debfa33be4"
+
+[[function]]
+name = "robust.winsorized_mean"
+code_hash = "sha256:7c0d559d0897125f0d328f6ede1488be16073466f9780c738d6ed286d1d0befc"
+
+[[function]]
+name = "rolling.rolling_beta"
+code_hash = "sha256:0a5811348de6a938e337a8edeb850e51786c7408c38817444e2dfd4818ce2618"
+
+[[function]]
+name = "rolling.rolling_corr"
+code_hash = "sha256:9b1b7d0bed042e22eb8bc1b65d24c91411e2253ac8bfea94cfda1ce6868fd9da"
+
+[[function]]
+name = "rolling.rolling_cov"
+code_hash = "sha256:b262bc94f3f79be6c9bf47903940f9602fe65d332ccd7b16d964c683d7270528"
+
+[[function]]
+name = "rolling.rolling_std"
+code_hash = "sha256:107b8504c06ffa568c5e0b7e294c1f2bb862b6f4709d880d6a1179ec5b390b3b"
+
+[[function]]
+name = "rolling.rolling_var"
+code_hash = "sha256:b497d69dc14c024a8f9729a3efe2e44a41bbac030bdbab8cd5d6e6c9f7b7091a"
+
+[[function]]
+name = "rolling.rolling_zscore"
+code_hash = "sha256:dcaa060c96bf421f585614f57a2d05b1f8339b9d51793267d0eb97d25e0d5b7c"
+
+[[function]]
+name = "transform.boxcox"
+code_hash = "sha256:2dcf6011ee8c3c75ca46caaa1cf9a34e6683510a4f9d3c025bf039678abdefc7"
+
+[[function]]
+name = "transform.demean"
+code_hash = "sha256:4fcd14b6243071ced6fb971a4f693616f7d34643bdf5d46f7d4c70d08962b0db"
+
+[[function]]
+name = "transform.log_transform"
+code_hash = "sha256:64d0825b12375c1b934adee474002505e084ef323d26418e4daab694edb4515f"
+
+[[function]]
+name = "transform.minmax_scale"
+code_hash = "sha256:f9f8c4983d0b88b933fb124b449194470295b2ff5193702e33bb636f85bb6b44"
+
+[[function]]
+name = "transform.rank_transform"
+code_hash = "sha256:4366dd3ab03cfdf4f1e391040dff3f21774372f69c434c295bef5437b0329aaf"
+
+[[function]]
+name = "transform.standard_scale"
+code_hash = "sha256:9e25f554e79a1084211c307632adde77dffc4c88bfc3549f9b5746da75474afc"
+
+[[function]]
+name = "tsa.acf_with_ci"
+code_hash = "sha256:5683df90cedd36035c59a801d8b5cc312c592c8a2c2239ebb2a1f7309ea0f568"
+
+[[function]]
+name = "tsa.acovf"
+code_hash = "sha256:52f4193edbcaf47263b13035d5583bba771c159497c74b7d7e54cd92187ab233"
+
+[[function]]
+name = "tsa.band_power"
+code_hash = "sha256:fc1b3930d7c37210a67da071bb826d309abc2d13a10710fbfdebd15ac6315675"
+
+[[function]]
+name = "tsa.ccf"
+code_hash = "sha256:04c168aef08de3b46b9a87fdc174e80667519ca35e901d435a13b037d3d8cbf1"
+
+[[function]]
+name = "tsa.dominant_frequency"
+code_hash = "sha256:6888d5d5b01da44ef323a0a7118f2b126f7c12da31e5e80b238dfebe7c2d4c2c"
+
+[[function]]
+name = "tsa.durbin_watson"
+code_hash = "sha256:9d3371fd4d0063eaae737aa4da1153075b6d5f2840c244b36ffea09b41d6b0ab"
+
+[[function]]
+name = "tsa.fractional_diff"
+code_hash = "sha256:d3abc2dab01d724c9457047d3b402b3a4c3ac640fd44ab79a079df9f29526c09"
+
+[[function]]
+name = "tsa.pacf"
+code_hash = "sha256:448dd8572d8a361c874b13b135d4b5cc469117479e94da5e581a2d383ac4a53e"
+
+[[function]]
+name = "tsa.rolling_autocorr"
+code_hash = "sha256:4c53d9288756fa952c5c6edf593fb48636e5d3f2c1fa79ce9f80941a97043d88"
+
+[[function]]
+name = "tsa.spectral_entropy"
+code_hash = "sha256:8ccc735696efab0b1651ec89321eb17697a15bdd950a606943f372cf1854f9ed"
+
+[[function]]
+name = "tsa.spectral_flatness"
+code_hash = "sha256:3b443191db7972787d5117dca0361886c8a622283aef99e5996071bdf594a389"

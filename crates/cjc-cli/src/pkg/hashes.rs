@@ -67,6 +67,16 @@ pub fn text_hash(text: &str) -> String {
 
 /// `code_hash` of every function in `found`, by its name in the manifest.
 pub fn code_hashes(folder: &Path, found: &Found) -> Result<BTreeMap<String, String>, String> {
+    Ok(code(folder, found)?.into_iter().map(|(name, code)| (name, code.hash)).collect())
+}
+
+pub struct Code {
+    pub hash: String,
+    /// The other functions in `found` that it can reach.
+    pub uses: BTreeSet<String>,
+}
+
+pub fn code(folder: &Path, found: &Found) -> Result<BTreeMap<String, Code>, String> {
     let (package, root) = package_folder(folder)?;
 
     // A program that imports every file.
@@ -88,13 +98,18 @@ pub fn code_hashes(folder: &Path, found: &Found) -> Result<BTreeMap<String, Stri
             items.add_file(&id.0, &source, &program.declarations)?;
         }
     }
-    let mut hashes = BTreeMap::new();
+    let full = |name: &str| format!("{package}.{name}").replace('.', "::");
+    let mut all = BTreeMap::new();
     for name in found.functions.keys() {
-        let full = format!("{package}.{name}").replace('.', "::");
-        let start = items.functions.get(&full).ok_or_else(|| format!("`{name}` cannot be imported"))?;
-        hashes.insert(name.clone(), items.hash(&full, start));
+        let start = items.functions.get(&full(name)).ok_or_else(|| format!("`{name}` cannot be imported"))?;
+        let reached = items.reached(start);
+        let is_used = |other: &&String| {
+            *other != name && items.functions.get(&full(other)).is_some_and(|at| at.iter().any(|a| reached.contains(a)))
+        };
+        let uses = found.functions.keys().filter(is_used).cloned().collect();
+        all.insert(name.clone(), Code { hash: items.hash(&full(name), &reached), uses });
     }
-    Ok(hashes)
+    Ok(all)
 }
 
 impl Items {
@@ -155,7 +170,7 @@ impl Items {
         }
     }
 
-    fn hash(&self, name: &str, start: &[usize]) -> String {
+    fn reached(&self, start: &[usize]) -> BTreeSet<usize> {
         let mut open: Vec<usize> = start.iter().chain(&self.always).copied().collect();
         let mut reached = BTreeSet::new();
         while let Some(at) = open.pop() {
@@ -165,8 +180,12 @@ impl Items {
                 open.extend(item.resolved.union(&item.words).filter_map(|n| self.others.get(n)).flatten());
             }
         }
+        reached
+    }
+
+    fn hash(&self, name: &str, reached: &BTreeSet<usize>) -> String {
         // Sorted, so that the order in the files does not matter.
-        let digests: BTreeSet<[u8; 32]> = reached.into_iter().map(|at| self.all[at].digest).collect();
+        let digests: BTreeSet<[u8; 32]> = reached.iter().map(|at| self.all[*at].digest).collect();
         let mut hasher = Sha256::new();
         put(&mut hasher, "cjc code hash 1");
         put(&mut hasher, name);

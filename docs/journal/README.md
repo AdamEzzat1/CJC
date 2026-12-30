@@ -110,3 +110,4 @@ not copied, and an interview version that serves as the answer key for the learn
 | [0101](0101-ties-lost-by-rounding.md) | Wrong results fixed: Bastion's permutation tests lost ties by rounding, and p-values were too small | 2026-12-28 | C-126 |
 | [0102](0102-which-code-was-checked.md) | A hash for each function covers all that it uses, so a check can be tied to the exact code | 2026-12-28 | C-127 |
 | [0103](0103-what-a-label-is-still-worth.md) | Certificates tie a result to the exact code, and an old one no longer counts | 2026-12-29 | C-128 |
+| [0104](0104-running-the-evidence-again.md) | `cjcl pkg verify` runs the evidence again and refuses forged proofs | 2026-12-29 | C-129 |

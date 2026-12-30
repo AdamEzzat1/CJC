@@ -136,6 +136,21 @@ pub fn open(folder: &Path) -> Result<Package, String> {
             problems.push(format!("the manifest lists `{name}`, but there is no such `pub fn`"));
         }
     }
-    let hashes = hashes::code_hashes(folder, &found)?;
+    let code = hashes::code(folder, &found)?;
+    let level: BTreeMap<&str, manifest::Trust> = manifest.exports.iter().map(|e| (e.name.as_str(), e.trust)).collect();
+    for export in &manifest.exports {
+        let uses = code.get(&export.name).into_iter().flat_map(|c| &c.uses);
+        for weaker in uses.filter(|u| level.get(u.as_str()).is_some_and(|l| *l < export.trust)) {
+            let is_name = |c: char| c.is_alphanumeric() || c == '_' || c == '.';
+            let names_it = |a: &String| a.split(|c| !is_name(c)).any(|w| w.trim_end_matches('.') == weaker);
+            if !export.assumptions.iter().any(names_it) {
+                problems.push(format!(
+                    "`{}` claims {}, but uses `{weaker}`, which claims {}; `assumptions` must name it",
+                    export.name, export.trust, level[weaker.as_str()]
+                ));
+            }
+        }
+    }
+    let hashes = code.into_iter().map(|(name, code)| (name, code.hash)).collect();
     Ok(Package { manifest, found, problems, hashes })
 }
