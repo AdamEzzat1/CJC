@@ -96,6 +96,8 @@ pub struct Package {
     pub problems: Vec<String>,
     /// `code_hash` of every function, from the files.
     pub hashes: BTreeMap<String, String>,
+    /// Function → functions of other packages that it can reach: `bastion.rolling.rolling_var`.
+    pub others: BTreeMap<String, BTreeSet<String>>,
 }
 
 impl Package {
@@ -136,14 +138,21 @@ pub fn open(folder: &Path) -> Result<Package, String> {
             problems.push(format!("the manifest lists `{name}`, but there is no such `pub fn`"));
         }
     }
-    let code = hashes::code(folder, &found)?;
+    let (code, imports) = hashes::code_and_imports(folder, &found)?;
+    for (name, is_pub) in imports {
+        if !manifest.dependencies.iter().any(|d| d.name == name) {
+            problems.push(format!("a file imports `{name}`, which is no `[[dependency]]` in the manifest"));
+        }
+        // Its functions would reach the user without a line in this manifest.
+        if is_pub {
+            problems.push(format!("`pub import` of `{name}`: a package can export only its own functions"));
+        }
+    }
     let level: BTreeMap<&str, manifest::Trust> = manifest.exports.iter().map(|e| (e.name.as_str(), e.trust)).collect();
     for export in &manifest.exports {
         let uses = code.get(&export.name).into_iter().flat_map(|c| &c.uses);
         for weaker in uses.filter(|u| level.get(u.as_str()).is_some_and(|l| *l < export.trust)) {
-            let is_name = |c: char| c.is_alphanumeric() || c == '_' || c == '.';
-            let names_it = |a: &String| a.split(|c| !is_name(c)).any(|w| w.trim_end_matches('.') == weaker);
-            if !export.assumptions.iter().any(names_it) {
+            if !export.assumes(weaker) {
                 problems.push(format!(
                     "`{}` claims {}, but uses `{weaker}`, which claims {}; `assumptions` must name it",
                     export.name, export.trust, level[weaker.as_str()]
@@ -151,6 +160,7 @@ pub fn open(folder: &Path) -> Result<Package, String> {
             }
         }
     }
-    let hashes = code.into_iter().map(|(name, code)| (name, code.hash)).collect();
-    Ok(Package { manifest, found, problems, hashes })
+    let hashes = code.iter().map(|(name, code)| (name.clone(), code.hash.clone())).collect();
+    let others = code.into_iter().map(|(name, code)| (name, code.others)).collect();
+    Ok(Package { manifest, found, problems, hashes, others })
 }

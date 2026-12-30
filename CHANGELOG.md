@@ -161,6 +161,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - `cjcl pkg trust FOLDER` says what each level is still worth after changes of the code, the runtime or the evidence.
 - `cjcl pkg verify [--write] [--no-cache] FOLDER` runs the evidence of every certificate again: programs in all executors, comparisons with other software, and Lean, Z3 and Scholium where a certificate names them. A missing tool is reported, and its certificate does not count.
 - `cjcl pkg check` reports a function that claims more than one it uses, unless `assumptions` names that one.
+- A manifest can name dependencies (`[[dependency]]`, local paths), the least that their used functions must be worth (`[policy]`), and exceptions with a reason (`[[override]]`). `check` and `verify` follow them; proofs of a dependency run only with `--run-proofs`.
+- `cjcl pkg audit [--json] FOLDER` prints the dependency tree with levels, assumptions and problems.
 
 #### Quantum: OpenQASM 2.0 import and export
 - `q_to_qasm(circuit)` returns OpenQASM 2.0 text. `q_from_qasm(text[, "pure"])` parses it into a circuit. Both work on both backends and in both executors.

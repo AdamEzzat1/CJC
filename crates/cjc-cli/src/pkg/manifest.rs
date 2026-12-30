@@ -69,6 +69,32 @@ pub struct Manifest {
     pub version: String,
     /// In the order of the file.
     pub exports: Vec<Export>,
+    pub dependencies: Vec<Dependency>,
+    /// What every function of a dependency that this package uses must be worth.
+    pub min_trust: Trust,
+    pub overrides: Vec<Override>,
+}
+
+/// Another package in the folder next to this one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Dependency {
+    pub name: String,
+    pub path: String,
+}
+
+/// A weaker rule for one dependency.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Override {
+    pub dependency: String,
+    pub min_trust: Trust,
+    pub reason: String,
+}
+
+impl Manifest {
+    /// What a function of `dependency` must be worth.
+    pub fn needed(&self, dependency: &str) -> Trust {
+        self.overrides.iter().find(|o| o.dependency == dependency).map_or(self.min_trust, |o| o.min_trust)
+    }
 }
 
 /// The keys of one table, taken one by one; what is left at the end is unknown.
@@ -78,6 +104,14 @@ pub(super) struct Fields<'a> {
 }
 
 impl<'a> Fields<'a> {
+    fn trust(&mut self, key: &str) -> Result<Trust, String> {
+        let level = self.string(key)?;
+        Trust::DECLARED.into_iter().find(|t| t.name() == level).ok_or_else(|| {
+            let known = Trust::DECLARED.map(Trust::name).join(", ");
+            format!("{}: unknown trust level `{level}`; there are {known}", self.what)
+        })
+    }
+
     pub(super) fn new(what: impl Into<String>, table: &'a TomlTable) -> Self {
         Fields { what: what.into(), left: table.iter().collect() }
     }
@@ -140,12 +174,13 @@ impl Manifest {
         let doc = toml_min::parse(text).map_err(|e| e.to_string())?;
         for (name, _) in &doc.tables {
             match name.as_str() {
-                "package" => {}
+                "package" | "policy" => {}
                 "" => return Err("a key stands before the first table".into()),
                 other => return Err(format!("unknown table `[{other}]`")),
             }
         }
-        if let Some((name, _)) = doc.array_tables.iter().find(|(name, _)| name != "export") {
+        let known = ["export", "dependency", "override"];
+        if let Some((name, _)) = doc.array_tables.iter().find(|(name, _)| !known.contains(&name.as_str())) {
             return Err(format!("unknown table `[[{name}]]`"));
         }
 
@@ -171,7 +206,46 @@ impl Manifest {
             }
             exports.push(export);
         }
-        Ok(Manifest { name, version, exports })
+
+        let mut dependencies: Vec<Dependency> = Vec::new();
+        for table in doc.array_tables("dependency") {
+            let mut fields = Fields::new("[[dependency]]", table);
+            let dependency = Dependency { name: fields.string("name")?, path: fields.string("path")? };
+            fields.end()?;
+            if !is_name(&dependency.name) || dependency.name == name {
+                return Err(format!("[[dependency]]: `{}` cannot be the name of a dependency", dependency.name));
+            }
+            if dependencies.iter().any(|d| d.name == dependency.name) {
+                return Err(format!("dependency `{}` is listed twice", dependency.name));
+            }
+            dependencies.push(dependency);
+        }
+
+        // An unverified function passes no policy, also without this table.
+        let mut min_trust = Trust::Tested;
+        if let Some(table) = doc.table("policy") {
+            let mut fields = Fields::new("[policy]", table);
+            min_trust = fields.trust("min_trust")?;
+            fields.end()?;
+        }
+        let mut overrides: Vec<Override> = Vec::new();
+        for table in doc.array_tables("override") {
+            let mut fields = Fields::new("[[override]]", table);
+            let dependency = fields.string("dependency")?;
+            let rule = Override { dependency, min_trust: fields.trust("min_trust")?, reason: fields.string("reason")? };
+            fields.end()?;
+            if rule.min_trust >= min_trust {
+                return Err(format!(
+                    "override for `{}`: {} is not weaker than the policy, {min_trust}",
+                    rule.dependency, rule.min_trust
+                ));
+            }
+            if overrides.iter().any(|o| o.dependency == rule.dependency) {
+                return Err(format!("there are two overrides for `{}`", rule.dependency));
+            }
+            overrides.push(rule);
+        }
+        Ok(Manifest { name, version, exports, dependencies, min_trust, overrides })
     }
 }
 
@@ -208,16 +282,18 @@ pub fn with_hashes(text: &str, hashes: &BTreeMap<String, String>) -> Result<Stri
 }
 
 impl Export {
+    /// Does an assumption name this function? As a whole word, so `a.f` is not found in `a.f2`.
+    pub fn assumes(&self, function: &str) -> bool {
+        let is_name = |c: char| c.is_alphanumeric() || c == '_' || c == '.';
+        self.assumptions.iter().any(|a| a.split(|c| !is_name(c)).any(|w| w.trim_end_matches('.') == function))
+    }
+
     fn read(table: &TomlTable) -> Result<Export, String> {
         let name = Fields::new("[[export]]", table).string("name")?;
         let mut fields = Fields::new(format!("export `{name}`"), table);
         fields.optional("name");
 
-        let level = fields.string("trust")?;
-        let trust = Trust::DECLARED.into_iter().find(|t| t.name() == level).ok_or_else(|| {
-            let known = Trust::DECLARED.map(Trust::name).join(", ");
-            format!("export `{name}`: unknown trust level `{level}`; there are {known}")
-        })?;
+        let trust = fields.trust("trust")?;
         let determinism = fields.string("determinism")?;
         if determinism != "attested" {
             return Err(format!(

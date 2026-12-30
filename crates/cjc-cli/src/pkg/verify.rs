@@ -57,10 +57,13 @@ pub fn cache_folder() -> Option<PathBuf> {
     Some(base.join("cjc").join("verify"))
 }
 
-pub fn verify(folder: &Path, package: &Package, cache: Option<&Path>) -> Result<Report, String> {
+/// `proofs`: also run Lean, Z3 and Scholium? A Lean file is a program, so those of a dependency wait
+/// until the user asks for them.
+pub fn verify(folder: &Path, package: &Package, cache: Option<&Path>, proofs: bool) -> Result<Report, String> {
     let certificates = certificate::read_all(folder, package)?;
     let now = certificate::now(folder, package, &certificates)?;
-    let mut runner = Runner { folder, package, now: &now, cache, attest: None };
+    let mut runner = Runner { folder, package, now: &now, cache, proofs: true, attest: None };
+    runner.proofs = proofs;
     let mut good = BTreeMap::new();
     let mut found = Vec::new();
     for (path, certificate) in &certificates {
@@ -78,7 +81,7 @@ pub fn verify(folder: &Path, package: &Package, cache: Option<&Path>) -> Result<
 pub fn renew(folder: &Path, package: &Package, cache: Option<&Path>) -> Result<Vec<String>, String> {
     let certificates = certificate::read_all(folder, package)?;
     let now = certificate::now(folder, package, &certificates)?;
-    let mut runner = Runner { folder, package, now: &now, cache, attest: None };
+    let mut runner = Runner { folder, package, now: &now, cache, proofs: true, attest: None };
     let mut lines = Vec::new();
     for (path, old) in certificates {
         let new = match runner.renewed(&old) {
@@ -101,6 +104,7 @@ struct Runner<'a> {
     package: &'a Package,
     now: &'a Now,
     cache: Option<&'a Path>,
+    proofs: bool,
     /// `parity` and `replay` look at the same run.
     attest: Option<Result<String, String>>,
 }
@@ -115,12 +119,16 @@ impl Runner<'_> {
             Some(_) => return Finding::Old(format!("{} is another one now", certificate.evidence)),
             None => return Finding::Failed(format!("cannot read {}", certificate.evidence)),
         }
+        // `effective_trust` drops the functions that changed. The others keep their level if the evidence
+        // still gives the recorded result.
         let changed = self.changed(certificate);
-        if let Some(first) = changed.first() {
-            return Finding::Old(match changed.len() {
-                1 => format!("`{first}` is another function now"),
-                n => format!("`{first}` and {} more are other functions now", n - 1),
-            });
+        let note = match changed[..] {
+            [] => String::new(),
+            [one] => format!("`{one}` is another function now"),
+            [first, ..] => format!("`{first}` and {} more are other functions now", changed.len() - 1),
+        };
+        if changed.len() == certificate.functions.len() {
+            return Finding::Old(note);
         }
         let (outcome, tool) = match self.run(certificate) {
             Ok(done) => done,
@@ -131,10 +139,14 @@ impl Runner<'_> {
             Some(tool) if tool != certificate.tool => {
                 Finding::Old(format!("it was written with {}, and this is {tool}", certificate.tool))
             }
+            _ if outcome.result_hash != certificate.result_hash && !note.is_empty() => {
+                Finding::Old(format!("{note}, and the result is not the recorded one"))
+            }
             _ if outcome.result_hash != certificate.result_hash => {
                 Finding::Failed(format!("the result is {}, not the recorded one", outcome.result_hash))
             }
-            _ => Finding::Passed { what: outcome.what, earlier: outcome.earlier },
+            _ if note.is_empty() => Finding::Passed { what: outcome.what, earlier: outcome.earlier },
+            _ => Finding::Passed { what: format!("{}; but {note}", outcome.what), earlier: outcome.earlier },
         }
     }
 
@@ -172,6 +184,10 @@ impl Runner<'_> {
 
     /// Runs the evidence, or finds an earlier run of the same. For a checker from outside also its name.
     fn run(&mut self, certificate: &Certificate) -> Result<(Outcome, Option<String>), Problem> {
+        let own = matches!(certificate.kind, Kind::Parity | Kind::Replay | Kind::Tests);
+        if !own && !self.proofs {
+            return Err(Problem::Missing("proofs of a dependency run only with --run-proofs".into()));
+        }
         let tool: Option<Tool> = match certificate.kind {
             Kind::Parity | Kind::Replay | Kind::Tests => None,
             Kind::Lean => Some(tools::lean()?),

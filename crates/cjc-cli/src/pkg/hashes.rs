@@ -60,6 +60,16 @@ pub(super) fn package_folder(folder: &Path) -> Result<(String, PathBuf), String>
     }
 }
 
+/// The folder or file below `root` that a module belongs to.
+pub(super) fn package_of(file: &Path, root: &Path) -> Option<String> {
+    let first = file.strip_prefix(root).ok()?.components().next()?.as_os_str().to_string_lossy().into_owned();
+    Some(first.trim_end_matches(".cjcl").to_string())
+}
+
+fn in_package(file: &Path, root: &Path, package: &str) -> bool {
+    package_of(file, root).as_deref() == Some(package)
+}
+
 /// `sha256:` and the hash of a text with `\n` line ends.
 pub fn text_hash(text: &str) -> String {
     format!("sha256:{}", hex_string(&sha256(text.replace("\r\n", "\n").as_bytes())))
@@ -74,9 +84,17 @@ pub struct Code {
     pub hash: String,
     /// The other functions in `found` that it can reach.
     pub uses: BTreeSet<String>,
+    /// Functions of other packages that it can reach, with the name of the package.
+    pub others: BTreeSet<String>,
 }
 
 pub fn code(folder: &Path, found: &Found) -> Result<BTreeMap<String, Code>, String> {
+    Ok(code_and_imports(folder, found)?.0)
+}
+
+/// Also the packages, or files next to the package, that its own files import, and whether one of
+/// these imports is `pub`.
+pub fn code_and_imports(folder: &Path, found: &Found) -> Result<(BTreeMap<String, Code>, BTreeMap<String, bool>), String> {
     let (package, root) = package_folder(folder)?;
 
     // A program that imports every file.
@@ -88,6 +106,15 @@ pub fn code(folder: &Path, found: &Found) -> Result<BTreeMap<String, Code>, Stri
     let cannot = |e: cjc_module::ModuleError| format!("the files of `{package}` do not load: {e}");
     let graph = cjc_module::module_graph_of(&root, &program).map_err(cannot)?;
     let resolved = cjc_module::resolve::resolve_modules(&graph).map_err(cannot)?;
+
+    let imports = graph.modules.iter().filter(|(id, m)| **id == graph.entry || in_package(&m.file_path, &root, &package));
+    let mut direct = BTreeMap::new();
+    for import in imports.flat_map(|(_, m)| &m.imports) {
+        let module = import.resolved_module.as_ref().and_then(|id| graph.modules.get(id));
+        if let Some(name) = module.and_then(|m| package_of(&m.file_path, &root)).filter(|name| *name != package) {
+            *direct.entry(name).or_insert(false) |= import.is_pub;
+        }
+    }
 
     let mut items = Items::default();
     for (id, program) in &resolved.modules {
@@ -107,9 +134,12 @@ pub fn code(folder: &Path, found: &Found) -> Result<BTreeMap<String, Code>, Stri
             *other != name && items.functions.get(&full(other)).is_some_and(|at| at.iter().any(|a| reached.contains(a)))
         };
         let uses = found.functions.keys().filter(is_used).cloned().collect();
-        all.insert(name.clone(), Code { hash: items.hash(&full(name), &reached), uses });
+        let own = format!("{package}::");
+        let others = items.functions.iter().filter(|(f, at)| !f.starts_with(&own) && at.iter().any(|a| reached.contains(a)));
+        let others = others.map(|(f, _)| f.replace("::", ".")).collect();
+        all.insert(name.clone(), Code { hash: items.hash(&full(name), &reached), uses, others });
     }
-    Ok(all)
+    Ok((all, direct))
 }
 
 impl Items {

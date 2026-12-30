@@ -9,7 +9,7 @@ use std::path::Path;
 use std::process::Command;
 
 use super::exports::Package;
-use super::hashes::{names_in, package_folder};
+use super::hashes::{names_in, package_folder, package_of};
 
 /// Below the package's folder.
 pub const PROGRAM: &str = "certs/attest.cjcl";
@@ -56,10 +56,16 @@ pub struct Outputs {
 
 /// Runs `program`, which can import the package in `folder`. `what` names it in errors.
 pub fn outputs_of(folder: &Path, what: &str, program: &str) -> Result<Outputs, String> {
-    let (_, root) = package_folder(folder)?;
+    let (package, root) = package_folder(folder)?;
     let cannot = |e: cjc_module::ModuleError| format!("{what}: {e}");
     let graph = cjc_module::module_graph_of(&root, program).map_err(cannot)?;
     cjc_module::enforce_visibility(&graph)?;
+    // The hashes of the library cover what its functions reach, but not what this program adds.
+    let imports = graph.modules[&graph.entry].imports.iter().filter_map(|i| i.resolved_module.as_ref());
+    let other = imports.filter_map(|id| package_of(&graph.modules.get(id)?.file_path, &root)).find(|p| *p != package);
+    if let Some(other) = other {
+        return Err(format!("{what} imports `{other}`; it can import only `{package}`"));
+    }
     let resolved = cjc_module::resolve_modules(&graph).map_err(cannot)?;
     let names = match resolved.modules.last() {
         Some((_, main)) => names_in(&main.declarations).into_iter().collect(),

@@ -4,10 +4,12 @@
 //! with the files, the hashes, the certificates and `cjcl pkg verify`.
 
 pub mod attest;
+pub mod audit;
 pub mod certificate;
 pub mod exports;
 pub mod hashes;
 pub mod manifest;
 pub mod references;
 pub mod tools;
+pub mod tree;
 pub mod verify;

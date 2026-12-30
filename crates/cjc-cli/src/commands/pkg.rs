@@ -7,6 +7,8 @@ use std::process;
 use crate::pkg::exports::{self, Package};
 use crate::pkg::certificate::{self, Certificate, Kind};
 use crate::pkg::manifest::Trust;
+use crate::pkg::audit::Audit;
+use crate::pkg::tree::{self, Node, Tree};
 use crate::pkg::verify::{self, Finding};
 use crate::pkg::{attest, hashes, manifest, references};
 
@@ -17,7 +19,8 @@ pub fn print_help() {
     eprintln!("       cjcl pkg hash [--write] [FOLDER]");
     eprintln!("       cjcl pkg attest [--write] [FOLDER]");
     eprintln!("       cjcl pkg trust [FOLDER]");
-    eprintln!("       cjcl pkg verify [--write] [--no-cache] [FOLDER]");
+    eprintln!("       cjcl pkg verify [--write] [--no-cache] [--run-proofs] [FOLDER]");
+    eprintln!("       cjcl pkg audit [--json] [FOLDER]");
     eprintln!();
     eprintln!("  check   compare the manifest `cjc.toml` with the library's files (default: this folder)");
     eprintln!("  hash    print a hash of each function's code, with all that it calls, and of the runtime;");
@@ -27,7 +30,10 @@ pub fn print_help() {
     eprintln!("  trust   what each level is worth, now that the code may have changed; compares only hashes");
     eprintln!("  verify  the same, but runs the evidence of every certificate again. A tool that is not here is");
     eprintln!("          reported, and its certificate does not count. --write puts new hashes into the");
-    eprintln!("          certificates whose evidence holds; --no-cache repeats what passed earlier here");
+    eprintln!("          certificates whose evidence holds; --no-cache repeats what passed earlier here.");
+    eprintln!("          Also runs the evidence of dependencies, their proofs only with --run-proofs");
+    eprintln!("  audit   the dependencies, what their functions are worth and whether the policy holds, as");
+    eprintln!("          Markdown or JSON; compares only hashes");
     eprintln!();
     eprintln!("verify runs the library's own programs and proofs. Look at a library from strangers first.");
     eprintln!("Tools: Lean from elan or $CJC_LEAN, z3 and scholium from the PATH or $CJC_Z3 and $CJC_SCHOLIUM.");
@@ -54,7 +60,8 @@ pub fn run(args: &[String]) {
     };
     let known: &[&str] = match command {
         "hash" | "attest" => &["--write"],
-        "verify" => &["--write", "--no-cache"],
+        "verify" => &["--write", "--no-cache", "--run-proofs"],
+        "audit" => &["--json"],
         "check" | "attest-here" | "trust" => &[],
         _ => {
             print_help();
@@ -67,8 +74,23 @@ pub fn run(args: &[String]) {
     }
     let write = options.contains(&"--write");
     let folder = Path::new(folder);
+    if let "check" | "verify" | "audit" = command {
+        let has = |option| options.contains(&option);
+        finish(tree::load(folder).and_then(|tree| match command {
+            "check" => {
+                let package = &tree.root().package;
+                Ok((report(package), package.problems.is_empty() && package.changed().is_empty()))
+            }
+            "verify" => verify_report(&tree, write, !has("--no-cache"), has("--run-proofs")),
+            _ => {
+                let audit = Audit::new(&tree)?;
+                let text = if has("--json") { audit.json() } else { audit.markdown() };
+                Ok((text, audit.problems.is_empty()))
+            }
+        }));
+        return;
+    }
     finish(exports::open(folder).and_then(|package| match (command, write) {
-        ("check", _) => Ok((report(&package), package.problems.is_empty() && package.changed().is_empty())),
         ("attest", _) => attest_with_threads(folder, &package, write).map(|text| (text, true)),
         // For `attest`, which starts this program with different numbers of threads.
         ("attest-here", _) => attest::run(folder, &package).map(|lines| (attest::child_text(&lines), true)),
@@ -77,7 +99,6 @@ pub fn run(args: &[String]) {
             let now = certificate::now(folder, &package, &certificates)?;
             Ok(trust_report(&certificate::worth(&package, &now, &certificates)))
         }
-        ("verify", _) => verify_report(folder, &package, write, !options.contains(&"--no-cache")),
         (_, false) => Ok((hash_report(&package), true)),
         (_, true) => write_hashes(folder, &package).map(|text| (text, true)),
     }));
@@ -151,17 +172,49 @@ fn attest_with_threads(folder: &Path, package: &Package, write: bool) -> Result<
 }
 
 /// The text of `cjcl pkg verify`, and whether everything holds.
-fn verify_report(folder: &Path, package: &Package, write: bool, cached: bool) -> Result<(String, bool), String> {
+fn verify_report(tree: &Tree, write: bool, cached: bool, run_proofs: bool) -> Result<(String, bool), String> {
+    let Node { folder, package } = tree.root();
     if let Some(problem) = package.problems.first() {
         return Err(problem.clone());
     }
     let cache = verify::cache_folder().filter(|_| cached);
+    let cache = cache.as_deref();
     let mut out = String::new();
     if write {
-        let lines = verify::renew(folder, package, cache.as_deref())?;
+        let lines = verify::renew(folder, package, cache)?;
         out += &lines.iter().map(|line| format!("{line}\n")).collect::<String>();
     }
-    let report = verify::verify(folder, package, cache.as_deref())?;
+    let report = verify::verify(folder, package, cache, true)?;
+    out += &findings_text(&report);
+    let changed = package.changed();
+    for name in &changed {
+        out += &format!("problem: the code of `{name}` is not the one that the manifest names (`cjcl pkg hash`)\n");
+    }
+    let mut fine = report.is_fine() && changed.is_empty();
+
+    let mut levels = BTreeMap::new();
+    for (name, node) in tree.dependencies() {
+        let manifest = &node.package.manifest;
+        let report = verify::verify(&node.folder, &node.package, cache, run_proofs).map_err(|e| format!("`{name}`: {e}"))?;
+        let used = tree.used(name).len();
+        out += &format!("\ndependency {name} {}, {used} of {} functions used\n", manifest.version, manifest.exports.len());
+        out += &findings_text(&report);
+        // What was not checked lowers a level, and the policy decides whether that is enough.
+        fine &= !report.certificates.iter().any(|(_, _, f)| matches!(f, Finding::Old(_) | Finding::Failed(_)));
+        levels.insert(name.clone(), report.levels);
+    }
+    if !levels.is_empty() {
+        let violations = tree.violations(&levels);
+        out += "\n";
+        out += &violations.iter().map(|v| format!("problem: {v}\n")).collect::<String>();
+        out += &format!("policy: {} violations\n", violations.len());
+        fine &= violations.is_empty();
+    }
+    Ok((out, fine))
+}
+
+fn findings_text(report: &verify::Report) -> String {
+    let mut out = String::new();
     for (path, kind, finding) in &report.certificates {
         let (word, why) = match finding {
             Finding::Passed { what, earlier: false } => ("passed", what.clone()),
@@ -172,13 +225,7 @@ fn verify_report(folder: &Path, package: &Package, write: bool, cached: bool) ->
         };
         out += &format!("{:<8}  {path}: {word}: {why}\n", kind.name());
     }
-    let (levels, _) = levels_text(&report.levels);
-    out += &levels;
-    let changed = package.changed();
-    for name in &changed {
-        out += &format!("problem: the code of `{name}` is not the one that the manifest names (`cjcl pkg hash`)\n");
-    }
-    Ok((out, report.is_fine() && changed.is_empty()))
+    out + &levels_text(&report.levels).0
 }
 
 /// The text of `cjcl pkg trust`, and whether every level is worth what it says.
@@ -228,6 +275,9 @@ pub fn report(package: &Package) -> String {
     }
     for (level, count) in levels.iter().rev() {
         out += &format!("  claimed {level:<13} {count}\n");
+    }
+    for dependency in &manifest.dependencies {
+        out += &format!("  depends on {}\n", dependency.name);
     }
     if !package.found.others.is_empty() {
         let names: Vec<&str> = package.found.others.iter().map(String::as_str).collect();

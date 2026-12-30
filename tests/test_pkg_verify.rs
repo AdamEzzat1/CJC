@@ -186,6 +186,26 @@ fn a_change_makes_a_certificate_old() {
     assert_eq!(line(&library).0, 0);
 }
 
+/// The evidence covers many functions, and only the one that changed loses its level.
+#[test]
+fn an_edit_lowers_only_the_functions_that_reach_it() {
+    let library = Library::with("Tested", "tests", "references.txt", REFERENCES, "");
+    library.renew();
+    // `f` changes and `g`, which it calls, does not. The results stay the same.
+    library.edit("a.cjcl", "g(x) + 1.0", "1.0 + g(x)");
+    let (code, out) = library.pkg(&["verify"]);
+    assert_eq!(code, 1, "{out}");
+    assert_eq!(out.matches(": passed: ").count(), 3, "{out}");
+    assert_eq!(out.matches("; but `a.f` is another function now\n").count(), 3, "{out}");
+    assert!(out.ends_with("a.f: Tested, but worth Unverified\n2 functions, 1 worth less than declared\n"), "{out}");
+    // With another result, nobody knows which function it comes from.
+    library.edit("a.cjcl", "1.0 + g(x)", "1.5 + g(x)");
+    let (code, line) = library.line(&["verify"], "certs/replay.toml");
+    let want = "OLD: `a.f` is another function now, and the result is not the recorded one";
+    assert_eq!((code, line.as_str()), (1, want));
+    assert!(library.pkg(&["verify"]).1.contains("2 functions, 2 worth less than declared"));
+}
+
 /// A manifest whose `code_hash` is old is a problem too, though no level rests on it.
 #[test]
 fn an_old_hash_in_the_manifest_is_shown() {

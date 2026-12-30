@@ -1017,3 +1017,8 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **Verdict:** SUPPORTED for the listed cases (journal 0104, `tests/test_pkg_verify.rs`)
 - **As tested:** a certificate with an invented result and right hashes; Lean files with `sorry`, an own axiom, `Classical.choice`, `native_decide`, a wrong proof, and a false statement added with the kernel check switched off; Z3 files with a counterexample, with contradicting assumptions and with `echo`; an edited cache entry.
 - **Scope:** Trust level: Tested. It does not judge whether a theorem says something about the code. The evidence runs without a sandbox. No library here uses Lean, Z3 or Scholium yet.
+
+### C-130 "A change in a dependency makes the certificates of every function above it old, and the policy sees it"
+- **Verdict:** SUPPORTED for the tested tree (journal 0105, `tests/test_pkg_tree.rs`)
+- **As tested:** three small packages, two levels deep, with one package used twice; a changed private function in the lowest one.
+- **Scope:** Trust level: Tested. No real library in this repository has a dependency yet. The policy covers functions that the exports of the package can reach by name.
