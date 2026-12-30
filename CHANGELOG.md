@@ -163,6 +163,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - `cjcl pkg check` reports a function that claims more than one it uses, unless `assumptions` names that one.
 - A manifest can name dependencies (`[[dependency]]`, local paths), the least that their used functions must be worth (`[policy]`), and exceptions with a reason (`[[override]]`). `check` and `verify` follow them; proofs of a dependency run only with `--run-proofs`.
 - `cjcl pkg audit [--json] FOLDER` prints the dependency tree with levels, assumptions and problems.
+- `cjcl pkg selftest` forges a small library in 14 ways and checks that each forgery is refused for the right reason.
 
 #### Quantum: OpenQASM 2.0 import and export
 - `q_to_qasm(circuit)` returns OpenQASM 2.0 text. `q_from_qasm(text[, "pure"])` parses it into a circuit. Both work on both backends and in both executors.

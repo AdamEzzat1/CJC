@@ -104,12 +104,12 @@ Earlier versions of `README.md` and `CLAUDE.md` described this crate as "incompl
 
 - Diagnostics for malformed `import` paths are functional but not polished.
 - `pub(crate)` vs `pub` distinction is not yet fine-grained.
-- Names of structs, enums and globals are shared between modules — aligned with [[ADR-0013 Package Manager]] plans.
+- Names of structs, enums and globals are shared between modules — no plan changes that yet.
 
 ## Related
 
 - [[Syntax]]
 - [[MIR]]
 - [[CLI Surfaces]]
-- [[ADR-0013 Package Manager]]
+- [[ADR-0071 Libraries with Certificates]]
 - [[Deterministic Ordering]]

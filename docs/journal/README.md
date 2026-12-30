@@ -112,3 +112,4 @@ not copied, and an interview version that serves as the answer key for the learn
 | [0103](0103-what-a-label-is-still-worth.md) | Certificates tie a result to the exact code, and an old one no longer counts | 2026-12-29 | C-128 |
 | [0104](0104-running-the-evidence-again.md) | `cjcl pkg verify` runs the evidence again and refuses forged proofs | 2026-12-29 | C-129 |
 | [0105](0105-what-a-dependency-is-worth.md) | Dependencies, a trust policy and `cjcl pkg audit` | 2026-12-29 | C-130 |
+| [0106](0106-testing-the-checker.md) | `cjcl pkg selftest` forges a library in 14 ways; ADR-0071 replaces ADR-0013 | 2026-12-30 | C-131 |

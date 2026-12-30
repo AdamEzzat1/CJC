@@ -10,7 +10,7 @@ use crate::pkg::manifest::Trust;
 use crate::pkg::audit::Audit;
 use crate::pkg::tree::{self, Node, Tree};
 use crate::pkg::verify::{self, Finding};
-use crate::pkg::{attest, hashes, manifest, references};
+use crate::pkg::{attest, hashes, manifest, references, selftest};
 
 pub fn print_help() {
     eprintln!("cjcl pkg: what a library claims about its functions");
@@ -21,6 +21,7 @@ pub fn print_help() {
     eprintln!("       cjcl pkg trust [FOLDER]");
     eprintln!("       cjcl pkg verify [--write] [--no-cache] [--run-proofs] [FOLDER]");
     eprintln!("       cjcl pkg audit [--json] [FOLDER]");
+    eprintln!("       cjcl pkg selftest [--require-tools]");
     eprintln!();
     eprintln!("  check   compare the manifest `cjc.toml` with the library's files (default: this folder)");
     eprintln!("  hash    print a hash of each function's code, with all that it calls, and of the runtime;");
@@ -34,6 +35,8 @@ pub fn print_help() {
     eprintln!("          Also runs the evidence of dependencies, their proofs only with --run-proofs");
     eprintln!("  audit   the dependencies, what their functions are worth and whether the policy holds, as");
     eprintln!("          Markdown or JSON; compares only hashes");
+    eprintln!("  selftest  damage a small library in 14 ways, and check that verify refuses each one for the");
+    eprintln!("          right reason; with --require-tools, a case that needs a missing tool is an error");
     eprintln!();
     eprintln!("verify runs the library's own programs and proofs. Look at a library from strangers first.");
     eprintln!("Tools: Lean from elan or $CJC_LEAN, z3 and scholium from the PATH or $CJC_Z3 and $CJC_SCHOLIUM.");
@@ -62,6 +65,7 @@ pub fn run(args: &[String]) {
         "hash" | "attest" => &["--write"],
         "verify" => &["--write", "--no-cache", "--run-proofs"],
         "audit" => &["--json"],
+        "selftest" => &["--require-tools"],
         "check" | "attest-here" | "trust" => &[],
         _ => {
             print_help();
@@ -74,6 +78,15 @@ pub fn run(args: &[String]) {
     }
     let write = options.contains(&"--write");
     let folder = Path::new(folder);
+    if command == "selftest" {
+        if !rest.is_empty() {
+            print_help();
+            process::exit(2);
+        }
+        let require_tools = options.contains(&"--require-tools");
+        finish(selftest::run(&selftest::run_cjcl).map(|outcomes| selftest::report(&outcomes, require_tools)));
+        return;
+    }
     if let "check" | "verify" | "audit" = command {
         let has = |option| options.contains(&option);
         finish(tree::load(folder).and_then(|tree| match command {

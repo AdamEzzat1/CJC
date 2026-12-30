@@ -21,6 +21,7 @@ status: Implemented
 | `cjcl lex <file.cjcl>` | Tokenize and print tokens |
 | `cjcl parse <file.cjcl>` | Parse and pretty-print AST |
 | `cjcl check <file.cjcl>` | Type-check without executing |
+| `cjcl pkg check\|hash\|attest\|trust\|verify\|audit\|selftest` | What a library claims about its functions, and whether it holds: [[ADR-0071 Libraries with Certificates]] |
 
 ## Flags
 

@@ -1,6 +1,6 @@
 # ADR-0013: Minimal Package Manager for CJC v1.0
 
-**Status:** Proposed
+**Status:** Superseded by ADR-0071 (2026-12-30, `CJC-Lang_Obsidian_Vault/13_ADRs/`). It was never built.
 **Date:** 2026-03-22
 **Deciders:** Lead Language Architect, Compiler Pipeline Engineer, Determinism Auditor
 

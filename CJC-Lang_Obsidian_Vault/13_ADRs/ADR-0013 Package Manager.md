@@ -1,14 +1,14 @@
 ---
 title: ADR-0013 Package Manager
-tags: [adr, proposed, packaging, cli]
-status: Proposed
+tags: [adr, superseded, packaging, cli]
+status: Superseded
 date: 2026-03-22
 source: docs/adr/ADR-0013-package-manager.md
 ---
 
 # ADR-0013 — Minimal Package Manager for CJC-Lang v1.0
 
-**Status:** Proposed · **Date:** 2026-03-22
+**Status:** Superseded by [[ADR-0071 Libraries with Certificates]] (2026-12-30). It was never built. · **Date:** 2026-03-22
 
 ## The decision (proposed)
 

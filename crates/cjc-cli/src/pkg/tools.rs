@@ -307,10 +307,14 @@ fn run(command: &mut Command) -> Result<Output, String> {
 }
 
 /// An empty folder that is removed at the end.
-struct Scratch(PathBuf);
+pub(super) struct Scratch(PathBuf);
 
 impl Scratch {
-    fn new() -> Result<Scratch, String> {
+    pub(super) fn path(&self) -> &Path {
+        &self.0
+    }
+
+    pub(super) fn new() -> Result<Scratch, String> {
         let base = std::env::temp_dir();
         for number in 0..1000 {
             let path = base.join(format!("cjcl-verify-{}-{number}", std::process::id()));

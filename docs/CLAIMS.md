@@ -1022,3 +1022,8 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **Verdict:** SUPPORTED for the tested tree (journal 0105, `tests/test_pkg_tree.rs`)
 - **As tested:** three small packages, two levels deep, with one package used twice; a changed private function in the lowest one.
 - **Scope:** Trust level: Tested. No real library in this repository has a dependency yet. The policy covers functions that the exports of the package can reach by name.
+
+### C-131 "`cjcl pkg selftest` notices a checker that no longer refuses forged evidence"
+- **Verdict:** SUPPORTED for the planted faults (journal 0106, `tests/test_pkg_selftest.rs`)
+- **As tested:** a checker that accepts everything, one that refuses everything, and single faults planted in the real one.
+- **Scope:** Trust level: Tested. It covers 14 known forgeries. It does not show that no other one exists.

@@ -188,6 +188,8 @@ Question 4 changes a rule of your prompt, so please look at it in particular.
 
 **Changes while building A5:** the policy covers the functions of a dependency that are used, not all of them. Without `[policy]` the least is Tested. An override must be weaker than the policy, and can name a dependency of a dependency. A dependency lies in the folder next to the package, because `import` finds it nowhere else. `pub import` of another package is an error, and so is an attest program that imports another package. `audit` compares hashes and says so; `verify` runs the evidence.
 
+**Changes while building A6:** the self-test checks first that the undamaged library passes, and each case names the reason that it expects. A case without its tool is "not run"; `--require-tools` makes that an error. Case 13 changes an output by hand, because no program is known on which the executors disagree. ADR-0071 replaces ADR-0013.
+
 ## 11. Found while writing this
 
 `rolling_cov` has the fault of BAS-2: it computes E[XY] - E[X]E[Y]. For `[1e8, 1e8+1, 1e8+2, 1e8+3]` against `[1e8, 1e8+2, 1e8+4, 1e8+6]` with a window of 3 it returns `[0, 2]`; without the offset, the right `[1.333, 1.333]`. `rolling_corr` and `rolling_beta` return `[0, NaN]` for the same input. The audit names only `rolling_var`. It fits with your fix of BAS-2.

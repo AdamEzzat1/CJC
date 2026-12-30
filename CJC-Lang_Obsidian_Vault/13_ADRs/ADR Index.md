@@ -58,6 +58,7 @@ Architecture Decision Records for CJC-Lang. Each ADR captures a single decision,
 | [[ADR-0068 Kinds in MIR]] | what a variable holds is proved from what is stored in it, kept in a table per function; annotations are not believed | Accepted | 2026-12-26 | MIR types step 2. 0 wrong in 2.2 billion comparisons with real values. No speed-up by itself |
 | [[ADR-0069 Register Code for Values]] | register code also runs functions with arrays, tensors, strings and unknown values, in a second set of registers | Accepted | 2026-12-26 | MIR types step 4a, amends ADR-0065. PINN example 8.6x faster with `--mir-opt`; numeric code unchanged |
 | [[ADR-0070 Importing Libraries]] | `pub import` passes functions on, `m.f(..)` calls through a module, ambiguous names and missing modules are errors | Accepted | 2026-12-27 | amends ADR-0047; changes programs that use a module alias or two imports with one name |
+| [[ADR-0071 Libraries with Certificates]] | every public function of a library has a trust level that the tool computes from evidence tied to its code | Accepted | 2026-12-30 | supersedes ADR-0013 (proposed, never built); local dependencies only |
 
 ## Proposed decisions (not yet implemented)
 
@@ -67,7 +68,6 @@ Architecture Decision Records for CJC-Lang. Each ADR captures a single decision,
 | [[ADR-0010 Scope Stack SmallVec]] | SmallVec-backed scope frames | Proposed | 2025-01-01 | Deferred pending profile data |
 | [[ADR-0011 Parallel Matmul]] | Rayon parallel matmul (feature-gated) | Proposed | 2025-01-01 | Uses [[ADR-0005 Binned Accumulator]] for determinism |
 | [[ADR-0012 CFG Phi Nodes]] | True CFG with phi nodes and use-def chains | Proposed | 2025-01-01 | Extends [[ADR-0001 Tree-form MIR]] |
-| [[ADR-0013 Package Manager]] | Minimal `cjc.toml` package manager | Proposed | 2026-03-22 | Git-based deps, no diamonds in v1 |
 
 ## Decision graph
 
