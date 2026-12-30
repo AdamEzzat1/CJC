@@ -6829,14 +6829,25 @@ pub fn run_program_with_modules(entry_path: &std::path::Path, seed: u64) -> MirE
 
     let resolved = cjc_module::resolve_modules(&graph)
         .map_err(|e| MirExecError::Runtime(format!("module error: {}", e)))?;
-    let mut mir = cjc_module::merge_resolved(&graph, &resolved)
+    let mir = cjc_module::merge_resolved(&graph, &resolved)
         .map_err(|e| MirExecError::Runtime(format!("module merge error: {}", e)))?;
+    run_merged_modules(mir, &resolved, seed).map(|(value, _)| value)
+}
 
+/// Run the MIR of several modules, from [`cjc_module::merge_resolved`]. The executor has the output.
+pub fn run_merged_modules(
+    mut mir: cjc_mir::MirProgram,
+    resolved: &cjc_module::ResolvedModules,
+    seed: u64,
+) -> Result<(Value, MirExecutor), MirExecError> {
     cjc_mir::escape::annotate_program(&mut mir);
 
     let mut executor = MirExecutor::new(seed);
     executor.libraries_enabled = resolved.libraries.clone();
-    executor.exec(&mir).map_err(|e| explain_module_error(e, &resolved))
+    let result = executor
+        .exec(&mir)
+        .map_err(|e| explain_module_error(e, resolved))?;
+    Ok((result, executor))
 }
 
 /// Add [`cjc_module::explain_undefined`]'s note to a runtime error.
@@ -6860,17 +6871,9 @@ pub fn run_program_with_modules_executor(
 
     let resolved = cjc_module::resolve_modules(&graph)
         .map_err(|e| MirExecError::Runtime(format!("module error: {}", e)))?;
-    let mut mir = cjc_module::merge_resolved(&graph, &resolved)
+    let mir = cjc_module::merge_resolved(&graph, &resolved)
         .map_err(|e| MirExecError::Runtime(format!("module merge error: {}", e)))?;
-
-    cjc_mir::escape::annotate_program(&mut mir);
-
-    let mut executor = MirExecutor::new(seed);
-    executor.libraries_enabled = resolved.libraries.clone();
-    let result = executor
-        .exec(&mir)
-        .map_err(|e| explain_module_error(e, &resolved))?;
-    Ok((result, executor))
+    run_merged_modules(mir, &resolved, seed)
 }
 
 /// Run NoGC verification on a program's MIR.

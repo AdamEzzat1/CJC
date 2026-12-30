@@ -5072,30 +5072,32 @@ pub fn run_program_with_modules_eval(
     // modules' functions, and private functions are out of scope elsewhere.
     let resolved = cjc_module::resolve_modules(&graph)
         .map_err(|e| EvalError::Runtime(format!("module error: {}", e)))?;
+    run_resolved_modules(&resolved, seed).map(|(value, _)| value)
+}
+
+/// Run modules whose names are resolved; the last one is the program. The interpreter has the output.
+pub fn run_resolved_modules(
+    resolved: &cjc_module::ResolvedModules,
+    seed: u64,
+) -> Result<(Value, Interpreter), EvalError> {
     let explain = |e: EvalError| match e {
         EvalError::Runtime(m) => {
-            EvalError::Runtime(cjc_module::explain_undefined(m, &resolved))
+            EvalError::Runtime(cjc_module::explain_undefined(m, resolved))
         }
         other => other,
     };
 
     let mut interp = Interpreter::new(seed);
     interp.libraries_enabled = resolved.libraries.clone();
-
-    // Dependencies first; the entry module is last.
-    for (mod_id, ast) in &resolved.modules {
-        if graph.modules[mod_id].is_entry {
-            // Entry module: full execution including main() call.
-            return interp.exec_declarations(ast).map_err(explain);
-        }
-
-        // Non-entry (dependency) module: register declarations and run
-        // top-level statements without calling main().
+    let Some(((_, entry), dependencies)) = resolved.modules.split_last() else {
+        return Ok((Value::Void, interp));
+    };
+    // Dependencies: register declarations and run top-level statements, without calling main().
+    for (_, ast) in dependencies {
         interp.exec_module(ast).map_err(explain)?;
     }
-
-    // Fallback: if the graph had no entry module (shouldn't happen).
-    Ok(Value::Void)
+    let value = interp.exec_declarations(entry).map_err(explain)?;
+    Ok((value, interp))
 }
 
 // ---------------------------------------------------------------------------

@@ -314,6 +314,9 @@ fn import_bastion_provides_every_function() {
     let mut names = Vec::new();
     for file in std::fs::read_dir(library).unwrap() {
         let file = file.unwrap();
+        if file.path().is_dir() {
+            continue; // `certs`, which is no part of the library
+        }
         let text = std::fs::read_to_string(file.path()).unwrap();
         std::fs::write(dir.path().join("bastion").join(file.file_name()), &text).unwrap();
         let module = file.file_name().into_string().unwrap().replace(".cjcl", "");

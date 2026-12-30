@@ -1007,3 +1007,8 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **Verdict:** SUPPORTED (journal 0102, `tests/test_pkg_hashes.rs`)
 - **As tested:** 180 random edits in 60 generated libraries with four styles of imports, against the graph that they were generated from. One edit in each of Bastion's 56 functions, against a search for words. The runtime hash is computed again with other code.
 - **Scope:** Trust level: Tested. "Only when" holds for functions. Types, constants and methods are followed by bare name, and code at the top of a file counts for every function, so those can change a hash without need. The runtime hash covers the sources of 28 crates, not the compiler, its flags or external crates such as rayon.
+
+### C-128 "All 56 functions of Bastion print the same bits in `cjc-eval`, MIR and optimized MIR, with 1 and 8 threads"
+- **Verdict:** SUPPORTED (journal 0103, `lib/bastion/certs/`, `tests/test_pkg_certificates.rs`)
+- **As tested:** `cjcl pkg attest lib/bastion`: 146 calls and one line with series of 3,000 values. The result is recorded, so each test run compares the executors with it; only that comparison does not vary the threads.
+- **Scope:** Trust level: Tested. It shows that the results do not depend on the way of running, for these inputs. It does not show that they are right. Whether a builtin really used several threads was not measured. The certificates name the runtime of 2026-12-29; after a change there `cjcl pkg trust` says Unverified until `cjcl pkg attest --write` runs again.

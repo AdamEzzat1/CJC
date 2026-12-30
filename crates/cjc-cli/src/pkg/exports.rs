@@ -36,6 +36,10 @@ fn find_in(folder: &Path, prefix: &str, found: &mut Found) -> Result<(), String>
     paths.sort();
     for path in paths {
         let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else { continue };
+        // `certs` holds the evidence, which is no part of the library.
+        if path.is_dir() && prefix.is_empty() && stem == "certs" {
+            continue;
+        }
         if path.is_dir() {
             find_in(&path, &format!("{prefix}{stem}."), found)?;
         } else if path.extension().is_some_and(|e| e == "cjcl") {

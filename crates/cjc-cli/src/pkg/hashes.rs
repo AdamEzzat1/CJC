@@ -11,12 +11,12 @@
 //! `runtime_hash` covers the Rust code below, see `build.rs`.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use cjc_ast::visit::{self, AstVisitor};
 use cjc_ast::{Decl, DeclKind, Expr, ExprKind, FnDecl};
 use cjc_lexer::{Token, TokenKind};
-use cjc_snap::hash::{hex_string, Sha256};
+use cjc_snap::hash::{hex_string, sha256, Sha256};
 
 use super::exports::Found;
 
@@ -51,11 +51,23 @@ struct Items {
     always: Vec<usize>,
 }
 
+/// The name of a package's folder, and the folder in which `import` finds it.
+pub(super) fn package_folder(folder: &Path) -> Result<(String, PathBuf), String> {
+    let real = folder.canonicalize().map_err(|e| format!("cannot read {}: {e}", folder.display()))?;
+    match (real.file_name(), real.parent()) {
+        (Some(name), Some(root)) => Ok((name.to_string_lossy().into_owned(), root.to_path_buf())),
+        _ => Err(format!("{} has no folder above it", folder.display())),
+    }
+}
+
+/// `sha256:` and the hash of a text with `\n` line ends.
+pub fn text_hash(text: &str) -> String {
+    format!("sha256:{}", hex_string(&sha256(text.replace("\r\n", "\n").as_bytes())))
+}
+
 /// `code_hash` of every function in `found`, by its name in the manifest.
 pub fn code_hashes(folder: &Path, found: &Found) -> Result<BTreeMap<String, String>, String> {
-    let real = folder.canonicalize().map_err(|e| format!("cannot read {}: {e}", folder.display()))?;
-    let package = real.file_name().unwrap_or_default().to_string_lossy().into_owned();
-    let root = real.parent().ok_or_else(|| format!("{} has no folder above it", folder.display()))?;
+    let (package, root) = package_folder(folder)?;
 
     // A program that imports every file.
     let path = |module: &str| match module {
@@ -64,7 +76,7 @@ pub fn code_hashes(folder: &Path, found: &Found) -> Result<BTreeMap<String, Stri
     };
     let program: String = found.modules.keys().map(|m| format!("import {}\n", path(m))).collect();
     let cannot = |e: cjc_module::ModuleError| format!("the files of `{package}` do not load: {e}");
-    let graph = cjc_module::module_graph_of(root, &program).map_err(cannot)?;
+    let graph = cjc_module::module_graph_of(&root, &program).map_err(cannot)?;
     let resolved = cjc_module::resolve::resolve_modules(&graph).map_err(cannot)?;
 
     let mut items = Items::default();
@@ -188,8 +200,7 @@ fn starts_code(decl: &Decl, tokens: &[&Token]) -> bool {
 }
 
 fn item(what: &str, tokens: &[&Token], declarations: &[Decl]) -> Item {
-    let mut names = Names::default();
-    declarations.iter().for_each(|d| names.visit_decl(d));
+    let names = names_in(declarations);
 
     let mut hasher = Sha256::new();
     put(&mut hasher, what);
@@ -204,11 +215,17 @@ fn item(what: &str, tokens: &[&Token], declarations: &[Decl]) -> Item {
         }
     }
     // The same text can mean another function after a change of an import.
-    names.0.iter().for_each(|n| put(&mut hasher, n));
-    Item { digest: hasher.finalize(), resolved: names.0.into_iter().collect(), words }
+    names.iter().for_each(|n| put(&mut hasher, n));
+    Item { digest: hasher.finalize(), resolved: names.into_iter().collect(), words }
 }
 
 /// Every name that is used as a value, in order.
+pub(super) fn names_in(declarations: &[Decl]) -> Vec<String> {
+    let mut names = Names::default();
+    declarations.iter().for_each(|d| names.visit_decl(d));
+    names.0
+}
+
 #[derive(Default)]
 struct Names(Vec<String>);
 

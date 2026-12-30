@@ -72,13 +72,13 @@ pub struct Manifest {
 }
 
 /// The keys of one table, taken one by one; what is left at the end is unknown.
-struct Fields<'a> {
+pub(super) struct Fields<'a> {
     what: String,
     left: Vec<&'a (String, TomlValue)>,
 }
 
 impl<'a> Fields<'a> {
-    fn new(what: impl Into<String>, table: &'a TomlTable) -> Self {
+    pub(super) fn new(what: impl Into<String>, table: &'a TomlTable) -> Self {
         Fields { what: what.into(), left: table.iter().collect() }
     }
 
@@ -95,7 +95,7 @@ impl<'a> Fields<'a> {
         }
     }
 
-    fn string(&mut self, key: &str) -> Result<String, String> {
+    pub(super) fn string(&mut self, key: &str) -> Result<String, String> {
         let value = self.optional(key).ok_or_else(|| format!("{}: `{key}` is missing", self.what))?;
         self.string_of(key, value)
     }
@@ -107,7 +107,7 @@ impl<'a> Fields<'a> {
         items.iter().map(|v| self.string_of(key, v)).collect()
     }
 
-    fn end(self) -> Result<(), String> {
+    pub(super) fn end(self) -> Result<(), String> {
         match self.left.first() {
             Some((key, _)) => Err(format!("{}: unknown key `{key}`", self.what)),
             None => Ok(()),
@@ -130,7 +130,7 @@ fn is_version(version: &str) -> bool {
     parts.len() == 3 && parts.iter().all(number)
 }
 
-fn is_hash(hash: &str) -> bool {
+pub(super) fn is_hash(hash: &str) -> bool {
     hash.strip_prefix("sha256:")
         .is_some_and(|h| h.len() == 64 && h.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
 }

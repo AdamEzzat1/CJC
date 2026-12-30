@@ -1,0 +1,201 @@
+// Calls every function of Bastion and prints the results with all digits.
+//
+// `cjcl pkg attest lib/bastion` runs this in both executors and with the optimizer, with 1 and with
+// 8 threads. All must print the same bits, and the same as when the certificates were written.
+// This shows that the results do not depend on the way of running. It does not show that they are
+// right; tests/test_bastion_library.rs does that, with the same calls.
+
+import bastion
+
+let xs = [1.0, 2.5, 2.0, 4.0, 3.5, 7.0, 5.0, 8.0, 6.5, 30.0];
+let ys = [2.0, 1.0, 3.0, 2.5, 4.5, 5.0, 6.5, 6.0, 9.0, 8.5];
+
+// descriptive
+print("descriptive.cummean", cummean(xs));
+print("descriptive.pct_change", pct_change(xs, 2));
+print("descriptive.pct_change", pct_change([0.0, 1.0], 1));
+print("descriptive.ecdf", ecdf(xs));
+print("descriptive.quantile_bins", quantile_bins(xs, 4));
+
+// rolling
+print("rolling.rolling_var", rolling_var(xs, 3));
+print("rolling.rolling_std", rolling_std(xs, 3));
+print("rolling.rolling_zscore", rolling_zscore(xs, 3));
+print("rolling.rolling_cov", rolling_cov(xs, ys, 3));
+print("rolling.rolling_corr", rolling_corr(xs, ys, 3));
+print("rolling.rolling_beta", rolling_beta(xs, ys, 3));
+
+// robust
+print("robust.trimmed_std", trimmed_std(xs, 0.2));
+print("robust.winsorized_mean", winsorized_mean(xs, 0.1, 0.2));
+print("robust.mad_std", mad_std(xs));
+print("robust.biweight_midvariance", biweight_midvariance(xs));
+print("robust.huber_location", huber_location(xs, 2.0, 0.000000000001));
+
+// resampling
+print("resampling.bootstrap_mean", bootstrap_mean(xs, 2000, 7));
+print("resampling.bootstrap_se", bootstrap_se(xs, 2000, 7));
+print("resampling.bootstrap_ci", bootstrap_ci(xs, 2000, 0.9, 7));
+print("resampling.jackknife_mean", jackknife_mean(xs));
+print("resampling.jackknife_ci", jackknife_ci(xs, 0.9));
+print("resampling.permutation_test_mean", permutation_test_mean([1.0, 2.0, 3.0, 4.5], [2.5, 5.0, 6.0, 7.0], 4000, 3));
+print("resampling.permutation_test_corr", permutation_test_corr([0.0, 1.0, 2.0, 3.0, 4.0], [2.0, 1.0, 4.0, 3.0, 5.0], 4000, 3));
+
+// tsa
+print("tsa.acovf", acovf(xs, 4));
+print("tsa.pacf", pacf(xs, 4));
+print("tsa.acf_with_ci", acf_with_ci(xs, 3));
+print("tsa.ccf", ccf(xs, ys, 2));
+print("tsa.durbin_watson", durbin_watson(xs));
+print("tsa.spectral_entropy", spectral_entropy([0.5, 2.0, 4.0, 1.0, 0.25]));
+print("tsa.dominant_frequency", dominant_frequency([0.0, 1.0, 2.0, 3.0, 4.0], [0.5, 2.0, 4.0, 1.0, 0.25]));
+print("tsa.spectral_flatness", spectral_flatness([0.5, 2.0, 4.0, 1.0, 0.25]));
+print("tsa.band_power", band_power([0.0, 1.0, 2.0, 3.0, 4.0], [0.5, 2.0, 4.0, 1.0, 0.25], 1.0, 3.0));
+print("tsa.rolling_autocorr", rolling_autocorr(xs, 5, 1));
+print("tsa.fractional_diff", fractional_diff(xs, 0.4, 0.05));
+print("tsa.fractional_diff", fractional_diff(xs, 1.0, 0.0001));
+print("tsa.fractional_diff", fractional_diff(xs, 2.0, 0.0001));
+print("tsa.fractional_diff", fractional_diff(xs, 0.0, 0.0001));
+print("tsa.fractional_diff", fractional_diff(xs, 0.7, 0.0));
+
+// infer
+print("infer.hedges_g", hedges_g(xs, ys));
+print("infer.mean_diff_ci", mean_diff_ci(xs, ys, 0.95));
+print("infer.odds_ratio", odds_ratio(12.0, 5.0, 6.0, 9.0));
+print("infer.rank_biserial", rank_biserial(xs, ys));
+print("infer.cliffs_delta", cliffs_delta(xs, ys));
+
+// dist
+print("dist.unif_pdf", unif_pdf(1.5, 1.0, 3.0));
+print("dist.unif_pdf", unif_pdf(0.5, 1.0, 3.0));
+print("dist.unif_cdf", unif_cdf(1.5, 1.0, 3.0));
+print("dist.unif_cdf", unif_cdf(3.5, 1.0, 3.0));
+print("dist.unif_ppf", unif_ppf(0.25, 1.0, 3.0));
+print("dist.exp_ppf", exp_ppf(0.3, 2.0));
+print("dist.exp_ppf", exp_ppf(1.0, 2.0));
+print("dist.norm_sf", norm_sf(1.3));
+print("dist.norm_logpdf", norm_logpdf(1.3, 0.5, 2.0));
+print("dist.norm_logsf", norm_logsf(1.3, 0.5, 2.0));
+print("dist.norm_cdf_param", norm_cdf_param(1.3, 0.5, 2.0));
+print("dist.norm_pdf_param", norm_pdf_param(1.3, 0.5, 2.0));
+print("dist.norm_ppf_param", norm_ppf_param(0.8, 0.5, 2.0));
+print("dist.lognorm_pdf", lognorm_pdf(1.3, 0.5, 2.0));
+print("dist.lognorm_cdf", lognorm_cdf(1.3, 0.5, 2.0));
+
+// transform
+print("transform.minmax_scale", minmax_scale(xs));
+print("transform.demean", demean(xs));
+print("transform.standard_scale", standard_scale(xs));
+print("transform.log_transform", log_transform([2.0, 0.0, 5.0]));
+print("transform.rank_transform", rank_transform(xs));
+print("transform.boxcox", boxcox(xs, 0.5));
+print("transform.boxcox", boxcox(xs, 0.0));
+
+// descriptive
+print("descriptive.quantile_bins", quantile_bins([1.0], 1));
+
+// rolling
+print("rolling.rolling_var", rolling_var([2.0, 2.0, 2.0, 2.0], 2));
+print("rolling.rolling_var", rolling_var([0.0, 0.1, 0.0], 2));
+print("rolling.rolling_zscore", rolling_zscore([2.0, 2.0, 2.0, 2.0], 2));
+print("rolling.rolling_corr", rolling_corr([2.0, 2.0, 2.0, 2.0], [1.0, 2.0, 4.0, 3.0], 2));
+print("rolling.rolling_beta", rolling_beta([2.0, 2.0, 2.0, 2.0], [1.0, 2.0, 4.0, 3.0], 2));
+print("rolling.rolling_beta", rolling_beta([0.0, 0.1, 0.0], [1.0, 2.0, 4.0], 2));
+
+// robust
+print("robust.trimmed_std", trimmed_std([1.0, 2.0, 4.0, 3.0], 0.5));
+print("robust.biweight_midvariance", biweight_midvariance([2.0, 2.0, 2.0, 2.0]));
+print("robust.winsorized_mean", winsorized_mean([3.0, 1.0, 2.0], 0.0, 0.0));
+
+// tsa
+print("tsa.pacf", pacf(xs, 0));
+print("tsa.pacf", pacf(xs, 1));
+print("tsa.pacf", pacf([2.0, 2.0, 2.0, 2.0], 2));
+print("tsa.durbin_watson", durbin_watson([1.0]));
+print("tsa.durbin_watson", durbin_watson([1.0, 2.0]));
+print("tsa.durbin_watson", durbin_watson([0.0, 0.0]));
+print("tsa.spectral_entropy", spectral_entropy([0.0, 0.0]));
+print("tsa.spectral_entropy", spectral_entropy([3.0]));
+print("tsa.spectral_entropy", spectral_entropy([0.0, 1.0, 1.0]));
+print("tsa.spectral_entropy", spectral_entropy([1.0, 3.0]));
+print("tsa.spectral_entropy", spectral_entropy([1.0, 999.0]));
+print("tsa.dominant_frequency", dominant_frequency([1.0, 2.0, 4.0, 3.0], [5.0, 1.0, 5.0, 2.0]));
+print("tsa.dominant_frequency", dominant_frequency([1.0, 2.0, 4.0, 3.0], [1.0, 5.0, 2.0, 0.0]));
+print("tsa.spectral_flatness", spectral_flatness([1.0, 2.0, 4.0, 3.0]));
+print("tsa.spectral_flatness", spectral_flatness([0.001, 0.002]));
+print("tsa.spectral_flatness", spectral_flatness([1.0, 0.0]));
+print("tsa.band_power", band_power([0.0, 1.0, 2.0, 3.0, 4.0], [0.5, 2.0, 4.0, 1.0, 0.25], 0.0, 1.0));
+
+// dist
+print("dist.unif_pdf", unif_pdf(1.0, 1.0, 3.0));
+print("dist.unif_pdf", unif_pdf(3.0, 1.0, 3.0));
+print("dist.unif_cdf", unif_cdf(0.5, 1.0, 3.0));
+print("dist.exp_ppf", exp_ppf(-0.1, 2.0));
+print("dist.exp_ppf", exp_ppf(0.0, 2.0));
+print("dist.exp_ppf", exp_ppf(0.005, 2.0));
+print("dist.exp_ppf", exp_ppf(1.5, 2.0));
+print("dist.norm_logsf", norm_logsf(20.5, 0.5, 2.0));
+print("dist.lognorm_pdf", lognorm_pdf(-1.0, 0.5, 2.0));
+print("dist.lognorm_pdf", lognorm_pdf(0.005, 0.5, 2.0));
+print("dist.lognorm_cdf", lognorm_cdf(-1.0, 0.5, 2.0));
+print("dist.lognorm_cdf", lognorm_cdf(0.005, 0.5, 2.0));
+
+// transform
+print("transform.minmax_scale", minmax_scale([2.0, 2.0, 2.0, 2.0]));
+print("transform.minmax_scale", minmax_scale([9.0, 1.0, 5.0]));
+print("transform.minmax_scale", minmax_scale([0.0, 0.005]));
+print("transform.log_transform", log_transform([0.005]));
+
+// dist
+print("dist.norm_sf", norm_sf(-9.5));
+print("dist.norm_sf", norm_sf(-1.0));
+print("dist.norm_sf", norm_sf(0.0));
+print("dist.norm_sf", norm_sf(3.0));
+print("dist.norm_sf", norm_sf(7.0));
+print("dist.norm_sf", norm_sf(10.0));
+print("dist.norm_sf", norm_sf(25.0));
+print("dist.norm_sf", norm_sf(37.0));
+print("dist.norm_logsf", norm_logsf(-20.0, 0.0, 1.0));
+print("dist.norm_logsf", norm_logsf(-37.0, 3.0, 2.0));
+print("dist.norm_logsf", norm_logsf(-9.5, 0.0, 1.0));
+print("dist.norm_logsf", norm_logsf(-16.0, 3.0, 2.0));
+print("dist.norm_logsf", norm_logsf(-1.0, 0.0, 1.0));
+print("dist.norm_logsf", norm_logsf(1.0, 3.0, 2.0));
+print("dist.norm_logsf", norm_logsf(0.0, 0.0, 1.0));
+print("dist.norm_logsf", norm_logsf(3.0, 3.0, 2.0));
+print("dist.norm_logsf", norm_logsf(3.0, 0.0, 1.0));
+print("dist.norm_logsf", norm_logsf(9.0, 3.0, 2.0));
+print("dist.norm_logsf", norm_logsf(7.0, 0.0, 1.0));
+print("dist.norm_logsf", norm_logsf(17.0, 3.0, 2.0));
+print("dist.norm_logsf", norm_logsf(10.0, 0.0, 1.0));
+print("dist.norm_logsf", norm_logsf(23.0, 3.0, 2.0));
+print("dist.norm_logsf", norm_logsf(29.9, 0.0, 1.0));
+print("dist.norm_logsf", norm_logsf(62.8, 3.0, 2.0));
+print("dist.norm_logsf", norm_logsf(30.0, 0.0, 1.0));
+print("dist.norm_logsf", norm_logsf(63.0, 3.0, 2.0));
+print("dist.norm_logsf", norm_logsf(38.0, 0.0, 1.0));
+print("dist.norm_logsf", norm_logsf(79.0, 3.0, 2.0));
+print("dist.norm_logsf", norm_logsf(60.0, 0.0, 1.0));
+print("dist.norm_logsf", norm_logsf(123.0, 3.0, 2.0));
+print("dist.norm_logsf", norm_logsf(1000.0, 0.0, 1.0));
+print("dist.norm_logsf", norm_logsf(2003.0, 3.0, 2.0));
+print("dist.exp_ppf", exp_ppf(1e-300, 1.0));
+print("dist.exp_ppf", exp_ppf(9.9999999999999995e-21, 1.0));
+print("dist.exp_ppf", exp_ppf(1.0000000000000001e-09, 1.0));
+print("dist.exp_ppf", exp_ppf(0.25, 1.0));
+print("dist.exp_ppf", exp_ppf(0.75, 1.0));
+print("dist.exp_ppf", exp_ppf(0.99999999900000003, 1.0));
+
+// Longer data, where builtins can use several threads.
+let long = [];
+let other = [];
+let i = 0;
+while i < 3000 {
+    long = array_push(long, sin(float(i) * 0.37) * float(i % 17));
+    other = array_push(other, cos(float(i) * 0.11) + float(i % 5));
+    i = i + 1;
+}
+let total = 0.0;
+for v in rolling_zscore(long, 50) { total = total + v; }
+for v in rolling_beta(long, other, 50) { total = total + v; }
+print("long", total, cummean(long)[2999], trimmed_std(long, 0.1), acovf(long, 3), bootstrap_mean(long, 20, 5));

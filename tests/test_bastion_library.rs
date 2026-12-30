@@ -23,6 +23,9 @@ fn run_with_library(src: &str) -> Result<Vec<String>, String> {
     std::fs::create_dir(dir.path().join("bastion")).unwrap();
     for file in std::fs::read_dir(library()).unwrap() {
         let file = file.unwrap();
+        if file.path().is_dir() {
+            continue; // `certs`, which is no part of the library
+        }
         std::fs::copy(file.path(), dir.path().join("bastion").join(file.file_name())).unwrap();
     }
     let entry = dir.path().join("main.cjcl");
