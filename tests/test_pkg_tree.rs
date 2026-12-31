@@ -24,27 +24,38 @@ impl World {
     fn new() -> World {
         let world = World { dir: tempfile::tempdir().unwrap() };
         for (name, code, functions, dependencies) in [
-            ("base", BASE, &["b", "unused"][..], &[][..]),
-            ("mid", MID, &["c"], &["base"]),
-            ("top", TOP, &["t"], &["mid", "base"]),
+            ("base", BASE, &[("b", 2), ("unused", 1)][..], &[][..]),
+            ("mid", MID, &[("c", 4)], &["base"]),
+            ("top", TOP, &[("t", 4)], &["mid", "base"]),
         ] {
             let mut manifest = format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\n");
             for d in dependencies {
                 manifest += &format!("\n[[dependency]]\nname = \"{d}\"\npath = \"../{d}\"\n");
             }
             let mut attest = format!("import {name}.m\n");
-            for f in functions {
+            let mut references = String::new();
+            for (f, of_one) in functions {
                 manifest += &format!(
                     "\n[[export]]\nname = \"m.{f}\"\ntrust = \"Tested\"\ndeterminism = \"attested\"\n\
-                     certificates = [\"certs/parity.toml\", \"certs/replay.toml\"]\nscope = \"One.\"\nassumptions = []\n"
+                     certificates = [\"certs/parity.toml\", \"certs/replay.toml\", \"certs/tests.toml\"]\nscope = \"One.\"\nassumptions = []\n"
                 );
                 attest += &format!("print({f}(1.0));\n");
+                references += &format!("m ; {f}(1.0) ; {of_one} ; 0\n");
             }
             std::fs::create_dir_all(world.path(name, "certs")).unwrap();
             world.write(name, "cjc.toml", &manifest);
             world.write(name, "m.cjcl", code);
             world.write(name, "certs/attest.cjcl", &attest);
+            world.write(name, "certs/references.txt", &references);
             world.attest(name);
+            // `tests` begins as a copy of `parity`; a run fills in its result.
+            let parity = std::fs::read_to_string(world.path(name, "certs/parity.toml")).unwrap();
+            let tests = parity
+                .replace("kind = \"parity\"", "kind = \"tests\"")
+                .replace("certs/attest.cjcl", "certs/references.txt");
+            world.write(name, "certs/tests.toml", &tests);
+            let (code, out) = world.pkg(&["verify", "--write"], name);
+            assert_eq!(code, 0, "{out}");
         }
         world
     }
@@ -139,10 +150,10 @@ fn a_change_below_reaches_everything_above() {
 fn verify_runs_the_evidence_of_dependencies() {
     let world = World::new();
     let good = hashes::text_hash("2\n1\n");
-    world.edit("base", "certs/replay.toml", &good, &hashes::text_hash("3\n1\n"));
+    world.edit("base", "certs/parity.toml", &good, &hashes::text_hash("3\n1\n"));
     assert_eq!(world.problems("top"), Vec::<String>::new());
     let (code, out) = world.pkg(&["verify"], "top");
-    assert!(code == 1 && out.contains("certs/replay.toml: FAILED: the result is sha256:"), "{out}");
+    assert!(code == 1 && out.contains("certs/parity.toml: FAILED: the result is sha256:"), "{out}");
     assert!(out.contains("problem: `base.m.b` is worth Unverified, and the policy asks for Tested"), "{out}");
 }
 
@@ -255,7 +266,7 @@ fn proofs_of_dependencies_wait() {
         .replace("certs/attest.cjcl", "certs/proof.lean")
         .replace(&hashes::text_hash("import base.m\nprint(b(1.0));\nprint(unused(1.0));\n"), &hashes::text_hash(proof));
     world.write("base", "certs/lean.toml", &certificate);
-    world.edit("base", "cjc.toml", "\"certs/replay.toml\"]", "\"certs/replay.toml\", \"certs/lean.toml\"]");
+    world.edit("base", "cjc.toml", "\"certs/tests.toml\"]", "\"certs/tests.toml\", \"certs/lean.toml\"]");
     let line = |args: &[&str], package: &str| {
         let (code, out) = world.pkg(args, package);
         let line = out.lines().find(|l| l.contains("certs/lean.toml: ")).unwrap_or_else(|| panic!("{out}"));

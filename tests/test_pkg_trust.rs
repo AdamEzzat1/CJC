@@ -34,7 +34,7 @@ fn worth(declared: Trust, now: &Now, certificates: &[Certificate]) -> Trust {
 }
 
 fn tested() -> Vec<Certificate> {
-    vec![cert(Kind::Parity), cert(Kind::Replay)]
+    vec![cert(Kind::Parity), cert(Kind::Tests)]
 }
 
 #[test]
@@ -43,6 +43,9 @@ fn valid_evidence_keeps_the_level() {
     let with = |kind| [tested(), vec![cert(kind)]].concat();
     assert_eq!(worth(Checked, &now(), &with(Kind::Scholium)), Checked);
     assert_eq!(worth(Bounded, &now(), &with(Kind::Bound)), Bounded);
+    // Without a comparison with other results, nothing else counts.
+    let repeated = [cert(Kind::Parity), cert(Kind::Replay), cert(Kind::Bound)];
+    assert_eq!(worth(Bounded, &now(), &repeated), Unverified);
 }
 
 #[test]
@@ -74,10 +77,10 @@ fn a_changed_runtime_loses_everything() {
 #[test]
 fn changed_or_missing_evidence_does_not_count() {
     let mut changed = now();
-    changed.evidence.insert("certs/replay".into(), "new evidence".into());
+    changed.evidence.insert("certs/tests".into(), "new evidence".into());
     assert_eq!(worth(Tested, &changed, &tested()), Unverified);
     let mut missing = now();
-    missing.evidence.remove("certs/replay");
+    missing.evidence.remove("certs/tests");
     assert_eq!(worth(Tested, &missing, &tested()), Unverified);
 }
 
@@ -90,12 +93,12 @@ fn the_rest_of_the_evidence_still_counts() {
     let mut old = cert(Kind::Replay);
     old.runtime_hash = "old runtime".into();
     let certificates = [cert(Kind::Parity), old, cert(Kind::Tests)];
-    assert_eq!(worth(Tested, &now(), &certificates), Tested, "`tests` takes the place of `replay`");
+    assert_eq!(worth(Tested, &now(), &certificates), Tested, "no level needs `replay`");
 }
 
 #[test]
 fn a_certificate_of_another_function_does_not_count() {
-    let mut other = cert(Kind::Replay);
+    let mut other = cert(Kind::Tests);
     other.functions = map("m.g", "code");
     assert_eq!(worth(Tested, &now(), &[cert(Kind::Parity), other]), Unverified);
 }

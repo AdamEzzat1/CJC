@@ -197,10 +197,9 @@ impl Runner<'_> {
         }
         let tool: Option<Tool> = match certificate.kind {
             Kind::Parity | Kind::Replay | Kind::Tests => None,
-            Kind::Lean => Some(tools::lean()?),
+            Kind::Lean | Kind::Bound => Some(tools::lean()?),
             Kind::Z3 => Some(tools::z3()?),
             Kind::Scholium => Some(tools::scholium()?),
-            Kind::Bound => return Err(Problem::Missing("no tool for bounds is in use yet".into())),
         };
         let key = self.key(certificate, tool.as_ref());
         let name = tool.as_ref().map(|t| t.name.clone());
@@ -211,7 +210,7 @@ impl Runner<'_> {
         let (result, what) = match (certificate.kind, &tool) {
             (Kind::Parity | Kind::Replay, _) => self.attested(certificate)?,
             (Kind::Tests, _) => self.tested(certificate)?,
-            (Kind::Lean, Some(tool)) => {
+            (Kind::Lean | Kind::Bound, Some(tool)) => {
                 (tool.check_lean(&file, &certificate.theorems)?, format!("about a model: {}", certificate.theorems.join(", ")))
             }
             (Kind::Z3, Some(tool)) => (tool.check_z3(&file)?, "about a model, which has no counterexample".into()),

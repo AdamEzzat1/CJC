@@ -13,7 +13,7 @@ The exact sum exists already, in Rust, and it is as fast as the compensated one.
 | `BinnedAccumulatorF64` (`crates/cjc-runtime/src/accumulator.rs`) | Adds floats as one long integer, 68 limbs of 32 bits, and rounds once at the end. So the order cannot matter |
 | Builtin `sum`, `Tensor.sum` | use it |
 | Builtin `mean` of an array | does **not** use it; see 3.2 |
-| `fixed_tree_reduce` | the tree whose shape depends only on the number of values; `matmul` uses it with blocks of 64 |
+| `fixed_tree_reduce` | the tree whose shape depends only on the number of values. `matmul` does **not** call it (corrected on 2026-12-31): `matmul_fixed_tree` joins blocks of 64 with a stack of its own, which gives the same tree. Tests compare the two |
 | `proofs/lean/CJCProofs/FixedTree.lean` | proves that the tree's result does not depend on the scheduler. About a model; a test compares the tree shapes with Rust |
 | Proof of the exact sum | none, only the argument in a comment |
 | Kani, Aeneas, Gappa, FPTaylor | not installed |

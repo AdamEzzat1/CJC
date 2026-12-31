@@ -106,9 +106,9 @@ evidence_hash = "sha256:..."
 
 | Level | Needed certificates |
 |---|---|
-| Tested | parity, and tests or replay |
+| Tested | parity and tests (changed on 2026-12-31, journal 0112; before, replay could stand in for tests) |
 | Checked | the above, and scholium |
-| Bounded | the above for Tested, and a bound (`fptaylor` or `gappa`, added in Phase B when a tool is installed) |
+| Bounded | the above for Tested, and a bound that Lean proves for a model (changed on 2026-12-31, journal 0112; first planned with `fptaylor` or `gappa`) |
 | Proven-Model | Tested, lean, and a test that links model and code |
 | Proven-Code | Proven-Model, and a machine-checked link to the code. Nothing here can give this yet, so `verify` refuses it |
 

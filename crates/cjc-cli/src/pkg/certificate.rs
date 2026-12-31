@@ -23,7 +23,7 @@ pub enum Kind {
     Tests,
     /// Scholium compared an operation with its specification.
     Scholium,
-    /// A bound on the rounding error, computed by a tool.
+    /// Lean accepted a proof of a bound on the rounding error, for a model of the code.
     Bound,
     /// Lean accepted a proof about a model of the code.
     Lean,
@@ -56,14 +56,15 @@ impl Kind {
 /// Do these kinds of evidence, all valid, support `level`? The table of the design, section 5.
 pub fn supports(kinds: &BTreeSet<Kind>, level: Trust) -> bool {
     let has = |kind| kinds.contains(&kind);
-    let tested = has(Kind::Parity) && (has(Kind::Tests) || has(Kind::Replay));
+    // Parity and replay only repeat what the code gives, so a function that always returns 0 has both.
+    let tested = has(Kind::Parity) && has(Kind::Tests);
     match level {
         Trust::Unverified => true,
         Trust::Tested => tested,
         Trust::Checked => tested && has(Kind::Scholium),
+        // These two are about a model. `tests` is what compares the code with something else.
         Trust::Bounded => tested && has(Kind::Bound),
-        // Replay alone links nothing: a test must compare the model with the code.
-        Trust::ProvenModel => tested && has(Kind::Tests) && has(Kind::Lean),
+        Trust::ProvenModel => tested && has(Kind::Lean),
         // Nothing here can check a link from a proof to the code itself.
         Trust::ProvenCode => false,
     }
@@ -83,7 +84,7 @@ pub struct Certificate {
     pub evidence_hash: String,
     /// What the evidence printed.
     pub result_hash: String,
-    /// For Lean: the theorems in the evidence that the certificate is about.
+    /// For `lean` and `bound`: the theorems in the evidence that the certificate is about.
     pub theorems: Vec<String>,
 }
 
@@ -155,8 +156,8 @@ impl Certificate {
             },
         };
         fields.end()?;
-        if (kind == Kind::Lean) == certificate.theorems.is_empty() {
-            return Err("a certificate of the kind `lean` has `theorems`, and no other has".into());
+        if matches!(kind, Kind::Lean | Kind::Bound) == certificate.theorems.is_empty() {
+            return Err("certificates of the kinds `lean` and `bound` have `theorems`, and no other has".into());
         }
         // They become part of a Lean program.
         let is_theorem = |t: &String| {

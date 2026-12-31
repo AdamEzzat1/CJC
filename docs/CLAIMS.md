@@ -801,7 +801,7 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **Bounds:** `matmul` g(m) S with m = min(k, 64) + ceil(log2(ceil(k / 64))), 70 at k = 4,096; `sum` 0.5 ulp; `dot` 0.5 ulp + u S; `exp` 1.0216 ulp.
 - **As tested:** 80 inputs with exact references, among them cancellation, subnormal products and values that a plain loop loses
   (`tests/accuracy_bounds.rs`). `exp`: 10^6 points against the bound of their slice, and a directed search. Eight planted mistakes: all caught.
-- **Scope:** no overflow, no NaN. Not checked by a proof assistant. `exp` below 1 ulp is not proved.
+- **Scope:** no overflow, no NaN. The bounds of `matmul` and `dot` are proved in Lean for a model since journal 0112 (C-136); `sum` has C-134, `exp` is not checked by a proof assistant. `exp` below 1 ulp is not proved.
 
 ### C-89 "`a op= b` is `a = a op b`, and a top-level `return` is the same error in every executor"
 - **Verdict:** WAS WRONG in the AST executor (`op=`) and in MIR (`return` of a call). SUPPORTED by tests since 2026-12-24 (journal 0068)
@@ -1048,3 +1048,9 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **Verdict:** SUPPORTED for calls that do not carry digits over (journal 0111, `proofs/kani/add.rs`, `scripts/check_kani.sh`, CI workflow "Kani").
 - **As proved:** Kani 0.69.0 with CBMC 6.11.0, from every state inside the bounds of the Lean proof: the limbs, the counters, the bounds for the next step, and no integer overflow. No check failed. Seven planted mistakes in this step were refused by Kani; one of them, a fault for a single float, passes the random test.
 - **Scope:** It lifts no trust level. **Open:** the call that also carries digits over, once every 2^30 values, had no answer after 25 minutes. Not covered: `merge`, `finalize`, the machine code, and that the statements in Rust and Lean say the same.
+
+### C-136 "For every number of products, a model of the matmul and dot kernels stays within its error bound"
+- **Verdict:** SUPPORTED (journal 0112, `lib/blas/certs/bounds.lean`, `tests/test_blas_proof.rs`)
+- **As proved:** Lean 4.36.0, axioms `propext` and `Quot.sound`. An entry of a product meets at most m = min(k, 64) + ceil(log2(ceil(k / 64))) roundings and is off by at most ((1 + u)^m - 1) S + (1 + u)^m k 2^-1075; also bounds for `vdot` and `axpy`. Rounding to the nearest float is shown to be the kind of rounding that the bounds need.
+- **As tested:** the link to the code. 76 pairs of vectors with up to 1,000 values, 10 single products near or below the smallest float, and 96 cases of `a x + y` have the same bits in Lean and in Rust, also through the vector kernel of this machine (AVX-512). That all vector kernels agree is a test in the runtime.
+- **Scope:** for finite inputs and a finite result; no overflow in the model. Underflow is covered: the theorems have no condition on the size of a product. A small error compared with S can be a large one compared with the result. No library function has this level yet.

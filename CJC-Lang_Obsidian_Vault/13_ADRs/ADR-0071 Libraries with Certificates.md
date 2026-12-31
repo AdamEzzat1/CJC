@@ -21,7 +21,7 @@ A library says "tested" or "proved" in its text. Nothing tied that to the code: 
 ## Decision
 
 ### D1: `cjc.toml` names every public function, with a trust level
-The levels are Unverified, Tested, Checked, Bounded, Proven-Model and Proven-Code. Each export has a scope in plain words and its assumptions. A `pub fn` that is missing in the manifest is an error.
+The levels are Unverified, Tested, Checked, Bounded, Proven-Model and Proven-Code. Since 2026-12-31 Tested needs parity and a comparison with other results (`tests`); a replay cannot stand in for it. Each export has a scope in plain words and its assumptions. A `pub fn` that is missing in the manifest is an error.
 
 ### D2: The code hash is per function and covers all that it reaches
 That includes private functions, other files and other packages. Lost: a hash per file, because one edit would lower every function in it.

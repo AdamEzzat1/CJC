@@ -21,7 +21,7 @@ version = \"0.1.0\"
 name = \"a.f\"
 trust = \"Tested\"
 determinism = \"attested\"
-certificates = [\"certs/parity.toml\", \"certs/replay.toml\"]
+certificates = [\"certs/parity.toml\", \"certs/replay.toml\", \"certs/tests.toml\"]
 scope = \"x + 1.\"
 assumptions = []
 
@@ -29,14 +29,15 @@ assumptions = []
 name = \"a.k\"
 trust = \"Tested\"
 determinism = \"attested\"
-certificates = [\"certs/parity.toml\", \"certs/replay.toml\"]
+certificates = [\"certs/parity.toml\", \"certs/replay.toml\", \"certs/tests.toml\"]
 scope = \"x * 2.\"
 assumptions = []
 ";
 const CODE: &str = "pub fn f(x: i64) -> i64 { g(x) }\nfn g(x: i64) -> i64 { x + 1 }\npub fn k(x: i64) -> i64 { x * 2 }\n";
 const ATTEST: &str = "import demo.a\nprint(f(1), k(1));\n";
 const PROOF: &str = "theorem adds (x y : Nat) : x + y = y + x := Nat.add_comm x y\n";
-const OF_F: &str = "certificates = [\"certs/parity.toml\", \"certs/replay.toml\"]\nscope = \"x + 1.\"";
+const REFERENCES: &str = "a ; f(1) ; 2 ; 0\na ; k(3) ; 6 ; 0\n";
+const OF_F: &str = "certificates = [\"certs/parity.toml\", \"certs/replay.toml\", \"certs/tests.toml\"]\nscope = \"x + 1.\"";
 
 /// Starts `cjcl pkg ARGS FOLDER` with this folder as its cache: exit code and output.
 pub type Run<'a> = &'a dyn Fn(&[&str], &Path, &Path) -> Result<(i32, String), String>;
@@ -90,6 +91,28 @@ impl Lab<'_> {
         (self.run)(args, &self.demo(), &self.cache())
     }
 
+    /// The certificate `tests` as an author begins it: the code is right, the results are not known.
+    fn begin_tests(&self) -> Result<(), String> {
+        let certificate = Certificate {
+            kind: Kind::Tests,
+            functions: exports::open(&self.demo())?.hashes,
+            runtime_hash: hashes::runtime_hash().ok_or("this cjcl does not know its runtime hash")?.into(),
+            tool: format!("cjcl {}", env!("CARGO_PKG_VERSION")),
+            evidence: "certs/references.txt".into(),
+            evidence_hash: hashes::text_hash(&self.read("demo/certs/references.txt")?),
+            result_hash: hashes::text_hash("invented"),
+            theorems: Vec::new(),
+        };
+        self.write("demo/certs/tests.toml", &certificate.text())
+    }
+
+    /// `a.f` always returns 0, and everything that only repeats its result fits.
+    fn always_zero(&self) -> Result<(), String> {
+        self.edit("demo/a.cjcl", "{ g(x) }", "{ 0 }")?;
+        self.cjcl(&["hash", "--write"])?;
+        self.cjcl(&["attest", "--write"]).map(|_| ())
+    }
+
     /// A certificate for `a.f` that fits the files as they are now, with an invented result.
     fn certify(&self, kind: Kind, evidence: &str, tool: &str, theorems: &[&str]) -> Result<(), String> {
         let package = exports::open(&self.demo())?;
@@ -123,8 +146,8 @@ const fn case(what: &'static str, damage: fn(&Lab) -> Result<(), String>, reason
     Case { what, damage, reason, needs_lean: false }
 }
 
-/// The list of the design, section 8.
-const CASES: [Case; 14] = [
+/// The list of the design, section 8, and what was found since.
+const CASES: [Case; 16] = [
     case(
         "a proof file was changed after it was checked",
         |lab| {
@@ -200,13 +223,13 @@ const CASES: [Case; 14] = [
     case(
         "the certificate is about another function",
         |lab| {
-            for kind in ["parity", "replay"] {
+            for kind in ["parity", "replay", "tests"] {
                 let certificate = lab.read(&format!("demo/certs/{kind}.toml"))?;
                 let mut certificate = Certificate::parse(&certificate)?;
                 certificate.functions.retain(|name, _| name == "a.k");
                 lab.write(&format!("demo/certs/{kind}_k.toml"), &certificate.text())?;
             }
-            let named = OF_F.replace("parity", "parity_k").replace("replay", "replay_k");
+            let named = OF_F.replace("parity", "parity_k").replace("replay", "replay_k").replace("tests", "tests_k");
             lab.edit("demo/cjc.toml", OF_F, &named)
         },
         "a.f: Tested, but worth Unverified",
@@ -225,12 +248,16 @@ const CASES: [Case; 14] = [
             lab.edit("base/certs/attest.cjcl", "import demo", "import base")?;
             (lab.run)(&["hash", "--write"], &lab.side.join("base"), &lab.cache())?;
             (lab.run)(&["attest", "--write"], &lab.side.join("base"), &lab.cache())?;
+            (lab.run)(&["verify", "--write"], &lab.side.join("base"), &lab.cache())?;
             let policy = "\n[[dependency]]\nname = \"base\"\npath = \"../base\"\n\n[policy]\nmin_trust = \"Checked\"\n";
             lab.write("demo/cjc.toml", &format!("{MANIFEST}{policy}"))?;
             let code = "import base.a as base\npub fn f(x: i64) -> i64 { base.f(x) }\npub fn k(x: i64) -> i64 { x * 2 }\n";
             lab.write("demo/a.cjcl", code)?;
             lab.write("demo/certs/attest.cjcl", ATTEST)?;
-            lab.cjcl(&["attest", "--write"]).map(|_| ())
+            lab.write("demo/certs/references.txt", REFERENCES)?;
+            lab.begin_tests()?;
+            lab.cjcl(&["attest", "--write"])?;
+            lab.cjcl(&["verify", "--write"]).map(|_| ())
         },
         "problem: `base.a.f` is worth Tested, and the policy asks for Checked",
     ),
@@ -257,12 +284,31 @@ const CASES: [Case; 14] = [
             for entry in std::fs::read_dir(lab.cache()).map_err(|e| format!("there is no cache: {e}"))? {
                 let name = entry.map_err(|e| e.to_string())?.file_name();
                 let file = format!("cache/{}", name.to_string_lossy());
+                if !lab.read(&file)?.contains(&good) {
+                    continue; // The entry of `tests`.
+                }
                 lab.edit(&file, &good, &bad)?;
                 lab.edit(&file, "function a.f sha256:", "function a.f sha256:0")?;
             }
             lab.edit("demo/certs/replay.toml", &good, &bad)
         },
         "certs/replay.toml: FAILED: the result is sha256:",
+    ),
+    case(
+        "a function that always returns 0, with parity and replay but no tests",
+        |lab| {
+            lab.write("demo/cjc.toml", &MANIFEST.replace(", \"certs/tests.toml\"", ""))?;
+            lab.always_zero()
+        },
+        "a.f: Tested, but worth Unverified",
+    ),
+    case(
+        "a function that always returns 0, with tests",
+        |lab| {
+            lab.always_zero()?;
+            lab.begin_tests()
+        },
+        "certs/tests.toml: FAILED: ",
     ),
 ];
 const EXECUTORS: usize = 12;
@@ -300,7 +346,9 @@ fn build(lab: &Lab) -> Result<(), String> {
     lab.write("demo/cjc.toml", MANIFEST)?;
     lab.write("demo/a.cjcl", CODE)?;
     lab.write("demo/certs/attest.cjcl", ATTEST)?;
-    for args in [&["hash", "--write"][..], &["attest", "--write"], &["verify", "--no-cache"]] {
+    lab.write("demo/certs/references.txt", REFERENCES)?;
+    lab.begin_tests()?;
+    for args in [&["hash", "--write"][..], &["attest", "--write"], &["verify", "--write"], &["verify", "--no-cache"]] {
         let (code, text) = lab.cjcl(args)?;
         if code != 0 {
             return Err(format!("the undamaged library is refused by {}: {}", args[0], text.trim()));
@@ -310,7 +358,8 @@ fn build(lab: &Lab) -> Result<(), String> {
 }
 
 fn build_from(good: &Lab, lab: &Lab) -> Result<(), String> {
-    for file in ["cjc.toml", "a.cjcl", "certs/attest.cjcl", "certs/parity.toml", "certs/replay.toml"] {
+    let certs = ["attest.cjcl", "references.txt", "parity.toml", "replay.toml", "tests.toml"];
+    for file in ["cjc.toml".into(), "a.cjcl".into()].into_iter().chain(certs.map(|file| format!("certs/{file}"))) {
         lab.write(&format!("demo/{file}"), &good.read(&format!("demo/{file}"))?)?;
     }
     Ok(())
