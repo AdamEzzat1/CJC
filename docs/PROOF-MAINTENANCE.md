@@ -8,7 +8,7 @@ What the evidence behind the trust levels costs, and what to do when it is old. 
 |---|---|---|
 | `OLD: the runtime is another one now` | A crate below the executors changed | `cjcl pkg verify --write lib/bastion`, and the same for `lib/reduce`. It runs the evidence and renews what holds |
 | `OLD: ... other functions now` | The library's code changed | The same, and `cjcl pkg hash --write` for the manifest |
-| `not renewed: ... If the proof still describes it` | Code with a proof about a model changed | Read both. Only then write the new code hash into the certificate |
+| `not renewed: ... If the proof still describes it` | The function or the runtime below a proof changed | Compare the model with the code. Only then write the new hash from `cjcl pkg hash` into the certificate, and run `--write` again |
 | `FAILED: the result is ...` | The same code gives other bits, or the certificate was edited | Find the cause first. If the change of bits is wanted, name it, then `--write` |
 | `NOT CHECKED HERE` | The tool is missing or has another version | Install the pinned version. The level does not count until then |
 
@@ -47,4 +47,4 @@ The hours of upkeep of each proof are written here. If they outgrow the use, pro
 | `lib/reduce/certs/exact_sum.lean` | 1,255 | none, new on 2026-12-30 |
 | `lib/reduce/certs/tree.lean` | 139 | none, new on 2026-12-30 |
 
-**After a change of `crates/cjc-runtime/src/accumulator.rs`:** `verify --write` renews the certificate as long as the code of `sum_exact` is the same. It cannot see whether the model still fits. Compare both by hand, run `cargo test --test test_reduce_proof`, and change the model first if they differ.
+**After a change of `crates/cjc-runtime/src/accumulator.rs`:** `verify --write` does not renew the proofs. Compare model and code by hand, run `cargo test --test test_reduce_proof`, and change the model first if they differ. After a change somewhere else in the runtime, `git log -- crates/cjc-runtime/src/accumulator.rs` shows that the accumulator is the same; then writing the hash is enough. `tree.lean` is about `lib/reduce/mod.cjcl` and depends on no Rust file.

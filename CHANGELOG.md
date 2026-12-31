@@ -167,7 +167,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - `cjcl pkg hash [--write] FOLDER` gives each function a hash of its code with everything that it uses, and one hash for the Rust runtime. `cjcl pkg check` reports functions that changed since their hash was written.
 - `cjcl pkg attest [--write] FOLDER` runs a library's program `certs/attest.cjcl` in `cjc-eval`, MIR and optimized MIR with 1 and 8 threads, and compares the bits. `--write` records the result as certificates.
 - `cjcl pkg trust FOLDER` says what each level is still worth after changes of the code, the runtime or the evidence.
-- `cjcl pkg verify [--write] [--no-cache] FOLDER` runs the evidence of every certificate again: programs in all executors, comparisons with other software, and Lean, Z3 and Scholium where a certificate names them. A missing tool is reported, and its certificate does not count.
+- `cjcl pkg verify [--write] [--no-cache] FOLDER` runs the evidence of every certificate again: programs in all executors, comparisons with other software, and Lean, Z3 and Scholium where a certificate names them. A missing tool is reported, and its certificate does not count. `--write` does not renew a proof after a change of the code or the runtime; a person has to confirm it.
 - `cjcl pkg check` reports a function that claims more than one it uses, unless `assumptions` names that one.
 - A manifest can name dependencies (`[[dependency]]`, local paths), the least that their used functions must be worth (`[policy]`), and exceptions with a reason (`[[override]]`). `check` and `verify` follow them; proofs of a dependency run only with `--run-proofs`.
 - `cjcl pkg audit [--json] FOLDER` prints the dependency tree with levels, assumptions and problems.

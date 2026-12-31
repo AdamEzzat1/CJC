@@ -49,7 +49,7 @@ The name `cjc.toml`, no version ranges, no build scripts, no install hooks. Pack
 
 ## Consequences
 
-- **Every change of a crate below the executors makes all certificates old.** `cjcl pkg verify --write` renews what still holds. If nobody reads the diff, the labels lose their value.
+- **Every change of a crate below the executors makes all certificates old.** `cjcl pkg verify --write` renews what still holds. It does not renew a proof about a model by itself: a person compares model and code and writes the hash (journal 0110). If nobody reads the diff, the labels lose their value.
 - The CI job "Library Evidence" fails until the certificates fit the code.
 - `verify` runs programs of the library without a sandbox. Proofs of dependencies need `--run-proofs`.
 - **A level says that the evidence exists and holds, not that it is good.** Nobody checks by machine whether a theorem or a reference is about the right thing.

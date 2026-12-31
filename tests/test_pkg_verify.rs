@@ -21,12 +21,14 @@ struct Library {
     root: PathBuf,
 }
 
-/// A certificate as an author begins it: the code hashes are right, the others are zeros.
+/// A certificate as an author begins it. The hashes that only a person can vouch for are right: those of
+/// the code, and for a proof also that of the runtime. The others are zeros.
 fn certificate(root: &Path, kind: &str, evidence: &str, more: &str) -> String {
     let zero = format!("sha256:{}", "0".repeat(64));
+    let runtime = if matches!(kind, "lean" | "z3") { hashes::runtime_hash().unwrap() } else { &zero };
     let mut text = format!(
         "[certificate]\nkind = \"{kind}\"\ntool = \"none\"\nevidence = \"{evidence}\"\nevidence_hash = \"{zero}\"\n\
-         result_hash = \"{zero}\"\nruntime_hash = \"{zero}\"\n{more}"
+         result_hash = \"{zero}\"\nruntime_hash = \"{runtime}\"\n{more}"
     );
     for (name, hash) in hashes::code_hashes(root, &exports::find(root).unwrap()).unwrap() {
         text += &format!("\n[[function]]\nname = \"{name}\"\ncode_hash = \"{hash}\"\n");
@@ -350,13 +352,8 @@ fn lean_checks_a_proof() {
     if !has("lean") {
         assert_eq!(refusal(&library), format!("{} is not installed", tools::LEAN));
         // Zeros are an old certificate; with the right hashes the tool is what is missing.
-        for (key, hash) in [
-            ("runtime_hash", hashes::runtime_hash().unwrap().to_string()),
-            ("evidence_hash", hashes::text_hash(PROOF)),
-        ] {
-            let zeros = format!("{key} = \"sha256:{}\"", "0".repeat(64));
-            library.edit("certs/more.toml", &zeros, &format!("{key} = \"{hash}\""));
-        }
+        let zeros = format!("evidence_hash = \"sha256:{}\"", "0".repeat(64));
+        library.edit("certs/more.toml", &zeros, &format!("evidence_hash = \"{}\"", hashes::text_hash(PROOF)));
         assert!(library.line(&["verify"], "certs/more.toml").1.starts_with("NOT CHECKED HERE: "));
         return;
     }
@@ -371,6 +368,29 @@ fn lean_checks_a_proof() {
     // The proof stays as it is, but the code changed. Only a person can say whether they still fit.
     library.edit("a.cjcl", "* 2.0", "* 3.0");
     assert!(refusal(&library).starts_with("`a.f` changed. If the proof still describes it"));
+}
+
+/// The model can be one of Rust code, which no hash of a function covers (journal 0110).
+#[test]
+fn a_proof_is_not_renewed_for_another_runtime() {
+    let library = lean_library(PROOF, "\"one\"");
+    let now = hashes::runtime_hash().unwrap();
+    let old = format!("sha256:{}", "1".repeat(64));
+    library.edit("certs/more.toml", now, &old);
+    library.edit("certs/parity.toml", &"0".repeat(64), &"1".repeat(64));
+    let before = library.read("certs/more.toml");
+    let e = refusal(&library);
+    assert_eq!(e, "the runtime changed. If the proof still describes it, write its hash from `cjcl pkg hash` into the certificate");
+    assert_eq!(library.read("certs/more.toml"), before);
+    // Evidence that runs the code itself needs nobody's word.
+    assert!(library.read("certs/parity.toml").contains(now));
+    let (code, line) = library.line(&["verify"], "certs/more.toml");
+    assert!(code == 1 && line.starts_with("OLD: the runtime is another one now"), "{line}");
+    // A person looked, and says so.
+    library.edit("certs/more.toml", &old, now);
+    if has("lean") {
+        assert!(library.pkg(&["verify", "--write"]).1.contains("renewed: certs/more.toml"));
+    }
 }
 
 #[test]
