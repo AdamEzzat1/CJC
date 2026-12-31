@@ -1,6 +1,6 @@
 # Phase B, library 1: `reduce` (exact and reproducible sums)
 
-Date: 2026-12-30. Source: Run 2 prompt, Phase B, item 1 (`cjc-reduce`). **Approved by Adam on 2026-12-30, with all four recommendations.** R1 (journal 0107) and R2 (journal 0108) are built.
+Date: 2026-12-30. Source: Run 2 prompt, Phase B, item 1 (`cjc-reduce`). **Approved by Adam on 2026-12-30, with all four recommendations.** R1 (journal 0107), R2 (journal 0108) and R3 (journal 0109) are built.
 
 ## 1. In one minute
 

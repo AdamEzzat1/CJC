@@ -32,11 +32,19 @@ Windows 11, 2026-12-29 (`reduce`: 2026-12-30), one run each, so only the order o
 |---|---|
 | Bastion, parity and replay (147 lines, 3 executors, 2 thread counts), debug build | 10 s |
 | Bastion, 146 references, debug build | 3 s |
-| `reduce`, everything (85 lines, 77 references), debug build | 11 s |
+| `reduce`, parity, replay and 77 references, debug build | 11 s |
+| `reduce`, everything with its two Lean files | 41 s |
 | Bastion, everything from the cache | 0.2 s |
 | One Lean file: compile, check again, list the axioms | 10 to 20 s |
 | `scripts/check_lean.ps1`, compiled before | 12 s |
 
 ## Budget
 
-No library has a proof yet. When the first one comes (Phase B), its hours of upkeep are written here. If they outgrow the use, propose a lower level.
+The hours of upkeep of each proof are written here. If they outgrow the use, propose a lower level.
+
+| Proof | Lines | Upkeep so far |
+|---|---|---|
+| `lib/reduce/certs/exact_sum.lean` | 1,255 | none, new on 2026-12-30 |
+| `lib/reduce/certs/tree.lean` | 139 | none, new on 2026-12-30 |
+
+**After a change of `crates/cjc-runtime/src/accumulator.rs`:** `verify --write` renews the certificate as long as the code of `sum_exact` is the same. It cannot see whether the model still fits. Compare both by hand, run `cargo test --test test_reduce_proof`, and change the model first if they differ.

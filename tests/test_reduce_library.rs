@@ -159,15 +159,21 @@ fn the_manifest_claims_what_is_shown() {
     assert_eq!(package.problems, Vec::<String>::new());
     assert_eq!(package.changed(), Vec::<&str>::new(), "run: cjcl pkg hash --write lib/reduce");
     let claims: Vec<_> = package.manifest.exports.iter().map(|e| (e.name.as_str(), e.trust)).collect();
-    assert_eq!(claims, ["sum_exact", "mean_exact", "reduce_tree", "sum_tree"].map(|n| (n, Trust::Tested)));
+    let (tested, proven) = (Trust::Tested, Trust::ProvenModel);
+    let want = [("sum_exact", proven), ("mean_exact", tested), ("reduce_tree", proven), ("sum_tree", tested)];
+    assert_eq!(claims, want);
 }
 
-/// The evidence in `certs/` still gives the recorded results.
+/// The evidence in `certs/` still gives the recorded results. Without Lean, the two functions with a
+/// proof are worth Tested; the CI job "Library Evidence" has Lean.
 #[test]
 fn the_certificates_hold() {
     let exe = env!("CARGO_BIN_EXE_cjcl");
     let args = ["pkg", "verify", "--no-cache", library().to_str().unwrap()].map(str::to_string);
     let out = std::process::Command::new(exe).args(args).output().unwrap();
     let text = String::from_utf8(out.stdout).unwrap();
-    assert!(out.status.success() && text.contains("4 functions, 0 worth less than declared"), "{text}");
+    let lean = cjc_cli::pkg::tools::lean().is_ok();
+    let want = if lean { "4 functions, 0 worth less than declared" } else { "4 functions, 2 worth less than declared" };
+    assert!(out.status.success() == lean && text.contains(want), "{text}");
+    assert!(!text.contains("FAILED") && !text.contains("OLD"), "{text}");
 }

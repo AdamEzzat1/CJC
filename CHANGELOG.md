@@ -160,6 +160,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 #### Library `reduce`
 - `import reduce` gives `sum_exact`, `mean_exact`, `reduce_tree(xs, f)` and `sum_tree`: an exact sum, and a tree whose shape depends only on the number of values. What each promises is in `lib/reduce/cjc.toml`. The folder must be next to the program, as for Bastion.
+- `sum_exact` and `reduce_tree` are proved in Lean, about models of the code (`lib/reduce/certs`). Tests compare the models with the code.
 
 #### Library manifests
 - `cjcl pkg check FOLDER` compares a library's manifest `cjc.toml` with its `pub fn`s. The manifest names a trust level, the scope and the assumptions of each function. `lib/bastion` has one. The evidence for the levels is not checked yet.

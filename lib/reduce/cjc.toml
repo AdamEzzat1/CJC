@@ -4,6 +4,8 @@
 #
 # "Tested" means here: compared bit for bit with Python's math.fsum or with the tree shapes that
 # Lean printed (certs/references.txt), and both executors print the same bits (certs/attest.cjcl).
+# "Proven-Model" means here: Tested, and proved in Lean about a model of the code (certs/*.lean says
+# what is not in the model). The proof does not reach the code itself.
 # `import cjc-reduce` does not parse, so the package is called `reduce`.
 
 [package]
@@ -12,12 +14,12 @@ version = "0.1.0"
 
 [[export]]
 name = "sum_exact"
-trust = "Tested"
+trust = "Proven-Model"
 determinism = "attested"
 code_hash = "sha256:b2b0cc564e13cb79fb733fb747537d6a1cc6f2ee421d851afbd92e16fbc9d84b"
-certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
-scope = "The exact sum of the given floats, rounded once to the nearest float, ties to even; the order does not matter. The floats themselves are taken as they are: 0.1 is not exactly one tenth. NaN gives NaN, and so do infinities of both signs; one kind of infinity gives itself. An empty array and one of only -0.0 give 0.0. A sum beyond the largest float gives an infinity."
-assumptions = ["xs is an array of Float and Int", "every Int is at most 2^53 in size; larger ones are rounded to a float first"]
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml", "certs/lean_sum.toml"]
+scope = "The exact sum of the given floats, rounded once to the nearest float, ties to even; the order does not matter. The floats themselves are taken as they are: 0.1 is not exactly one tenth. NaN gives NaN, and so do infinities of both signs; one kind of infinity gives itself. An empty array and one of only -0.0 give 0.0. A sum beyond the largest float gives an infinity. Proved in Lean about a model of the accumulator in Rust; tests compare the model with it, and cover the way from this function to it."
+assumptions = ["xs is an array of Float and Int", "at most 2^100 values", "every Int is at most 2^53 in size; larger ones are rounded to a float first"]
 
 [[export]]
 name = "mean_exact"
@@ -30,11 +32,11 @@ assumptions = ["xs is an array of Float and Int", "every Int is at most 2^53 in 
 
 [[export]]
 name = "reduce_tree"
-trust = "Tested"
+trust = "Proven-Model"
 determinism = "attested"
 code_hash = "sha256:36ee1b26823cf8d145d2b95445a118fc8097d100c3e46909e11c2c63188dbb4a"
-certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
-scope = "Combines the values with f in a fixed tree: the first part has the largest power of two below n values, the second the rest, and each part is combined in the same way. The shape depends only on n, and the order of the values is kept. One value gives itself; an empty array is an error."
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml", "certs/lean_tree.toml"]
+scope = "Combines the values with f in a fixed tree: the first part has the largest power of two below n values, the second the rest, and each part is combined in the same way. The shape depends only on n, and the order of the values is kept. One value gives itself; an empty array is an error. Proved in Lean about a model of this function; a test compares the trees of both for 1 to 64 values."
 assumptions = ["f returns the same result for the same arguments"]
 
 [[export]]

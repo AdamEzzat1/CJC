@@ -115,3 +115,4 @@ not copied, and an interview version that serves as the answer key for the learn
 | [0106](0106-testing-the-checker.md) | `cjcl pkg selftest` forges a library in 14 ways; ADR-0071 replaces ADR-0013 | 2026-12-30 | C-131 |
 | [0107](0107-a-mean-you-can-trust.md) | Wrong results fixed: `mean` of an array uses the exact sum; counters in the accumulators no longer go back to zero | 2026-12-30 | C-132 |
 | [0108](0108-the-library-reduce.md) | The library `reduce`: an exact sum and a fixed tree, with the evidence for each function | 2026-12-30 | C-133 |
+| [0109](0109-an-exact-sum-with-a-proof.md) | `sum_exact` and `reduce_tree` are proved in Lean, about models of the code | 2026-12-30 | C-134 |

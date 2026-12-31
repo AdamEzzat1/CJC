@@ -1036,4 +1036,10 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 ### C-133 "The library `reduce` adds exactly, and combines values in a tree that depends only on their number"
 - **Verdict:** SUPPORTED (journal 0108, `tests/test_reduce_library.rs`, `cjcl pkg verify lib/reduce`)
 - **As tested:** `sum_exact` and `mean_exact` have the bits of Python's `math.fsum`, and of that divided by n, for 200 lists in the tests and 10,000 in a single run. `reduce_tree` builds the trees that Lean printed for 1 to 64 values and those of the Rust function for 14 sizes up to 700. `sum_tree` has the bits of a `matmul` entry for 14 sizes up to 1,000. 85 printed lines are equal in `cjc-eval`, MIR and `--mir-opt`, with 1 and 8 threads.
-- **Scope:** Trust level: Tested, for all four functions; nothing is proved about the library's code. `sum_exact` is exact for the floats that it gets. Whole numbers above 2^53 are rounded to floats first. `mean_exact` rounds twice.
+- **Scope:** Trust level: Tested, for all four functions; C-134 has the proofs about models. `sum_exact` is exact for the floats that it gets. Whole numbers above 2^53 are rounded to floats first. `mean_exact` rounds twice.
+
+### C-134 "For at most 2^100 values, a model of the exact sum gives the float nearest to the true sum, in any order"
+- **Verdict:** SUPPORTED (journal 0109, `lib/reduce/certs/exact_sum.lean`, `lib/reduce/certs/tree.lean`, `tests/test_reduce_proof.rs`)
+- **As proved:** Lean 4.36.0, axioms `propext` and `Quot.sound`. The result does not depend on order, blocks or merges; no 64-bit limb overflows; ties go to the even float; overflow is where IEEE 754 has it. For `reduce_tree`: the shape depends only on the number of values, the left part has the largest power of two below it, and every value is used once, in order.
+- **As tested:** the link to the code. 344 cases have the same bits in Lean and in Rust, and those without doubling also through `sum_exact` in three executors. The trees agree for 1 to 64 values.
+- **Scope:** Trust level: Proven-Model, **not** Proven-Code. No machine checked that the model is the Rust code. Not in the model: the executors, `Tensor.sum`, the conversion of whole numbers, the compiler.
