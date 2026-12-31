@@ -148,8 +148,8 @@ Evidence paths are relative to the repo root. Scholium ledger tips refer to
 - **Update 2026-12-24:** its bound against the exact products is in C-88.
 
 ### C-17 Documented literal syntax (`docs/SYNTAX.md:134-147`: `100i64`, `3.14f64`, … are valid)
-- **Verdict:** REFUTED
-- **As tested:** every suffixed literal evaluates to 0 in both executors; `cjcl check` reports
+- **Verdict:** SUPPORTED since 2026-12-31 (journal 0113, C-137); before, REFUTED
+- **As tested before:** every suffixed literal evaluated to 0 in both executors; `cjcl check` reported
   OK (`docs/audit/repros/a01_literals.cjcl`, `a01_int_suffix.cjcl`; audit A-01).
 
 ### C-18 Broadcasting follows NumPy semantics
@@ -1054,3 +1054,8 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **As proved:** Lean 4.36.0, axioms `propext` and `Quot.sound`. An entry of a product meets at most m = min(k, 64) + ceil(log2(ceil(k / 64))) roundings and is off by at most ((1 + u)^m - 1) S + (1 + u)^m k 2^-1075; also bounds for `vdot` and `axpy`. Rounding to the nearest float is shown to be the kind of rounding that the bounds need.
 - **As tested:** the link to the code. 76 pairs of vectors with up to 1,000 values, 10 single products near or below the smallest float, and 96 cases of `a x + y` have the same bits in Lean and in Rust, also through the vector kernel of this machine (AVX-512). That all vector kernels agree is a test in the runtime.
 - **Scope:** for finite inputs and a finite result; no overflow in the model. Underflow is covered: the theorems have no condition on the size of a product. A small error compared with S can be a large one compared with the result. No library function has this level yet.
+
+### C-137 "A number literal is the number that stands there, or an error"
+- **Verdict:** SUPPORTED (journal 0113, `tests/test_number_literals.rs`)
+- **As tested:** 22 literals with values, 381 whole numbers around the powers of two, and 18 literals that are errors, also in patterns; the same in `cjc-eval`, MIR and optimized MIR.
+- **Scope:** floats are rounded to the nearest `f64`, also with the suffix `f32`; beyond the largest one they are an infinity. About literals only, not about results of calculations.

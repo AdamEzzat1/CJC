@@ -904,9 +904,10 @@ When `DeclKind::Impl(i)` is processed:
 | Code   | Description |
 |--------|-------------|
 | E0002  | Unexpected character |
-| E0003  | Unterminated literal (string, byte string, char, regex) |
+| E0003  | Unterminated literal (string, byte string, char, regex); a number without a value |
 | E0004  | Unknown escape sequence |
-| E0005  | Invalid numeric suffix |
+| E0007  | No digits after `0x`, `0b` or `0o` |
+| E0008  | Invalid numeric suffix |
 | E0010  | Expected `"` after `br` and hash delimiters |
 | E0011  | Unterminated or malformed regex literal |
 

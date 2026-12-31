@@ -15,6 +15,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Changed
 
+#### Number literals
+- **Wrong results fixed:** literals with a suffix were 0: `1000f64`, `1.5f64`, `7i64`. So was `-9223372036854775808`. They have their values now.
+- **Programs change:** a number that cannot be read was 0 and is an error now: whole numbers beyond 64 bits (beyond 32 with `i32`), `1e` and `1.5i64`.
+
 #### `mean` of an array
 - **Wrong results fixed:** `mean([1.0, 1e100, 1.0, -1e100])` gave 0; it is 0.5. `mean` uses the exact sum, as `sum` and tensors do. The last digits of other means can change, by up to about 1e-14 relative on ordinary data.
 - An exact sum of more than 2^32 infinities, or an f32 sum of more than 2^32 values of similar size, no longer loses them.

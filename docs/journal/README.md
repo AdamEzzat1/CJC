@@ -119,3 +119,4 @@ not copied, and an interview version that serves as the answer key for the learn
 | [0110](0110-is-it-still-this-code.md) | `cjcl pkg verify --write` no longer renews a proof by itself after a change of the runtime | 2026-12-30 | C-129 |
 | [0111](0111-every-float-once.md) | A trial of Kani: one call of the real `add` does what the Lean model says, for every float; one rare call stays open | 2026-12-31 | C-135 |
 | [0112](0112-how-wrong-can-it-be.md) | Error bounds for matrix and dot products are proved in Lean, about a model of the kernels; `cjcl pkg verify` checks bounds with Lean | 2026-12-31 | C-136 |
+| [0113](0113-a-number-is-never-silently-zero.md) | `1000f64` was 0; literals give their number now, and one that cannot be read is an error | 2026-12-31 | C-137, C-17 |

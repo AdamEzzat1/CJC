@@ -143,7 +143,13 @@ The token `_` (`Underscore`) is matched in `lex_ident()` and produces a dedicate
 3.14f64     // with type suffix
 ```
 
-Valid numeric suffixes: `f32`, `f64`, `i32`, `i64`. Others produce error E0005.
+Valid numeric suffixes: `f32`, `f64`, `i32`, `i64`. Others produce error E0008, and so does `i32` or
+`i64` after a point or an exponent (`1.5i64`). There is one kind of whole number and one of float at run
+time, so `0.1f32` is not rounded to 32 bits.
+
+A number that cannot be read is an error, never 0: whole numbers beyond 64 bits (beyond 32 with `i32`),
+also in hexadecimal, and an exponent without digits (`1e`), are E0003; a prefix without digits (`0x`) is
+E0007. `-9223372036854775808` is valid. A float beyond the largest one, such as `1e400`, is an infinity.
 
 **Strings:**
 ```

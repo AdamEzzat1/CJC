@@ -435,35 +435,43 @@ impl Token {
         }
     }
 
-    /// Parses the token text as an `i64` integer value.
+    /// The value of an `IntLit`, or why it has none. `negative`: there is a minus in front of it, and
+    /// the value has that sign. Only together with it can `9223372036854775808` be a number.
     ///
-    /// Handles decimal, hexadecimal (`0x`/`0X`), binary (`0b`/`0B`), and
-    /// octal (`0o`/`0O`) prefixes. Underscores in the text are stripped
-    /// before parsing. Returns `0` if parsing fails.
-    ///
-    /// # Panics
-    ///
-    /// Does not panic; returns `0` on invalid input.
-    pub fn int_value(&self) -> i64 {
-        let clean = self.text.replace('_', "");
-        if clean.starts_with("0x") || clean.starts_with("0X") {
-            i64::from_str_radix(&clean[2..], 16).unwrap_or(0)
-        } else if clean.starts_with("0b") || clean.starts_with("0B") {
-            i64::from_str_radix(&clean[2..], 2).unwrap_or(0)
-        } else if clean.starts_with("0o") || clean.starts_with("0O") {
-            i64::from_str_radix(&clean[2..], 8).unwrap_or(0)
-        } else {
-            clean.parse().unwrap_or(0)
+    /// Reads the prefixes `0x`, `0b` and `0o`, underscores, and the suffixes `i64` and `i32`.
+    pub fn int_value(&self, negative: bool) -> Result<i64, String> {
+        let text = self.text.replace('_', "");
+        let (digits, radix, suffix) = match text.get(..2).map(str::to_ascii_lowercase).as_deref() {
+            // `f32` after `0x` is three digits.
+            Some("0x") => (&text[2..], 16, ""),
+            Some("0b") => (&text[2..], 2, ""),
+            Some("0o") => (&text[2..], 8, ""),
+            _ => {
+                let (digits, suffix) = split_suffix(&text);
+                (digits, 10, suffix)
+            }
+        };
+        let (max, name) = if suffix == "i32" { (i32::MAX as u64, "i32") } else { (i64::MAX as u64, "i64") };
+        match u64::from_str_radix(digits, radix) {
+            // For the smallest number the cast gives it already, and `wrapping_neg` keeps it.
+            Ok(n) if negative && n <= max + 1 => Ok((n as i64).wrapping_neg()),
+            Ok(n) if n <= max => Ok(n as i64),
+            Err(e) if *e.kind() != std::num::IntErrorKind::PosOverflow => Err(format!("`{}` is not a whole number", self.text)),
+            _ => Err(format!("`{}` is too large for `{name}`; the largest value is {max}", self.text)),
         }
     }
 
-    /// Parses the token text as an `f64` floating-point value.
-    ///
-    /// Underscores in the text are stripped before parsing. Returns `0.0` if
-    /// parsing fails.
-    pub fn float_value(&self) -> f64 {
-        self.text.replace('_', "").parse().unwrap_or(0.0)
+    /// The value of a `FloatLit`, or why it has none. There is one kind of float at run time, so the
+    /// suffix `f32` does not round. A literal beyond the largest float is an infinity.
+    pub fn float_value(&self) -> Result<f64, String> {
+        let text = self.text.replace('_', "");
+        split_suffix(&text).0.parse().map_err(|_| format!("`{}` is not a number", self.text))
     }
+}
+
+/// `1.5f64` is `1.5` and `f64`. Not for `0x..`, where `f` is a digit.
+fn split_suffix(text: &str) -> (&str, &str) {
+    text.split_at(text.find(['f', 'i']).unwrap_or(text.len()))
 }
 
 /// Tokenizer that converts CJC source text into a sequence of [`Token`]s.
@@ -1397,9 +1405,9 @@ impl<'a> Lexer<'a> {
                     {
                         self.advance();
                     }
-                    if self.pos == digit_start {
+                    if self.source[digit_start..self.pos].bytes().all(|b| b == b'_') {
                         self.diagnostics.emit(Diagnostic::error(
-                            "E0006",
+                            "E0007",
                             "expected hex digits after `0x`",
                             Span::new(start, self.pos),
                         ));
@@ -1416,9 +1424,9 @@ impl<'a> Lexer<'a> {
                     {
                         self.advance();
                     }
-                    if self.pos == digit_start {
+                    if self.source[digit_start..self.pos].bytes().all(|b| b == b'_') {
                         self.diagnostics.emit(Diagnostic::error(
-                            "E0006",
+                            "E0007",
                             "expected binary digits after `0b`",
                             Span::new(start, self.pos),
                         ));
@@ -1435,9 +1443,9 @@ impl<'a> Lexer<'a> {
                     {
                         self.advance();
                     }
-                    if self.pos == digit_start {
+                    if self.source[digit_start..self.pos].bytes().all(|b| b == b'_') {
                         self.diagnostics.emit(Diagnostic::error(
-                            "E0006",
+                            "E0007",
                             "expected octal digits after `0o`",
                             Span::new(start, self.pos),
                         ));
@@ -1475,8 +1483,17 @@ impl<'a> Lexer<'a> {
             if self.peek() == b'+' || self.peek() == b'-' {
                 self.advance();
             }
+            let digits = self.pos;
             while self.pos < self.bytes.len() && self.peek().is_ascii_digit() {
                 self.advance();
+            }
+            if self.pos == digits {
+                self.diagnostics.emit(Diagnostic::error(
+                    "E0003",
+                    "expected digits after the exponent",
+                    Span::new(start, self.pos),
+                ));
+                return Token::new(TokenKind::Error, Span::new(start, self.pos), &self.source[start..self.pos]);
             }
         }
 
@@ -1490,13 +1507,14 @@ impl<'a> Lexer<'a> {
             let suffix = &self.source[suffix_start..self.pos];
             match suffix {
                 "f32" | "f64" => is_float = true,
-                "i32" | "i64" => {}
+                "i32" | "i64" if !is_float => {}
                 _ => {
-                    self.diagnostics.emit(Diagnostic::error(
-                        "E0005",
-                        format!("invalid numeric suffix `{}`", suffix),
-                        Span::new(suffix_start, self.pos),
-                    ));
+                    let what = match suffix {
+                        "i32" | "i64" => format!("a number with a point or an exponent cannot have the suffix `{suffix}`"),
+                        _ => format!("invalid numeric suffix `{suffix}`"),
+                    };
+                    self.diagnostics.emit(Diagnostic::error("E0008", what, Span::new(suffix_start, self.pos)));
+                    return Token::new(TokenKind::Error, Span::new(start, self.pos), &self.source[start..self.pos]);
                 }
             }
         }
