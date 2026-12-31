@@ -1,0 +1,47 @@
+# What `reduce` claims about its functions. Format: docs/program/PHASE-A-DESIGN.md
+# Compare it with the files:    cjcl pkg check lib/reduce
+# Run its evidence again:       cjcl pkg verify lib/reduce
+#
+# "Tested" means here: compared bit for bit with Python's math.fsum or with the tree shapes that
+# Lean printed (certs/references.txt), and both executors print the same bits (certs/attest.cjcl).
+# `import cjc-reduce` does not parse, so the package is called `reduce`.
+
+[package]
+name = "reduce"
+version = "0.1.0"
+
+[[export]]
+name = "sum_exact"
+trust = "Tested"
+determinism = "attested"
+code_hash = "sha256:b2b0cc564e13cb79fb733fb747537d6a1cc6f2ee421d851afbd92e16fbc9d84b"
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
+scope = "The exact sum of the given floats, rounded once to the nearest float, ties to even; the order does not matter. The floats themselves are taken as they are: 0.1 is not exactly one tenth. NaN gives NaN, and so do infinities of both signs; one kind of infinity gives itself. An empty array and one of only -0.0 give 0.0. A sum beyond the largest float gives an infinity."
+assumptions = ["xs is an array of Float and Int", "every Int is at most 2^53 in size; larger ones are rounded to a float first"]
+
+[[export]]
+name = "mean_exact"
+trust = "Tested"
+determinism = "attested"
+code_hash = "sha256:52035ab3d9169fc85e3b7d8152c7be1c467687d5b0a982d1c0245b6cd93bd222"
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
+scope = "sum_exact(xs) divided by the number of values. Two roundings, so not always the float nearest to the true mean. An infinity if the sum is too large for a float. An empty array gives NaN."
+assumptions = ["xs is an array of Float and Int", "every Int is at most 2^53 in size; larger ones are rounded to a float first"]
+
+[[export]]
+name = "reduce_tree"
+trust = "Tested"
+determinism = "attested"
+code_hash = "sha256:36ee1b26823cf8d145d2b95445a118fc8097d100c3e46909e11c2c63188dbb4a"
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
+scope = "Combines the values with f in a fixed tree: the first part has the largest power of two below n values, the second the rest, and each part is combined in the same way. The shape depends only on n, and the order of the values is kept. One value gives itself; an empty array is an error."
+assumptions = ["f returns the same result for the same arguments"]
+
+[[export]]
+name = "sum_tree"
+trust = "Tested"
+determinism = "attested"
+code_hash = "sha256:dc75eb1716ef11e15cd9786d93197f87b3000e76eac16dab2ed7c191803c5895"
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
+scope = "Plain sums of 64 values each, joined with reduce_tree: the bits of a matmul entry whose products are these values. It rounds at every step and depends on the order, but not on threads. An empty array gives 0.0."
+assumptions = ["xs is an array or a tensor with one dimension, of numbers"]

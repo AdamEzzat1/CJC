@@ -1032,3 +1032,8 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **Verdict:** SUPPORTED (journal 0107, `tests/test_exact_mean.rs`)
 - **As tested:** 200 lists with much cancelling, subnormal numbers and ties, against Python's `math.fsum`, bit for bit, in `cjc-eval`, MIR and `--mir-opt`. Seven orders of one list. Accumulators with up to 2^100 values, made by merging.
 - **Scope:** Trust level: Tested. Two roundings, so not always the float nearest to the true mean. `inf` if the sum is too large for a float. Whole numbers are turned into floats first. Not for `mean` in data frames.
+
+### C-133 "The library `reduce` adds exactly, and combines values in a tree that depends only on their number"
+- **Verdict:** SUPPORTED (journal 0108, `tests/test_reduce_library.rs`, `cjcl pkg verify lib/reduce`)
+- **As tested:** `sum_exact` and `mean_exact` have the bits of Python's `math.fsum`, and of that divided by n, for 200 lists in the tests and 10,000 in a single run. `reduce_tree` builds the trees that Lean printed for 1 to 64 values and those of the Rust function for 14 sizes up to 700. `sum_tree` has the bits of a `matmul` entry for 14 sizes up to 1,000. 85 printed lines are equal in `cjc-eval`, MIR and `--mir-opt`, with 1 and 8 threads.
+- **Scope:** Trust level: Tested, for all four functions; nothing is proved about the library's code. `sum_exact` is exact for the floats that it gets. Whole numbers above 2^53 are rounded to floats first. `mean_exact` rounds twice.

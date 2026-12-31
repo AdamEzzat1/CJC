@@ -1,0 +1,36 @@
+// Calls every function of `reduce` and prints the results with all digits.
+//
+// `cjcl pkg attest lib/reduce` runs this in both executors and with the optimizer, with 1 and with
+// 8 threads. All must print the same bits, and the same as when the certificates were written.
+
+import reduce
+
+let inf = 1e308 * 10.0;
+let nan = inf - inf;
+for xs in [[], [7], [1, 2.5, 3], [0.1, 0.2, 0.3], [-0.0, -0.0], [1.0, 1e100, 1.0, -1e100], [1e308, 1e308, -1e308],
+           [1e308, 1e308], [inf, 1.0], [-inf, 1.0], [inf, -inf], [nan, 1.0], [5e-324, 5e-324]] {
+    print("special", sum_exact(xs), mean_exact(xs), sum_tree(xs));
+}
+
+fn shape(a: Any, b: Any) -> Any {
+    return f"({a} {b})";
+}
+
+let leaves = [];
+for n in 0..70 {
+    leaves = array_push(leaves, n);
+    print("reduce_tree", reduce_tree(leaves, shape));
+}
+
+// Longer data, where builtins can use several threads.
+let long = [];
+let back = [];
+let n = 20000;
+for i in 0..n {
+    long = array_push(long, sin(float(i) * 0.37) * exp(float(i % 91) - 45.0));
+}
+for i in 0..n {
+    back = array_push(back, long[n - 1 - i]);
+}
+print("long", sum_exact(long), mean_exact(long), sum_tree(long), reduce_tree(long, |a: f64, b: f64| a - b));
+print("back", sum_exact(back), mean_exact(back), sum_tree(back), reduce_tree(back, |a: f64, b: f64| a - b));

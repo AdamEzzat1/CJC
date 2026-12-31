@@ -158,6 +158,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
+#### Library `reduce`
+- `import reduce` gives `sum_exact`, `mean_exact`, `reduce_tree(xs, f)` and `sum_tree`: an exact sum, and a tree whose shape depends only on the number of values. What each promises is in `lib/reduce/cjc.toml`. The folder must be next to the program, as for Bastion.
+
 #### Library manifests
 - `cjcl pkg check FOLDER` compares a library's manifest `cjc.toml` with its `pub fn`s. The manifest names a trust level, the scope and the assumptions of each function. `lib/bastion` has one. The evidence for the levels is not checked yet.
 - `cjcl pkg hash [--write] FOLDER` gives each function a hash of its code with everything that it uses, and one hash for the Rust runtime. `cjcl pkg check` reports functions that changed since their hash was written.

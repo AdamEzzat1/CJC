@@ -6,7 +6,7 @@ What the evidence behind the trust levels costs, and what to do when it is old. 
 
 | It says | Meaning | What to do |
 |---|---|---|
-| `OLD: the runtime is another one now` | A crate below the executors changed | `cjcl pkg verify --write lib/bastion`. It runs the evidence and renews what holds |
+| `OLD: the runtime is another one now` | A crate below the executors changed | `cjcl pkg verify --write lib/bastion`, and the same for `lib/reduce`. It runs the evidence and renews what holds |
 | `OLD: ... other functions now` | The library's code changed | The same, and `cjcl pkg hash --write` for the manifest |
 | `not renewed: ... If the proof still describes it` | Code with a proof about a model changed | Read both. Only then write the new code hash into the certificate |
 | `FAILED: the result is ...` | The same code gives other bits, or the certificate was edited | Find the cause first. If the change of bits is wanted, name it, then `--write` |
@@ -26,12 +26,13 @@ Read the diff of the certificates before a commit. A changed `result_hash` means
 
 ## Measured times
 
-Windows 11, 2026-12-29, one run each, so only the order of magnitude counts.
+Windows 11, 2026-12-29 (`reduce`: 2026-12-30), one run each, so only the order of magnitude counts.
 
 | Evidence | Time |
 |---|---|
 | Bastion, parity and replay (147 lines, 3 executors, 2 thread counts), debug build | 10 s |
 | Bastion, 146 references, debug build | 3 s |
+| `reduce`, everything (85 lines, 77 references), debug build | 11 s |
 | Bastion, everything from the cache | 0.2 s |
 | One Lean file: compile, check again, list the axioms | 10 to 20 s |
 | `scripts/check_lean.ps1`, compiled before | 12 s |
