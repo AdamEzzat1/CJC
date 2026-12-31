@@ -1045,6 +1045,6 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **Scope:** Trust level: Proven-Model, **not** Proven-Code. No machine checked that the model is the Rust code. Not in the model: the executors, `Tensor.sum`, the conversion of whole numbers, the compiler.
 
 ### C-135 "One call of the Rust function `add` does what the Lean model says, for every float"
-- **Verdict:** SUPPORTED for calls that do not carry digits over (journal 0111). Run once, on one machine; the repository cannot repeat it yet.
-- **As proved:** Kani 0.69.0 with CBMC 6.11.0, from every state inside the bounds of the Lean proof: the limbs, the counters, the bounds for the next step, and no integer overflow. 451 checks, 81 s. Eight planted mistakes were refused.
+- **Verdict:** SUPPORTED for calls that do not carry digits over (journal 0111, `proofs/kani/add.rs`, `scripts/check_kani.sh`, CI workflow "Kani").
+- **As proved:** Kani 0.69.0 with CBMC 6.11.0, from every state inside the bounds of the Lean proof: the limbs, the counters, the bounds for the next step, and no integer overflow. No check failed. Seven planted mistakes in this step were refused by Kani; one of them, a fault for a single float, passes the random test.
 - **Scope:** It lifts no trust level. **Open:** the call that also carries digits over, once every 2^30 values, had no answer after 25 minutes. Not covered: `merge`, `finalize`, the machine code, and that the statements in Rust and Lean say the same.

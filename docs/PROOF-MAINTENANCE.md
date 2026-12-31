@@ -20,9 +20,10 @@ Read the diff of the certificates before a commit. A changed `result_hash` means
 |---|---|---|
 | Lean | 4.36.0 | `proofs/lean/lean-toolchain`, `crates/cjc-cli/src/pkg/tools.rs` |
 | Z3 | 5.5.0 | `oracles/teachers.lock.json`, `crates/cjc-cli/src/pkg/tools.rs` |
+| Kani | 0.69.0 | `scripts/check_kani.sh`, `.github/workflows/kani.yml` |
 | Scholium | the build that is given; its hash is part of the cache key | nothing |
 
-`tests/test_pkg_verify.rs` compares the first two.
+`tests/test_pkg_verify.rs` compares the first two. Kani's version is written in both files by hand; the script refuses another one.
 
 ## Measured times
 
@@ -37,6 +38,7 @@ Windows 11, 2026-12-29 (`reduce`: 2026-12-30), one run each, so only the order o
 | Bastion, everything from the cache | 0.2 s |
 | One Lean file: compile, check again, list the axioms | 10 to 20 s |
 | `scripts/check_lean.ps1`, compiled before | 12 s |
+| `scripts/check_kani.sh`, in Debian under WSL, 2026-12-31 | 104 s |
 
 ## Budget
 
@@ -46,5 +48,6 @@ The hours of upkeep of each proof are written here. If they outgrow the use, pro
 |---|---|---|
 | `lib/reduce/certs/exact_sum.lean` | 1,255 | none, new on 2026-12-30 |
 | `lib/reduce/certs/tree.lean` | 139 | none, new on 2026-12-30 |
+| `proofs/kani/add.rs` | 120 | none, new on 2026-12-31 |
 
-**After a change of `crates/cjc-runtime/src/accumulator.rs`:** `verify --write` does not renew the proofs. Compare model and code by hand, run `cargo test --test test_reduce_proof`, and change the model first if they differ. After a change somewhere else in the runtime, `git log -- crates/cjc-runtime/src/accumulator.rs` shows that the accumulator is the same; then writing the hash is enough. `tree.lean` is about `lib/reduce/mod.cjcl` and depends on no Rust file.
+**After a change of `crates/cjc-runtime/src/accumulator.rs`:** `verify --write` does not renew the proofs. Compare model and code by hand, run `cargo test --test test_reduce_proof`, and change the model first if they differ. `scripts/check_kani.sh` compares one call of `add` with the model for every float; the CI job "Kani" runs it. For `merge`, `finalize` and the carrying call, the comparison by hand is still needed. After a change somewhere else in the runtime, `git log -- crates/cjc-runtime/src/accumulator.rs` shows that the accumulator is the same; then writing the hash is enough. `tree.lean` is about `lib/reduce/mod.cjcl` and depends on no Rust file.

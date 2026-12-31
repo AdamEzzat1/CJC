@@ -10,7 +10,7 @@
 2. **A library with four functions**, `lib/reduce`, with its evidence (R2).
 3. **Two of them are proved in Lean**, about models of the code (R3).
 4. **`cjcl pkg verify --write` no longer renews a proof by itself** after a change of the runtime (checker fix).
-5. **A trial of Kani on the real Rust function `add`** (R4). It proves all calls but one rare kind. Nothing of Kani is in the repository yet.
+5. **A trial of Kani on the real Rust function `add`** (R4). It proves all calls but one rare kind. You decided to keep it, as a CI job.
 
 ## 2. Trust table
 
@@ -42,7 +42,7 @@ The full texts are in `lib/reduce/cjc.toml`.
 - **Model against code:** 344 cases have the same bits in Lean and in Rust.
 - **Audit probes of Phase 0:** BAS-1, BAS-3, SNAP-2, SNAP-3, RGX-1 and EFF-1 pass in the suite. BAS-2 and SNAP-1 are still open; both are learning gates.
 - Full suite at `a141be0`: 13294 passed, 0 failed, 125 ignored. This report changes no code.
-- **CI has not run on this branch.** The workflows start only for `master`, and pull request 24 goes to the branch of pull request 23.
+- **CI has not run on this branch.** The workflows start only for `master`, and pull request 24 goes to the branch of pull request 23. The workflow "Kani" is the exception: it starts for a pull request to any branch.
 
 **Planted mistakes: 90, of which 88 were caught.**
 
@@ -67,7 +67,7 @@ Kani 0.69.0 with CBMC 6.11.0, in Debian 13 under WSL. Details: journal 0111.
 | The same for the call that also carries digits over, once every 2^30 values | **No answer** at the limit of 25 minutes | 1500 s |
 | Are eight planted mistakes refused? | All, each at the assertion that it breaks | 30 to 136 s |
 
-**I propose to keep it**, as `proofs/kani` with a CI job on Linux that runs when the accumulator changes. It is quick, and it replaces a part of the comparison by eye. **It lifts no level.** Not covered: the carrying call, `merge`, `finalize`, and that the statement in Rust and the one in Lean say the same.
+**You decided to keep it** (2026-12-31): `proofs/kani/add.rs`, `scripts/check_kani.sh` and the workflow "Kani", which runs when the accumulator or the statement changes. It is quick, and it replaces a part of the comparison by eye. **It lifts no level.** Not covered: the carrying call, `merge`, `finalize`, and that the statement in Rust and the one in Lean say the same.
 
 ## 4. Performance
 
@@ -95,7 +95,7 @@ None. The agent is Phase D.
 
 ## 7. Decisions that wait for you
 
-1. **Kani:** keep it as a CI job, or leave it as a trial?
+1. **Kani:** decided, it stays as a CI job.
 2. **The next library.** The prompt says `cjc-blas`: `dot`, `axpy`, GEMV, GEMM and SpMV with error bounds. For the level Bounded it needs a tool for bounds, and neither FPTaylor nor Gappa is installed.
 3. **`mean` in data frames** (`summarise`, `group_by`) still uses compensated sums, and so can differ from `mean` of an array. Shall it use the exact sum too?
 4. **Pull requests 23 and 24:** merging is your decision, 23 first.
@@ -103,7 +103,7 @@ None. The agent is Phase D.
 
 ## 8. Risks
 
-- **The step from model to code rests on 344 cases and a person**, apart from what Kani proved once on this machine.
+- **The step from model to code rests on 344 cases and a person**, apart from what Kani proves.
 - **Every change of a runtime crate asks for a person at two certificates.** Most such changes have nothing to do with the accumulator. If it becomes a habit that nobody thinks about, the certificates should name the files that the model describes.
 - **Kani uses its own Rust, a beta of 1.102.** This project is built with 1.97.1. Kani checks the meaning of the source, not the machine code.
 
