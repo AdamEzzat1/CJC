@@ -123,6 +123,9 @@ const F64_FRAC_MASK: u64 = (1u64 << 52) - 1;
 /// }
 /// let result = acc.finalize();
 /// ```
+///
+/// The counters stop at their maximum: one that went back to zero would forget an infinity. The
+/// limbs have room for the sum of any 2^100 values.
 #[derive(Clone)]
 pub struct BinnedAccumulatorF64 {
     /// Fixed-point integer `S = Σ limbs[k]·2^(32k)` in units of 2^-1074.
@@ -201,7 +204,7 @@ impl BinnedAccumulatorF64 {
     /// - Subnormals: accumulated exactly (no flush).
     #[inline]
     pub fn add(&mut self, value: f64) {
-        self.total_count += 1;
+        self.total_count = self.total_count.saturating_add(1);
         if self.add_to_limbs(value) {
             self.pending += 1;
             if self.pending >= F64_PENDING_LIMIT {
@@ -241,7 +244,7 @@ impl BinnedAccumulatorF64 {
             }
         }
         self.pending = pending;
-        self.total_count += count;
+        self.total_count = self.total_count.saturating_add(count);
     }
 
     /// Route one value: NaN/±Inf to the special-value fields, finite non-zero
@@ -258,9 +261,9 @@ impl BinnedAccumulatorF64 {
             if frac != 0 {
                 self.has_nan = true;
             } else if bits >> 63 == 0 {
-                self.pos_inf_count += 1;
+                self.pos_inf_count = self.pos_inf_count.saturating_add(1);
             } else {
-                self.neg_inf_count += 1;
+                self.neg_inf_count = self.neg_inf_count.saturating_add(1);
             }
             return false;
         }
@@ -319,10 +322,10 @@ impl BinnedAccumulatorF64 {
             }
             self.pending += other.pending + 1;
         }
-        self.pos_inf_count += other.pos_inf_count;
-        self.neg_inf_count += other.neg_inf_count;
+        self.pos_inf_count = self.pos_inf_count.saturating_add(other.pos_inf_count);
+        self.neg_inf_count = self.neg_inf_count.saturating_add(other.neg_inf_count);
         self.has_nan = self.has_nan || other.has_nan;
-        self.total_count += other.total_count;
+        self.total_count = self.total_count.saturating_add(other.total_count);
     }
 
     /// Finalize: the exact sum rounded once to nearest f64 (ties to even).
@@ -449,7 +452,7 @@ pub struct BinnedAccumulatorF32 {
     bins: [f64; F32_BIN_COUNT],
     /// Compensation terms per bin (two-sum merge errors).
     comp: [f64; F32_BIN_COUNT],
-    /// Count of values per bin.
+    /// Count of values per bin; stops at the maximum, because a bin with count 0 is skipped.
     counts: [u32; F32_BIN_COUNT],
     /// Positive infinity count.
     pos_inf_count: u32,
@@ -479,7 +482,7 @@ impl BinnedAccumulatorF32 {
     /// Add a single f32 value.
     #[inline]
     pub fn add(&mut self, value: f32) {
-        self.total_count += 1;
+        self.total_count = self.total_count.saturating_add(1);
 
         if value.is_nan() {
             self.has_nan = true;
@@ -487,9 +490,9 @@ impl BinnedAccumulatorF32 {
         }
         if value.is_infinite() {
             if value > 0.0 {
-                self.pos_inf_count += 1;
+                self.pos_inf_count = self.pos_inf_count.saturating_add(1);
             } else {
-                self.neg_inf_count += 1;
+                self.neg_inf_count = self.neg_inf_count.saturating_add(1);
             }
             return;
         }
@@ -499,7 +502,7 @@ impl BinnedAccumulatorF32 {
 
         // Promote to f64 for accumulation precision, then add directly.
         self.bins[biased_exp] += value as f64;
-        self.counts[biased_exp] += 1;
+        self.counts[biased_exp] = self.counts[biased_exp].saturating_add(1);
     }
 
     /// Add a slice of f32 values.
@@ -522,12 +525,12 @@ impl BinnedAccumulatorF32 {
             let e = (a - (s - v)) + (b - v);
             self.bins[i] = s;
             self.comp[i] += e + other.comp[i];
-            self.counts[i] += other.counts[i];
+            self.counts[i] = self.counts[i].saturating_add(other.counts[i]);
         }
-        self.pos_inf_count += other.pos_inf_count;
-        self.neg_inf_count += other.neg_inf_count;
+        self.pos_inf_count = self.pos_inf_count.saturating_add(other.pos_inf_count);
+        self.neg_inf_count = self.neg_inf_count.saturating_add(other.neg_inf_count);
         self.has_nan = self.has_nan || other.has_nan;
-        self.total_count += other.total_count;
+        self.total_count = self.total_count.saturating_add(other.total_count);
     }
 
     /// Finalize to f32 result.

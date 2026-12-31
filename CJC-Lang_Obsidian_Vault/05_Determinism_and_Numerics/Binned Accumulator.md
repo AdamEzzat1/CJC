@@ -30,6 +30,7 @@ The key property: **order-invariant summation**. No matter what order you add th
 
 ## Used by
 
+- `sum_exact` and `mean_exact` of the library `lib/reduce` (journal 0108)
 - Large-scale reductions in `crates/cjc-runtime/src/stats.rs` and `linalg.rs`
 - Any reduction that might become parallel
 - The [[Quantum Simulation]] amplitude accumulations (per `crates/cjc-quantum/src/lib.rs` header)

@@ -956,7 +956,7 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 ### C-117 "`sum` of Floats does not depend on the order and has the bits of `Tensor.sum`"
 - **Verdict:** SUPPORTED (journal 0093, `tests/test_equality_and_sum.rs`)
 - **As tested:** 20 orders of 200 numbers from 1e-20 to 1e19; cancellation cases; Ints, NA, empty arrays.
-- **Scope:** Trust level: Tested. `sum(a) / n` can differ from `mean(a)`, which uses Kahan summation. Ints wrap on overflow, as `+` does.
+- **Scope:** Trust level: Tested. For Floats, `mean(a)` is `sum(a) / n` since C-132. Ints wrap on overflow, as `+` does.
 
 ### C-118 "Assigning to a part at any depth gives the same result as reading, changing and writing back each level by hand"
 - **Verdict:** SUPPORTED (journal 0094, `tests/test_nested_assignment.rs`)
@@ -1016,7 +1016,7 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 ### C-129 "`cjcl pkg verify` refuses invented results, unproved Lean theorems and Z3 claims without a case"
 - **Verdict:** SUPPORTED for the listed cases (journal 0104, `tests/test_pkg_verify.rs`)
 - **As tested:** a certificate with an invented result and right hashes; Lean files with `sorry`, an own axiom, `Classical.choice`, `native_decide`, a wrong proof, and a false statement added with the kernel check switched off; Z3 files with a counterexample, with contradicting assumptions and with `echo`; an edited cache entry.
-- **Scope:** Trust level: Tested. It does not judge whether a theorem says something about the code. The evidence runs without a sandbox. No library here uses Lean, Z3 or Scholium yet.
+- **Scope:** Trust level: Tested. It does not judge whether a theorem says something about the code. Since journal 0110, `--write` renews a proof only for the same functions and the same runtime; after a change, a person must say that the model still fits. The evidence runs without a sandbox. `reduce` is the first library here with Lean proofs.
 
 ### C-130 "A change in a dependency makes the certificates of every function above it old, and the policy sees it"
 - **Verdict:** SUPPORTED for the tested tree (journal 0105, `tests/test_pkg_tree.rs`)
@@ -1027,3 +1027,24 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **Verdict:** SUPPORTED for the planted faults (journal 0106, `tests/test_pkg_selftest.rs`)
 - **As tested:** a checker that accepts everything, one that refuses everything, and single faults planted in the real one.
 - **Scope:** Trust level: Tested. It covers 14 known forgeries. It does not show that no other one exists.
+
+### C-132 "`mean` of an array is the exact sum, rounded once, divided by the number of values"
+- **Verdict:** SUPPORTED (journal 0107, `tests/test_exact_mean.rs`)
+- **As tested:** 200 lists with much cancelling, subnormal numbers and ties, against Python's `math.fsum`, bit for bit, in `cjc-eval`, MIR and `--mir-opt`. Seven orders of one list. Accumulators with up to 2^100 values, made by merging.
+- **Scope:** Trust level: Tested. Two roundings, so not always the float nearest to the true mean. `inf` if the sum is too large for a float. Whole numbers are turned into floats first. Not for `mean` in data frames.
+
+### C-133 "The library `reduce` adds exactly, and combines values in a tree that depends only on their number"
+- **Verdict:** SUPPORTED (journal 0108, `tests/test_reduce_library.rs`, `cjcl pkg verify lib/reduce`)
+- **As tested:** `sum_exact` and `mean_exact` have the bits of Python's `math.fsum`, and of that divided by n, for 200 lists in the tests and 10,000 in a single run. `reduce_tree` builds the trees that Lean printed for 1 to 64 values and those of the Rust function for 14 sizes up to 700. `sum_tree` has the bits of a `matmul` entry for 14 sizes up to 1,000. 85 printed lines are equal in `cjc-eval`, MIR and `--mir-opt`, with 1 and 8 threads.
+- **Scope:** Trust level: Tested, for all four functions; C-134 has the proofs about models. `sum_exact` is exact for the floats that it gets. Whole numbers above 2^53 are rounded to floats first. `mean_exact` rounds twice.
+
+### C-134 "For at most 2^100 values, a model of the exact sum gives the float nearest to the true sum, in any order"
+- **Verdict:** SUPPORTED (journal 0109, `lib/reduce/certs/exact_sum.lean`, `lib/reduce/certs/tree.lean`, `tests/test_reduce_proof.rs`)
+- **As proved:** Lean 4.36.0, axioms `propext` and `Quot.sound`. The result does not depend on order, blocks or merges; no 64-bit limb overflows; ties go to the even float; overflow is where IEEE 754 has it. For `reduce_tree`: the shape depends only on the number of values, the left part has the largest power of two below it, and every value is used once, in order.
+- **As tested:** the link to the code. 344 cases have the same bits in Lean and in Rust, and those without doubling also through `sum_exact` in three executors. The trees agree for 1 to 64 values.
+- **Scope:** Trust level: Proven-Model, **not** Proven-Code. No machine checked that the model is the Rust code. Not in the model: the executors, `Tensor.sum`, the conversion of whole numbers, the compiler.
+
+### C-135 "One call of the Rust function `add` does what the Lean model says, for every float"
+- **Verdict:** SUPPORTED for calls that do not carry digits over (journal 0111, `proofs/kani/add.rs`, `scripts/check_kani.sh`, CI workflow "Kani").
+- **As proved:** Kani 0.69.0 with CBMC 6.11.0, from every state inside the bounds of the Lean proof: the limbs, the counters, the bounds for the next step, and no integer overflow. No check failed. Seven planted mistakes in this step were refused by Kani; one of them, a fault for a single float, passes the random test.
+- **Scope:** It lifts no trust level. **Open:** the call that also carries digits over, once every 2^30 values, had no answer after 25 minutes. Not covered: `merge`, `finalize`, the machine code, and that the statements in Rust and Lean say the same.

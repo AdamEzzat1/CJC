@@ -1,0 +1,14 @@
+# The hashes are written by `cjcl pkg verify --write`.
+
+[certificate]
+kind = "lean"
+tool = "leanprover/lean4:v4.36.0"
+evidence = "certs/tree.lean"
+evidence_hash = "sha256:c9d4396ecb1471f7c7a483fc2a2890e0e8cabafc32ef687996578042af698e00"
+result_hash = "sha256:b0df79ff6ec054c2028a8a629911ad3649e0987f937b9a590325d686a2e2d2ab"
+runtime_hash = "sha256:991c66709b47f3c7419e516de86b6d9df3d21b2ff92209d4c1cd3e1b9aa081eb"
+theorems = ["Reduce.split_largest", "Reduce.shape_only_from_number", "Reduce.every_value_once_in_order", "Reduce.shape_splits"]
+
+[[function]]
+name = "reduce_tree"
+code_hash = "sha256:36ee1b26823cf8d145d2b95445a118fc8097d100c3e46909e11c2c63188dbb4a"

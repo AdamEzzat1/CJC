@@ -1,0 +1,25 @@
+# The hashes are written by `cjcl pkg verify --write`.
+
+[certificate]
+kind = "replay"
+tool = "cjcl 0.1.11"
+evidence = "certs/attest.cjcl"
+evidence_hash = "sha256:639e55553a180dd213ec400920eae54a41c9866251600a2864c522ff2d401ab8"
+result_hash = "sha256:2456e9e057e8583244b801a1fc0e08d7d95c009813c3f17d919526dbc319c788"
+runtime_hash = "sha256:991c66709b47f3c7419e516de86b6d9df3d21b2ff92209d4c1cd3e1b9aa081eb"
+
+[[function]]
+name = "mean_exact"
+code_hash = "sha256:52035ab3d9169fc85e3b7d8152c7be1c467687d5b0a982d1c0245b6cd93bd222"
+
+[[function]]
+name = "reduce_tree"
+code_hash = "sha256:36ee1b26823cf8d145d2b95445a118fc8097d100c3e46909e11c2c63188dbb4a"
+
+[[function]]
+name = "sum_exact"
+code_hash = "sha256:b2b0cc564e13cb79fb733fb747537d6a1cc6f2ee421d851afbd92e16fbc9d84b"
+
+[[function]]
+name = "sum_tree"
+code_hash = "sha256:dc75eb1716ef11e15cd9786d93197f87b3000e76eac16dab2ed7c191803c5895"

@@ -168,6 +168,13 @@ impl Runner<'_> {
                      certificate"
                 )));
             }
+            if old.runtime_hash != self.now.runtime_hash {
+                return Err(Problem::Refused(
+                    "the runtime changed. If the proof still describes it, write its hash from `cjcl pkg hash` into the \
+                     certificate"
+                        .into(),
+                ));
+            }
         }
         for (name, hash) in &mut new.functions {
             hash.clone_from(&self.now.functions[name]);

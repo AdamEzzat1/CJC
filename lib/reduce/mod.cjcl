@@ -1,0 +1,55 @@
+// Sums and other reductions whose result is fixed by the input alone, not by the threads or the
+// machine. What each function promises, and how well that is checked, is in cjc.toml.
+//
+//   import reduce
+//   print(sum_exact([1.0, 1e100, 1.0, -1e100]));   // 2
+
+// The sum of the values without any rounding, then rounded once to the nearest float.
+// So the order of the values does not matter. An empty array gives 0.0.
+pub fn sum_exact(xs: Any) -> f64 {
+    // The exact sum of the runtime. `from_vec` turns whole numbers into floats; the builtin `sum`
+    // would keep them whole and wrap around at 64 bits.
+    return Tensor.from_vec(xs, [len(xs)]).sum();
+}
+
+// `sum_exact` divided by the number of values: rounded twice, so not always the float nearest to
+// the true mean. An empty array gives NaN.
+pub fn mean_exact(xs: Any) -> f64 {
+    return sum_exact(xs) / float(len(xs));
+}
+
+// Combines all values with `f`, in a tree whose shape depends only on their number:
+// 5 values give f(f(f(x0, x1), f(x2, x3)), x4). The order stays, so `f(a, b)` may differ from
+// `f(b, a)`. An empty array is an error.
+pub fn reduce_tree(xs: Any, f: Any) -> Any {
+    assert(len(xs) > 0);
+    return combine(xs, f, 0, len(xs));
+}
+
+// The tree over the `n` values from `xs[lo]` on; `n` is at least 1.
+fn combine(xs: Any, f: Any, lo: i64, n: i64) -> Any {
+    if n == 1 { return xs[lo]; }
+    let left = 1;
+    while left * 2 < n { left = left * 2; }
+    return f(combine(xs, f, lo, left), combine(xs, f, lo + left, n - left));
+}
+
+// The sum that `matmul` computes for one entry: plain sums of 64 values each, then `reduce_tree`.
+// It rounds at every step, but always in the same places. An empty array gives 0.0.
+pub fn sum_tree(xs: Any) -> f64 {
+    let sums = [];
+    let sum = 0.0;
+    for i in 0..len(xs) {
+        sum = sum + float(xs[i]);
+        if i % 64 == 63 || i == len(xs) - 1 {
+            sums = array_push(sums, sum);
+            sum = 0.0;
+        }
+    }
+    if len(sums) == 0 { return 0.0; }
+    return reduce_tree(sums, add);
+}
+
+fn add(a: f64, b: f64) -> f64 {
+    return a + b;
+}

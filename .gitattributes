@@ -18,3 +18,6 @@ bench_results/**/*.md text eol=lf
 bench_results/**/*.csv text eol=lf
 bench_results/**/*.txt text eol=lf
 bench_results/**/*.svg text eol=lf
+
+# Shell scripts run on Linux, also from a Windows checkout.
+scripts/*.sh text eol=lf

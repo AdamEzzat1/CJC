@@ -1,0 +1,14 @@
+# The hashes are written by `cjcl pkg verify --write`.
+
+[certificate]
+kind = "lean"
+tool = "leanprover/lean4:v4.36.0"
+evidence = "certs/exact_sum.lean"
+evidence_hash = "sha256:46482676c2ac6ffbc879e62e80a8a0bf38df77d9578b6051b81fb89e44793486"
+result_hash = "sha256:e883ed85e71686dcdc076bfd8b022a4c414c1d057e456bd3003354ac0359cfd0"
+runtime_hash = "sha256:991c66709b47f3c7419e516de86b6d9df3d21b2ff92209d4c1cd3e1b9aa081eb"
+theorems = ["Reduce.finalize_eq_spec", "Reduce.order_independent", "Reduce.nearest", "Reduce.overflow"]
+
+[[function]]
+name = "sum_exact"
+code_hash = "sha256:b2b0cc564e13cb79fb733fb747537d6a1cc6f2ee421d851afbd92e16fbc9d84b"

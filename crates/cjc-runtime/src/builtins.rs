@@ -2683,7 +2683,7 @@ pub fn dispatch_builtin(name: &str, args: &[Value]) -> Result<Option<Value>, Str
             if args.len() != 1 { return Err("mean requires 1 argument".into()); }
             let data = value_to_f64_vec(&args[0])?;
             if data.is_empty() { return Err("mean: empty data".into()); }
-            Ok(Some(Value::Float(cjc_repro::kahan_sum_f64(&data) / data.len() as f64)))
+            Ok(Some(Value::Float(crate::accumulator::binned_sum_f64(&data) / data.len() as f64)))
         }
         "sum" => {
             if args.len() != 1 { return Err("sum requires 1 argument".into()); }

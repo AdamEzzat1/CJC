@@ -1,0 +1,31 @@
+name: Kani
+
+# The proof about the Rust accumulator (proofs/kani, journal 0111). It runs only when the code or the
+# statement changes, and for a pull request to any branch.
+on:
+  push:
+    branches: [master, main]
+    paths: &paths
+      - crates/cjc-runtime/src/accumulator.rs
+      - proofs/kani/**
+      - scripts/check_kani.sh
+      - .github/workflows/kani.yml
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  add:
+    name: One step of the exact sum
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Install Kani, the version of scripts/check_kani.sh
+        run: |
+          cargo install --locked kani-verifier --version 0.69.0
+          cargo kani setup
+      - run: bash scripts/check_kani.sh
+    timeout-minutes: 30

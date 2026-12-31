@@ -1,4 +1,4 @@
-# Written by `cjcl pkg attest --write`.
+# The hashes are written by `cjcl pkg verify --write`.
 
 [certificate]
 kind = "parity"
@@ -6,7 +6,7 @@ tool = "cjcl 0.1.11"
 evidence = "certs/attest.cjcl"
 evidence_hash = "sha256:4aea99bef821ad118a722892ae499166aa16ce2e88322742384e15b0970999ff"
 result_hash = "sha256:9eba1757d2588eeffd6b7c8433b8c0efb3871b69b0462722682aafabbd59a8d4"
-runtime_hash = "sha256:4a7d58121b8357bc3f402cd84807d7b56543259a76fad6e75735f5638f6ad677"
+runtime_hash = "sha256:991c66709b47f3c7419e516de86b6d9df3d21b2ff92209d4c1cd3e1b9aa081eb"
 
 [[function]]
 name = "descriptive.cummean"

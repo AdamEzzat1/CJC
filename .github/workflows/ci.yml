@@ -129,8 +129,9 @@ jobs:
     timeout-minutes: 20
 
   # Runs the evidence behind the trust levels of the libraries again, and the Lean proofs.
-  # Red after a change of the runtime: run `cjcl pkg verify --write lib/bastion` and look at what
-  # changed (docs/PROOF-MAINTENANCE.md).
+  # Red after a change of the runtime: run `cjcl pkg verify --write` on lib/bastion and
+  # lib/reduce, and look at what changed. The proofs of lib/reduce need a person
+  # (docs/PROOF-MAINTENANCE.md).
   evidence:
     name: Library Evidence
     runs-on: ubuntu-latest
@@ -160,4 +161,7 @@ jobs:
       - name: The evidence of Bastion
         if: always()
         run: cargo run --bin cjcl -- pkg verify --no-cache lib/bastion
+      - name: The evidence of reduce
+        if: always()
+        run: cargo run --bin cjcl -- pkg verify --no-cache lib/reduce
     timeout-minutes: 40

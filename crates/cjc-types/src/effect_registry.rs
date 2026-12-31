@@ -357,7 +357,7 @@ pub fn builtin_effects() -> BTreeMap<&'static str, EffectSet> {
     // -----------------------------------------------------------------
     // Statistics builtins
     // -----------------------------------------------------------------
-    m.insert("mean", pure); // Kahan sum / n, no allocation
+    m.insert("mean", pure); // exact sum / n, no allocation
     m.insert("sum", pure);
     m.insert("median", alloc); // sorts internally
     m.insert("sd", alloc);

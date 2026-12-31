@@ -3,7 +3,7 @@
 #   powershell -File scripts/check_lean.ps1
 #
 # Exit 0: build clean, no `sorry`, no theorem depends on Classical.choice or sorryAx,
-#         and the tree-shape table in tests/refs matches what Lean prints now.
+#         and the tables in tests/refs match what Lean prints now.
 # Exit 1: any of those fails.
 # Needs elan (Lean toolchain leanprover/lean4:v4.36.0, pinned in proofs/lean/lean-toolchain).
 
@@ -31,7 +31,18 @@ try {
     $golden = (Get-Content -Raw (Join-Path $root 'tests/refs/lean_tree_shapes.txt')).Trim() -replace "`r", ''
     if ($shapes -ne $golden) { Write-Output 'FAIL: tests/refs/lean_tree_shapes.txt is stale'; exit 1 }
 
-    Write-Output 'OK: Lean proofs build, axioms allowed, shape table current'
+    # The models of lib/reduce, run on their tables. `cjcl pkg verify lib/reduce` checks their proofs.
+    foreach ($part in @(@('tree', 'TreeShapes', 'lean_tree_shapes'), @('exact_sum', 'ExactSumBits', 'lean_exact_sum'))) {
+        $model = Join-Path ([System.IO.Path]::GetTempPath()) "cjc_$($part[1])_$PID.lean"
+        $text = [System.IO.File]::ReadAllText((Join-Path $root "lib/reduce/certs/$($part[0]).lean")) + [System.IO.File]::ReadAllText((Join-Path $proj "$($part[1]).lean"))
+        [System.IO.File]::WriteAllText($model, $text)
+        try { $printed = (& $lake env lean $model 2>&1 | Out-String).Trim() -replace "`r", '' }
+        finally { Remove-Item $model }
+        $golden = (Get-Content -Raw (Join-Path $root "tests/refs/$($part[2]).txt")).Trim() -replace "`r", ''
+        if ($printed -ne $golden) { Write-Output "FAIL: tests/refs/$($part[2]).txt is not what $($part[1]).lean prints"; exit 1 }
+    }
+
+    Write-Output 'OK: Lean proofs build, axioms allowed, tables current'
     exit 0
 }
 finally {
