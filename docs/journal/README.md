@@ -117,3 +117,4 @@ not copied, and an interview version that serves as the answer key for the learn
 | [0108](0108-the-library-reduce.md) | The library `reduce`: an exact sum and a fixed tree, with the evidence for each function | 2026-12-30 | C-133 |
 | [0109](0109-an-exact-sum-with-a-proof.md) | `sum_exact` and `reduce_tree` are proved in Lean, about models of the code | 2026-12-30 | C-134 |
 | [0110](0110-is-it-still-this-code.md) | `cjcl pkg verify --write` no longer renews a proof by itself after a change of the runtime | 2026-12-30 | C-129 |
+| [0111](0111-every-float-once.md) | A trial of Kani: one call of the real `add` does what the Lean model says, for every float; one rare call stays open | 2026-12-31 | C-135 |

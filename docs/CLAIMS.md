@@ -1043,3 +1043,8 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **As proved:** Lean 4.36.0, axioms `propext` and `Quot.sound`. The result does not depend on order, blocks or merges; no 64-bit limb overflows; ties go to the even float; overflow is where IEEE 754 has it. For `reduce_tree`: the shape depends only on the number of values, the left part has the largest power of two below it, and every value is used once, in order.
 - **As tested:** the link to the code. 344 cases have the same bits in Lean and in Rust, and those without doubling also through `sum_exact` in three executors. The trees agree for 1 to 64 values.
 - **Scope:** Trust level: Proven-Model, **not** Proven-Code. No machine checked that the model is the Rust code. Not in the model: the executors, `Tensor.sum`, the conversion of whole numbers, the compiler.
+
+### C-135 "One call of the Rust function `add` does what the Lean model says, for every float"
+- **Verdict:** SUPPORTED for calls that do not carry digits over (journal 0111). Run once, on one machine; the repository cannot repeat it yet.
+- **As proved:** Kani 0.69.0 with CBMC 6.11.0, from every state inside the bounds of the Lean proof: the limbs, the counters, the bounds for the next step, and no integer overflow. 451 checks, 81 s. Eight planted mistakes were refused.
+- **Scope:** It lifts no trust level. **Open:** the call that also carries digits over, once every 2^30 values, had no answer after 25 minutes. Not covered: `merge`, `finalize`, the machine code, and that the statements in Rust and Lean say the same.
