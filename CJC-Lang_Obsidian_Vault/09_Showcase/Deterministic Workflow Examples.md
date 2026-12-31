@@ -35,7 +35,7 @@ The [[Chess RL Demo]] exercises this whole loop with 216 tests.
 fn main() -> i64 {
     let data = csv_read("survey.csv");
     let ages = data["age"];
-    let mean_age = mean(ages);        // Kahan-stable
+    let mean_age = mean(ages);        // exact sum, divided once
     let sd_age = sd(ages);            // Kahan-stable
     let test = t_test(ages, 30.0);    // deterministic
     print(f"t = {test.statistic}, p = {test.p_value}");

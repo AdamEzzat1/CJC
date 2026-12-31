@@ -113,3 +113,4 @@ not copied, and an interview version that serves as the answer key for the learn
 | [0104](0104-running-the-evidence-again.md) | `cjcl pkg verify` runs the evidence again and refuses forged proofs | 2026-12-29 | C-129 |
 | [0105](0105-what-a-dependency-is-worth.md) | Dependencies, a trust policy and `cjcl pkg audit` | 2026-12-29 | C-130 |
 | [0106](0106-testing-the-checker.md) | `cjcl pkg selftest` forges a library in 14 ways; ADR-0071 replaces ADR-0013 | 2026-12-30 | C-131 |
+| [0107](0107-a-mean-you-can-trust.md) | Wrong results fixed: `mean` of an array uses the exact sum; counters in the accumulators no longer go back to zero | 2026-12-30 | C-132 |

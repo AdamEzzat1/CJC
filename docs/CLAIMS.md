@@ -956,7 +956,7 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 ### C-117 "`sum` of Floats does not depend on the order and has the bits of `Tensor.sum`"
 - **Verdict:** SUPPORTED (journal 0093, `tests/test_equality_and_sum.rs`)
 - **As tested:** 20 orders of 200 numbers from 1e-20 to 1e19; cancellation cases; Ints, NA, empty arrays.
-- **Scope:** Trust level: Tested. `sum(a) / n` can differ from `mean(a)`, which uses Kahan summation. Ints wrap on overflow, as `+` does.
+- **Scope:** Trust level: Tested. For Floats, `mean(a)` is `sum(a) / n` since C-132. Ints wrap on overflow, as `+` does.
 
 ### C-118 "Assigning to a part at any depth gives the same result as reading, changing and writing back each level by hand"
 - **Verdict:** SUPPORTED (journal 0094, `tests/test_nested_assignment.rs`)
@@ -1027,3 +1027,8 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **Verdict:** SUPPORTED for the planted faults (journal 0106, `tests/test_pkg_selftest.rs`)
 - **As tested:** a checker that accepts everything, one that refuses everything, and single faults planted in the real one.
 - **Scope:** Trust level: Tested. It covers 14 known forgeries. It does not show that no other one exists.
+
+### C-132 "`mean` of an array is the exact sum, rounded once, divided by the number of values"
+- **Verdict:** SUPPORTED (journal 0107, `tests/test_exact_mean.rs`)
+- **As tested:** 200 lists with much cancelling, subnormal numbers and ties, against Python's `math.fsum`, bit for bit, in `cjc-eval`, MIR and `--mir-opt`. Seven orders of one list. Accumulators with up to 2^100 values, made by merging.
+- **Scope:** Trust level: Tested. Two roundings, so not always the float nearest to the true mean. `inf` if the sum is too large for a float. Whole numbers are turned into floats first. Not for `mean` in data frames.

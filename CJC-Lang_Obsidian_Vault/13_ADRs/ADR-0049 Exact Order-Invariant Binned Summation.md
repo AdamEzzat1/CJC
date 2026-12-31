@@ -209,3 +209,12 @@ copies remain (Scholium patch 0003).
 **Not decided here.** An exact `dot` with unrounded products (two-product) would change the
 output bits and needs FMA or Dekker splitting. It is a contract change, left for Adam.
 
+## `mean` of an array, and the counters (2026-12-30)
+
+- The builtin `mean` of an array used compensated summation. It uses `binned_sum_f64` now, then
+  divides once, as `Tensor.mean` does. **Owner decision (2026-12-30):** use the exact sum. This
+  changes the last digits of some results (journal 0107).
+- The counters of infinities, of values and of values per f32 bin stop at their maximum. Before,
+  they went back to zero, and 2^32 infinities gave a finite sum. The limbs have room for the sum
+  of any 2^100 values.
+- Tests: `tests/test_exact_mean.rs`, against Python's `math.fsum`.
