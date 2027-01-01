@@ -9,5 +9,5 @@ repository.workspace = true
 homepage.workspace = true
 
 [dependencies]
-cjc-runtime = { path = "../cjc-runtime", version = "0.1.6" }
-cjc-repro = { path = "../cjc-repro", version = "0.1.6" }
+cjc-runtime.workspace = true
+cjc-repro.workspace = true

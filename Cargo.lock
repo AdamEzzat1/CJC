@@ -222,7 +222,7 @@ dependencies = [
 
 [[package]]
 name = "cana-ab-corpus"
-version = "0.1.11"
+version = "0.2.0"
 dependencies = [
  "cjc-ast",
  "cjc-cana",
@@ -234,7 +234,7 @@ dependencies = [
 
 [[package]]
 name = "cana-ab-pinn"
-version = "0.1.11"
+version = "0.2.0"
 dependencies = [
  "cjc-ast",
  "cjc-cana",
@@ -247,7 +247,7 @@ dependencies = [
 
 [[package]]
 name = "cana-ablation"
-version = "0.1.11"
+version = "0.2.0"
 dependencies = [
  "cjc-ast",
  "cjc-cana",
@@ -263,7 +263,7 @@ dependencies = [
 
 [[package]]
 name = "cana-compress-probe"
-version = "0.1.11"
+version = "0.2.0"
 dependencies = [
  "bolero",
  "cana-diagnostics",
@@ -277,7 +277,7 @@ dependencies = [
 
 [[package]]
 name = "cana-diagnostics"
-version = "0.1.11"
+version = "0.2.0"
 dependencies = [
  "bolero",
  "cjc-ast",
@@ -296,7 +296,7 @@ dependencies = [
 
 [[package]]
 name = "cana-pass-ordering"
-version = "0.1.11"
+version = "0.2.0"
 dependencies = [
  "cjc-ast",
  "cjc-cana",
@@ -309,7 +309,7 @@ dependencies = [
 
 [[package]]
 name = "cana-tensor-probe"
-version = "0.1.11"
+version = "0.2.0"
 dependencies = [
  "cjc-ast",
  "cjc-cana",
@@ -324,7 +324,7 @@ dependencies = [
 
 [[package]]
 name = "cana-threshold-probe"
-version = "0.1.11"
+version = "0.2.0"
 dependencies = [
  "cjc-ast",
  "cjc-cana",
@@ -335,7 +335,7 @@ dependencies = [
 
 [[package]]
 name = "cana-train-cost-model"
-version = "0.1.11"
+version = "0.2.0"
 dependencies = [
  "cjc-ast",
  "cjc-cana",
@@ -348,7 +348,7 @@ dependencies = [
 
 [[package]]
 name = "cana-train-pinn"
-version = "0.1.11"
+version = "0.2.0"
 dependencies = [
  "cjc-cana",
  "cjc-cana-compress",
@@ -375,7 +375,7 @@ checksum = "9330f8b2ff13f34540b44e946ef35111825727b38d33286ef986142615121801"
 
 [[package]]
 name = "cjc-abng"
-version = "0.1.11"
+version = "0.2.0"
 dependencies = [
  "cjc-ad",
  "cjc-dharht",
@@ -388,7 +388,7 @@ dependencies = [
 
 [[package]]
 name = "cjc-ad"
-version = "0.1.11"
+version = "0.2.0"
 dependencies = [
  "cjc-repro",
  "cjc-runtime",
@@ -396,7 +396,7 @@ dependencies = [
 
 [[package]]
 name = "cjc-analyzer"
-version = "0.1.11"
+version = "0.2.0"
 dependencies = [
  "cjc-ast",
  "cjc-diag",
@@ -412,11 +412,11 @@ dependencies = [
 
 [[package]]
 name = "cjc-ast"
-version = "0.1.11"
+version = "0.2.0"
 
 [[package]]
 name = "cjc-cana"
-version = "0.1.11"
+version = "0.2.0"
 dependencies = [
  "bolero",
  "cjc-ast",
@@ -430,7 +430,7 @@ dependencies = [
 
 [[package]]
 name = "cjc-cana-compress"
-version = "0.1.11"
+version = "0.2.0"
 dependencies = [
  "bolero",
  "cjc-ast",
@@ -445,7 +445,7 @@ dependencies = [
 
 [[package]]
 name = "cjc-cana-nss"
-version = "0.1.11"
+version = "0.2.0"
 dependencies = [
  "cjc-ast",
  "cjc-cana",
@@ -457,7 +457,7 @@ dependencies = [
 
 [[package]]
 name = "cjc-cli"
-version = "0.1.11"
+version = "0.2.0"
 dependencies = [
  "cjc-abng",
  "cjc-ad",
@@ -482,7 +482,7 @@ dependencies = [
 
 [[package]]
 name = "cjc-cronos-gan"
-version = "0.1.11"
+version = "0.2.0"
 dependencies = [
  "bolero",
  "cjc-ad",
@@ -495,7 +495,7 @@ dependencies = [
 
 [[package]]
 name = "cjc-data"
-version = "0.1.11"
+version = "0.2.0"
 dependencies = [
  "bolero",
  "cjc-regex",
@@ -520,11 +520,11 @@ dependencies = [
 
 [[package]]
 name = "cjc-dharht"
-version = "0.1.11"
+version = "0.2.0"
 
 [[package]]
 name = "cjc-diag"
-version = "0.1.11"
+version = "0.2.0"
 
 [[package]]
 name = "cjc-difffuzz"
@@ -542,7 +542,7 @@ dependencies = [
 
 [[package]]
 name = "cjc-dispatch"
-version = "0.1.11"
+version = "0.2.0"
 dependencies = [
  "cjc-ast",
  "cjc-diag",
@@ -551,11 +551,11 @@ dependencies = [
 
 [[package]]
 name = "cjc-egraph"
-version = "0.1.11"
+version = "0.2.0"
 
 [[package]]
 name = "cjc-eval"
-version = "0.1.11"
+version = "0.2.0"
 dependencies = [
  "cjc-abng",
  "cjc-ad",
@@ -563,6 +563,7 @@ dependencies = [
  "cjc-data",
  "cjc-diag",
  "cjc-dispatch",
+ "cjc-horus",
  "cjc-locke",
  "cjc-module",
  "cjc-quantum",
@@ -572,7 +573,6 @@ dependencies = [
  "cjc-snap",
  "cjc-types",
  "cjc-vizor",
- "horus",
 ]
 
 [[package]]
@@ -589,7 +589,7 @@ dependencies = [
 
 [[package]]
 name = "cjc-hir"
-version = "0.1.11"
+version = "0.2.0"
 dependencies = [
  "cjc-ast",
  "cjc-diag",
@@ -597,8 +597,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "cjc-horus"
+version = "0.2.0"
+dependencies = [
+ "bolero",
+ "cjc-runtime",
+ "polytrace",
+]
+
+[[package]]
 name = "cjc-lang"
-version = "0.1.11"
+version = "0.2.0"
 dependencies = [
  "bolero",
  "cjc-abng",
@@ -615,6 +624,7 @@ dependencies = [
  "cjc-egraph",
  "cjc-eval",
  "cjc-hir",
+ "cjc-horus",
  "cjc-lexer",
  "cjc-locke",
  "cjc-mir",
@@ -629,7 +639,6 @@ dependencies = [
  "cjc-snap",
  "cjc-types",
  "cjc-vizor",
- "horus",
  "insta",
  "proptest",
  "tempfile",
@@ -637,14 +646,14 @@ dependencies = [
 
 [[package]]
 name = "cjc-lexer"
-version = "0.1.11"
+version = "0.2.0"
 dependencies = [
  "cjc-diag",
 ]
 
 [[package]]
 name = "cjc-locke"
-version = "0.1.11"
+version = "0.2.0"
 dependencies = [
  "bolero",
  "cjc-data",
@@ -656,7 +665,7 @@ dependencies = [
 
 [[package]]
 name = "cjc-mir"
-version = "0.1.11"
+version = "0.2.0"
 dependencies = [
  "cjc-ast",
  "cjc-diag",
@@ -668,7 +677,7 @@ dependencies = [
 
 [[package]]
 name = "cjc-mir-exec"
-version = "0.1.11"
+version = "0.2.0"
 dependencies = [
  "cjc-abng",
  "cjc-ad",
@@ -679,6 +688,7 @@ dependencies = [
  "cjc-diag",
  "cjc-dispatch",
  "cjc-hir",
+ "cjc-horus",
  "cjc-lexer",
  "cjc-locke",
  "cjc-mir",
@@ -692,12 +702,11 @@ dependencies = [
  "cjc-snap",
  "cjc-types",
  "cjc-vizor",
- "horus",
 ]
 
 [[package]]
 name = "cjc-module"
-version = "0.1.11"
+version = "0.2.0"
 dependencies = [
  "cjc-ast",
  "cjc-diag",
@@ -712,7 +721,7 @@ dependencies = [
 
 [[package]]
 name = "cjc-nss"
-version = "0.1.11"
+version = "0.2.0"
 dependencies = [
  "bolero",
  "cjc-ad",
@@ -724,7 +733,7 @@ dependencies = [
 
 [[package]]
 name = "cjc-parser"
-version = "0.1.11"
+version = "0.2.0"
 dependencies = [
  "cjc-ast",
  "cjc-diag",
@@ -734,7 +743,7 @@ dependencies = [
 
 [[package]]
 name = "cjc-quantum"
-version = "0.1.11"
+version = "0.2.0"
 dependencies = [
  "cjc-repro",
  "cjc-runtime",
@@ -742,11 +751,11 @@ dependencies = [
 
 [[package]]
 name = "cjc-regex"
-version = "0.1.11"
+version = "0.2.0"
 
 [[package]]
 name = "cjc-repro"
-version = "0.1.11"
+version = "0.2.0"
 
 [[package]]
 name = "cjc-rules"
@@ -764,7 +773,7 @@ dependencies = [
 
 [[package]]
 name = "cjc-runtime"
-version = "0.1.11"
+version = "0.2.0"
 dependencies = [
  "cjc-regex",
  "cjc-repro",
@@ -773,7 +782,7 @@ dependencies = [
 
 [[package]]
 name = "cjc-snap"
-version = "0.1.11"
+version = "0.2.0"
 dependencies = [
  "cjc-repro",
  "cjc-runtime",
@@ -781,7 +790,7 @@ dependencies = [
 
 [[package]]
 name = "cjc-types"
-version = "0.1.11"
+version = "0.2.0"
 dependencies = [
  "cjc-ast",
  "cjc-diag",
@@ -789,7 +798,7 @@ dependencies = [
 
 [[package]]
 name = "cjc-vizor"
-version = "0.1.11"
+version = "0.2.0"
 dependencies = [
  "cjc-repro",
  "cjc-runtime",
@@ -982,15 +991,6 @@ name = "heck"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
-
-[[package]]
-name = "horus"
-version = "0.1.11"
-dependencies = [
- "bolero",
- "cjc-runtime",
- "polytrace",
-]
 
 [[package]]
 name = "id-arena"
@@ -1269,7 +1269,7 @@ dependencies = [
 
 [[package]]
 name = "quantum-compare"
-version = "0.1.11"
+version = "0.2.0"
 dependencies = [
  "cjc-eval",
  "cjc-mir-exec",

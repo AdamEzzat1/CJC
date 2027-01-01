@@ -6,7 +6,6 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 description = "CANA Phase 6 — quantum-inspired compression layer + Ising-style energy ranker + NSS pressure-density bridge. Advisory only; verifier/legality gates retain final authority."
-publish = false
 
 [dependencies]
 cjc-cana = { workspace = true }
