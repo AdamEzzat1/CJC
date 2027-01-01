@@ -10,7 +10,8 @@
 //   window:        [at - k, ..., at - 1] [at, ..., end]      k from w - 1 down to 0
 //   its sums:       before[k]          +  since
 //
-// A value is read twice, whatever w is.
+// A value is read twice, whatever w is. Each function makes its own pass, and the sums are new lists
+// in every stretch: writing into one list (`before[k] = sum`) keeps a function from being compiled.
 
 // Rolling variance (division by w) within each window
 pub fn rolling_var(xs: Any, w: i64) -> Any {
@@ -74,8 +75,7 @@ pub fn rolling_std(xs: Any, w: i64) -> Any {
 // Rolling z-score: (last value of the window - its mean) / rolling_std
 pub fn rolling_zscore(xs: Any, w: i64) -> Any {
     let n = len(xs);
-    let stds = rolling_std(xs, w);
-    let out = [];
+    let out = window_mean([], w); // empty; an error if w is negative or no integer
     if w == 0 {
         return out;
     }
@@ -83,22 +83,30 @@ pub fn rolling_zscore(xs: Any, w: i64) -> Any {
     while at < n {
         let origin = xs[at];
         let before = [0.0];
+        let before_sq = [0.0];
         let k = 1;
         let sum = 0.0;
+        let sum_sq = 0.0;
         while k < w {
-            sum = sum + (xs[at - k] - origin);
+            let d = xs[at - k] - origin;
+            sum = sum + d;
+            sum_sq = sum_sq + d * d;
             before = array_push(before, sum);
+            before_sq = array_push(before_sq, sum_sq);
             k = k + 1;
         }
         sum = 0.0;
+        sum_sq = 0.0;
         let end = at;
         k = w - 1;
         while k >= 0 && end < n {
             let d = xs[end] - origin;
             sum = sum + d;
-            let s = stds[end - w + 1];
-            if s > 0.0 {
-                out = array_push(out, (d - (before[k] + sum) / w) / s);
+            sum_sq = sum_sq + d * d;
+            let mean = (before[k] + sum) / w;
+            let v = (before_sq[k] + sum_sq) / w - mean * mean;
+            if v > 0.0 {
+                out = array_push(out, (d - mean) / sqrt(v));
             } else {
                 out = array_push(out, 0.0);
             }
@@ -163,38 +171,135 @@ pub fn rolling_cov(xs: Any, ys: Any, w: i64) -> Any {
 
 // Rolling correlation: cov(x,y) / (std(x) * std(y))
 pub fn rolling_corr(xs: Any, ys: Any, w: i64) -> Any {
-    let covs = rolling_cov(xs, ys, w);
-    let std_x = rolling_std(xs, w);
-    let std_y = rolling_std(ys, w);
-    let n = len(covs);
-    let out = [];
-    let i = 0;
-    while i < n {
-        let denom = std_x[i] * std_y[i];
-        if denom > 0.0 {
-            out = array_push(out, covs[i] / denom);
-        } else {
-            out = array_push(out, 0.0 / 0.0);
+    let n = len(xs);
+    let out = window_mean([], w); // empty; an error if w is negative or no integer
+    if w == 0 {
+        return out;
+    }
+    let at = w - 1;
+    while at < n {
+        let origin_x = xs[at];
+        let origin_y = ys[at];
+        let before_x = [0.0];
+        let before_y = [0.0];
+        let before_xy = [0.0];
+        let before_xx = [0.0];
+        let before_yy = [0.0];
+        let k = 1;
+        let sum_x = 0.0;
+        let sum_y = 0.0;
+        let sum_xy = 0.0;
+        let sum_xx = 0.0;
+        let sum_yy = 0.0;
+        while k < w {
+            let dx = xs[at - k] - origin_x;
+            let dy = ys[at - k] - origin_y;
+            sum_x = sum_x + dx;
+            sum_y = sum_y + dy;
+            sum_xy = sum_xy + dx * dy;
+            sum_xx = sum_xx + dx * dx;
+            sum_yy = sum_yy + dy * dy;
+            before_x = array_push(before_x, sum_x);
+            before_y = array_push(before_y, sum_y);
+            before_xy = array_push(before_xy, sum_xy);
+            before_xx = array_push(before_xx, sum_xx);
+            before_yy = array_push(before_yy, sum_yy);
+            k = k + 1;
         }
-        i = i + 1;
+        sum_x = 0.0;
+        sum_y = 0.0;
+        sum_xy = 0.0;
+        sum_xx = 0.0;
+        sum_yy = 0.0;
+        let end = at;
+        k = w - 1;
+        while k >= 0 && end < n {
+            let dx = xs[end] - origin_x;
+            let dy = ys[end] - origin_y;
+            sum_x = sum_x + dx;
+            sum_y = sum_y + dy;
+            sum_xy = sum_xy + dx * dy;
+            sum_xx = sum_xx + dx * dx;
+            sum_yy = sum_yy + dy * dy;
+            let mean_x = (before_x[k] + sum_x) / w;
+            let mean_y = (before_y[k] + sum_y) / w;
+            let cov = (before_xy[k] + sum_xy) / w - mean_x * mean_y;
+            let var_x = (before_xx[k] + sum_xx) / w - mean_x * mean_x;
+            let var_y = (before_yy[k] + sum_yy) / w - mean_y * mean_y;
+            // False for NaN too
+            if var_x > 0.0 && var_y > 0.0 {
+                out = array_push(out, cov / (sqrt(var_x) * sqrt(var_y)));
+            } else {
+                out = array_push(out, 0.0 / 0.0);
+            }
+            k = k - 1;
+            end = end + 1;
+        }
+        at = at + w;
     }
     out
 }
 
 // Rolling beta: cov(x,y) / var(x) (regression slope)
 pub fn rolling_beta(xs: Any, ys: Any, w: i64) -> Any {
-    let covs = rolling_cov(xs, ys, w);
-    let vars = rolling_var(xs, w);
-    let n = len(covs);
-    let out = [];
-    let i = 0;
-    while i < n {
-        if vars[i] > 0.0 {
-            out = array_push(out, covs[i] / vars[i]);
-        } else {
-            out = array_push(out, 0.0 / 0.0);
+    let n = len(xs);
+    let out = window_mean([], w); // empty; an error if w is negative or no integer
+    if w == 0 {
+        return out;
+    }
+    let at = w - 1;
+    while at < n {
+        let origin_x = xs[at];
+        let origin_y = ys[at];
+        let before_x = [0.0];
+        let before_y = [0.0];
+        let before_xy = [0.0];
+        let before_xx = [0.0];
+        let k = 1;
+        let sum_x = 0.0;
+        let sum_y = 0.0;
+        let sum_xy = 0.0;
+        let sum_xx = 0.0;
+        while k < w {
+            let dx = xs[at - k] - origin_x;
+            let dy = ys[at - k] - origin_y;
+            sum_x = sum_x + dx;
+            sum_y = sum_y + dy;
+            sum_xy = sum_xy + dx * dy;
+            sum_xx = sum_xx + dx * dx;
+            before_x = array_push(before_x, sum_x);
+            before_y = array_push(before_y, sum_y);
+            before_xy = array_push(before_xy, sum_xy);
+            before_xx = array_push(before_xx, sum_xx);
+            k = k + 1;
         }
-        i = i + 1;
+        sum_x = 0.0;
+        sum_y = 0.0;
+        sum_xy = 0.0;
+        sum_xx = 0.0;
+        let end = at;
+        k = w - 1;
+        while k >= 0 && end < n {
+            let dx = xs[end] - origin_x;
+            let dy = ys[end] - origin_y;
+            sum_x = sum_x + dx;
+            sum_y = sum_y + dy;
+            sum_xy = sum_xy + dx * dy;
+            sum_xx = sum_xx + dx * dx;
+            let mean_x = (before_x[k] + sum_x) / w;
+            let mean_y = (before_y[k] + sum_y) / w;
+            let cov = (before_xy[k] + sum_xy) / w - mean_x * mean_y;
+            let var_x = (before_xx[k] + sum_xx) / w - mean_x * mean_x;
+            // False for NaN too
+            if var_x > 0.0 {
+                out = array_push(out, cov / var_x);
+            } else {
+                out = array_push(out, 0.0 / 0.0);
+            }
+            k = k - 1;
+            end = end + 1;
+        }
+        at = at + w;
     }
     out
 }

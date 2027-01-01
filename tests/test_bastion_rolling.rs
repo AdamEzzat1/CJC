@@ -132,6 +132,11 @@ fn edges() {
         ("rolling_var([1.0, 2.0], 0)", "[]"),
         ("rolling_zscore([1.0, 2.0], 0)", "[]"),
         ("rolling_cov([1.0, 2.0], [1.0, 2.0], 0)", "[]"),
+        ("rolling_corr([1.0, 2.0], [1.0, 2.0], 0)", "[]"),
+        ("rolling_beta([1.0, 2.0], [1.0, 2.0], 0)", "[]"),
+        ("rolling_corr([1.0, 5.0], [3.0, 3.0], 2)", "[NaN]"),
+        ("rolling_corr([3.0, 3.0], [1.0, 5.0], 2)", "[NaN]"),
+        ("rolling_beta([1.0, 5.0], [3.0, 3.0], 2)", "[0]"),
         ("rolling_var([], 1)", "[]"),
         ("rolling_var([1.0, 2.0], 3)", "[]"),
         ("rolling_var([1, 5, 2, 7], 2)", "[4, 2.25, 6.25]"),
@@ -144,6 +149,8 @@ fn edges() {
     for (call, error) in [
         ("rolling_var([1.0, 2.0], -1)", "must be non-negative, got -1"),
         ("rolling_cov([1.0, 2.0], [1.0, 2.0], -1)", "must be non-negative, got -1"),
+        ("rolling_corr([1.0, 2.0], [1.0, 2.0], -1)", "must be non-negative, got -1"),
+        ("rolling_beta([1.0, 2.0], [1.0, 2.0], -1)", "must be non-negative, got -1"),
         ("rolling_zscore([1.0, 2.0], 2.0)", "requires Int window_size"),
         ("rolling_cov([1.0, 2.0, 3.0], [1.0, 2.0], 2)", "index 2 out of bounds"),
     ] {

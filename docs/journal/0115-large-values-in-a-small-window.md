@@ -38,6 +38,29 @@ Release build, `cjcl run --multi-file` (MIR), 10,000 values, 5 alternating round
 
 The time per value does not depend on w any more: about 1 µs for the variance. A first version that kept `window_mean` was 1.4 to 8 times slower than the old one and not used.
 
+## Faster for small windows (same day, second commit)
+
+**Adam's answer to the slower small windows:** "yes if it passes then work on making them faster".
+
+- **One pass each.** `rolling_corr` made five passes over the data (one covariance, two variances, two roots), `rolling_beta` two and `rolling_zscore` three. Each makes one now. The results have the same bits.
+- **Not used:** one list per sum, filled again in every stretch (`before[k] = sum`). It was three times slower, because a function that writes into an element is not compiled to register code.
+- **Longer code:** 305 lines instead of 200. The pass is written five times, because a shared function would have to return lists again.
+
+Same method as above, two runs, noisy machine. Time against the first commit, and against the old functions with the wrong results:
+
+| w | | `rolling_corr` | `rolling_beta` | `rolling_zscore` |
+|---|---|---|---|---|
+| 3 | first commit | 0.54, 0.47 | 0.52, 0.74 | 0.59, 0.43 |
+| 20 | first commit | 0.58, 0.56 | 0.76, 0.61 | 0.52, 0.48 |
+| 3 | old | 0.81, 0.78 | 1.08, 1.17 | 0.88, 0.88 |
+| 20 | old | 0.69, 0.84 | 1.25, 0.88 | 0.62, 0.56 |
+
+`rolling_var`, `rolling_std` and `rolling_cov` are the same code as in the first commit. In these two runs `rolling_var` took 1.3 to 2.0 times as long as the old one for these windows, more than in the table above.
+
+- **Checks:** the recorded bits of Bastion did not change. 15 more random cases per function have equal bits. Of 52 planted mistakes, 48 are noticed; the other four change no result. Two edge cases of `rolling_corr` and `rolling_beta` were missed at first and have tests now.
+- **One existing test changed:** in `test_pkg_hashes.rs`, a change of `rolling_var` now affects 2 functions of Bastion, not 5. So that test no longer covers a longer chain in this library.
+- Full suite: 13,315 passed, 0 failed, 125 ignored.
+
 ## Behaviour that changed
 
 - Results differ in the last digits also for small values.

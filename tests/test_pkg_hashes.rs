@@ -328,7 +328,7 @@ fn edits_of_bastion() {
         assert_eq!(got, want, "{name}");
         largest = largest.max(got.len());
     }
-    assert_eq!((bodies.len(), largest), (56, 5), "`rolling_var` and the four functions that use it");
+    assert_eq!((bodies.len(), largest), (56, 2), "`rolling_var` and `rolling_std`");
 }
 
 #[test]

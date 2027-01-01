@@ -28,7 +28,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 #### Bastion: rolling functions
 - **Wrong results fixed:** `rolling_var`, `rolling_std`, `rolling_zscore`, `rolling_cov`, `rolling_corr` and `rolling_beta` lost their digits for values that are large compared with their spread: near 1e8 they could be wrong in every digit. Other results change in the last digits.
-- The time no longer grows with the window: faster from about 100 values, 1.2 to 1.6 times slower for small windows.
+- The time no longer grows with the window. For small windows, `rolling_var`, `rolling_std` and `rolling_cov` are somewhat slower than before.
 
 #### Bastion: permutation tests
 - **Wrong results fixed:** `permutation_test_mean` and `permutation_test_corr` lost ties by rounding, so the p-value could be far too small: 0.035 instead of 0.10 for `[0.1, 0.2, 0.3]` against `[0.4, 0.5, 0.6]`. P-values stay the same or become larger.
