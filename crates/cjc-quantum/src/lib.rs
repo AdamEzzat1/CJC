@@ -25,7 +25,8 @@
 //!
 //! # Limitations
 //!
-//! - Dense statevector: at most 26 qubits from `.cjcl` (2^N memory);
+//! - Dense statevector: at most 26 qubits (2^N memory); wider circuits go
+//!   through MPS or the tensor-network backend (`tensor_network`, ADR-0056 C4);
 //!   density matrix: at most 14 (4^N)
 //! - Noise: depolarizing, dephasing, and amplitude damping on the density
 //!   backend only; no noisy trajectories on the statevector backend
@@ -50,6 +51,7 @@ pub mod qml;
 pub mod simd_kernel;
 pub mod stabilizer;
 pub mod statevector;
+pub mod tensor_network;
 pub mod trotter;
 pub mod vqe;
 pub mod wirtinger;

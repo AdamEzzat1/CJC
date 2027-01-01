@@ -6,6 +6,10 @@
 use cjc_repro::KahanAccumulatorF64;
 use cjc_runtime::complex::ComplexF64;
 
+/// Largest statevector this backend allocates: 2^26 amplitudes (1 GiB).
+/// Larger circuits need the MPS or tensor-network backend.
+pub const MAX_STATEVECTOR_QUBITS: usize = 26;
+
 /// A quantum statevector of N qubits (2^N complex amplitudes).
 #[derive(Debug, Clone)]
 pub struct Statevector {
@@ -18,7 +22,10 @@ pub struct Statevector {
 impl Statevector {
     /// Create a new statevector initialized to |000...0⟩.
     pub fn new(n_qubits: usize) -> Self {
-        assert!(n_qubits <= 26, "maximum 26 qubits supported (memory limit)");
+        assert!(
+            n_qubits <= MAX_STATEVECTOR_QUBITS,
+            "maximum 26 qubits supported (memory limit)"
+        );
         let n_states = 1usize << n_qubits;
         let mut amplitudes = vec![ComplexF64::ZERO; n_states];
         if n_states > 0 {

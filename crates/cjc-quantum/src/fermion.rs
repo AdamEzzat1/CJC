@@ -159,8 +159,13 @@ impl FermionicHamiltonian {
 
 /// Compute ⟨ψ|P|ψ⟩ for a single Pauli term P on statevector |ψ⟩.
 ///
-/// For each basis state |k⟩, P|k⟩ = phase * |k'⟩ where k' may differ from k.
-/// The expectation value is Re(coeff * Σ_k conj(ψ_k) * phase_k * ψ_{k'_k}).
+/// For each basis state |k⟩, P|k⟩ = phase_k * |k'_k⟩, so
+/// P|ψ⟩ = Σ_k ψ_k * phase_k * |k'_k⟩ and
+/// ⟨ψ|P|ψ⟩ = Σ_k conj(ψ_{k'_k}) * phase_k * ψ_k.
+///
+/// The conjugated amplitude must be the *target* index k'_k, not k. Pairing
+/// conj(ψ_k) with ψ_{k'} instead evaluates ⟨ψ|Pᵀ|ψ⟩; since Yᵀ = -Y, that
+/// flips the sign of every string with an odd number of Y (ADR-0056 finding).
 fn pauli_expectation(term: &PauliTerm, sv: &Statevector) -> f64 {
     let n = sv.n_states();
     let mut acc_re = KahanAccumulatorF64::new();
@@ -168,11 +173,11 @@ fn pauli_expectation(term: &PauliTerm, sv: &Statevector) -> f64 {
 
     for k in 0..n {
         let (k_prime, phase) = apply_pauli_string(&term.ops, k);
-        // contribution = conj(ψ_k) * phase * ψ_{k'}
-        let contrib = sv.amplitudes[k]
+        // contribution = conj(ψ_{k'}) * phase * ψ_k
+        let contrib = sv.amplitudes[k_prime]
             .conj()
             .mul_fixed(phase)
-            .mul_fixed(sv.amplitudes[k_prime]);
+            .mul_fixed(sv.amplitudes[k]);
         acc_re.add(contrib.re);
         acc_im.add(contrib.im);
     }
@@ -608,6 +613,51 @@ mod tests {
             e2.to_bits(),
             "expectation must be bit-identical"
         );
+    }
+
+    fn single(n: usize, ops: Vec<Pauli>) -> FermionicHamiltonian {
+        let mut h = FermionicHamiltonian::new(n);
+        h.add_term(PauliTerm { coeff: ComplexF64::ONE, ops });
+        h
+    }
+
+    /// Rx(π/2)|0⟩ = (|0⟩ − i|1⟩)/√2 has ⟨X⟩ = 0, ⟨Y⟩ = −1, ⟨Z⟩ = 0.
+    /// Regression: the expectation used to be ⟨ψ|Pᵀ|ψ⟩, giving ⟨Y⟩ = +1.
+    #[test]
+    fn test_pauli_expectation_odd_y_sign_closed_form() {
+        let mut sv = Statevector::new(1);
+        crate::gates::Gate::Rx(0, std::f64::consts::FRAC_PI_2).apply(&mut sv).unwrap();
+        let y = single(1, vec![Pauli::Y]).expectation(&sv);
+        assert!((y + 1.0).abs() < TOL, "<Y> of Rx(pi/2)|0> should be -1, got {y}");
+        assert!(single(1, vec![Pauli::X]).expectation(&sv).abs() < TOL);
+        assert!(single(1, vec![Pauli::Z]).expectation(&sv).abs() < TOL);
+    }
+
+    /// Product state |+⟩ ⊗ Rx(π/2)|0⟩ (qubit 0 first): ⟨X₀Y₁⟩ = 1·(−1) = −1,
+    /// ⟨Y₀X₁⟩ = 0, and with Rx(π/2) on both qubits ⟨YY⟩ = +1 (even, unchanged)
+    /// while on three qubits ⟨YYY⟩ = −1 (odd).
+    #[test]
+    fn test_pauli_expectation_odd_y_multi_qubit() {
+        let half_pi = std::f64::consts::FRAC_PI_2;
+        let mut sv = Statevector::new(2);
+        crate::gates::Gate::H(0).apply(&mut sv).unwrap();
+        crate::gates::Gate::Rx(1, half_pi).apply(&mut sv).unwrap();
+        let xy = single(2, vec![Pauli::X, Pauli::Y]).expectation(&sv);
+        assert!((xy + 1.0).abs() < TOL, "<XY> should be -1, got {xy}");
+        assert!(single(2, vec![Pauli::Y, Pauli::X]).expectation(&sv).abs() < TOL);
+
+        let mut sv2 = Statevector::new(2);
+        let mut sv3 = Statevector::new(3);
+        for q in 0..3 {
+            if q < 2 {
+                crate::gates::Gate::Rx(q, half_pi).apply(&mut sv2).unwrap();
+            }
+            crate::gates::Gate::Rx(q, half_pi).apply(&mut sv3).unwrap();
+        }
+        let yy = single(2, vec![Pauli::Y, Pauli::Y]).expectation(&sv2);
+        assert!((yy - 1.0).abs() < TOL, "<YY> should be +1, got {yy}");
+        let yyy = single(3, vec![Pauli::Y, Pauli::Y, Pauli::Y]).expectation(&sv3);
+        assert!((yyy + 1.0).abs() < TOL, "<YYY> should be -1, got {yyy}");
     }
 
     #[test]

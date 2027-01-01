@@ -58,6 +58,8 @@
 pub mod accumulator;
 /// Complex number arithmetic with deterministic fixed-sequence operations.
 pub mod complex;
+/// Deterministic tensor-contraction engine (einsum, paths, networks).
+pub mod contraction;
 /// Hybrid summation strategy dispatch (Kahan vs Binned) based on execution context.
 pub mod dispatch;
 /// IEEE 754 half-precision (f16) floating-point type.

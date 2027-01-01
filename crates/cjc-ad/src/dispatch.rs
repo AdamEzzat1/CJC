@@ -351,6 +351,17 @@ pub fn dispatch_grad_graph(name: &str, args: &[Value]) -> Result<Option<Value>, 
             let b = arg_idx_checked(name, &args[1])?;
             idx_value(NodeIdx::from_usize(with_ambient(|g| g.matmul(a.index(), b.index()))))
         }
+        // grad_graph_einsum(notation, [node, ...]) -> NodeIdx
+        // Differentiable einsum (ADR-0056, phase C3). Invalid notation or
+        // shapes surface as Err here, never as a panic in backward.
+        "grad_graph_einsum" => {
+            arg_count(name, args, 2)?;
+            let notation = arg_str(name, &args[0])?.to_string();
+            let inputs = arg_idx_array(name, &args[1])?;
+            let idx = with_ambient(|g| g.try_einsum(&notation, &inputs))
+                .map_err(|e| format!("{name}: {e}"))?;
+            idx_value(NodeIdx::from_usize(idx))
+        }
 
         // ── Fused MLP layer ────────────────────────────────────────
         // Signature: grad_graph_mlp_layer(input, weight, bias, activation_str) -> NodeIdx

@@ -69,6 +69,7 @@ Surface area:
 - **Construction:** `grad_graph_new`, `grad_graph_param`, `grad_graph_input`, `grad_graph_const`
 - **Pointwise:** `grad_graph_add/sub/mul/div/neg/scalar_mul/pow/exp/ln/sqrt/sin/cos/tanh`
 - **Reductions:** `grad_graph_sum`, `grad_graph_mean`, `grad_graph_matmul`
+- **Contraction:** `grad_graph_einsum(notation, [node, ...])` — differentiable `einsum` (`GradOp::Einsum`, [[ADR-0056 Deterministic Tensor-Contraction Engine]] phase C3). Example: `examples/einsum_attention.cjcl`
 - **Fused MLP:** `grad_graph_mlp_layer(input, weight, bias, "tanh")`
 - **State / backward:** `grad_graph_forward`, `grad_graph_set_tensor`, `grad_graph_param_grad`, `grad_graph_zero_grad`, `grad_graph_backward`, `grad_graph_clip_grad_norm`, `grad_graph_len`
 

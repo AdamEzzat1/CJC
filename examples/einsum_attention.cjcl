@@ -1,0 +1,94 @@
+// ═══════════════════════════════════════════════════════════════════════
+// Scaled dot-product attention built from einsum, with gradients
+// (ADR-0056, phase C3)
+// ═══════════════════════════════════════════════════════════════════════
+//
+//   scores = einsum("bqd,bkd->bqk", Q, K) * (1 / sqrt(d))
+//   P      = softmax over k   (exp, row sums by einsum("bqk->bq"), divide)
+//   out    = einsum("bqk,bkd->bqd", P, V)
+//
+// Every step is a GradGraph node, so gradients flow back to Q, K and V.
+// The forward value is checked against the fixed `attention` builtin,
+// which must agree to rounding (tests/test_einsum_grad.rs).
+//
+// Run:  cjcl run examples/einsum_attention.cjcl
+// ═══════════════════════════════════════════════════════════════════════
+
+// Deterministic test data: sin of an affine index, in [-1, 1].
+fn make(n: i64, phase: f64) -> Any {
+    let v = [];
+    let i = 0;
+    while i < n {
+        v = array_push(v, sin(0.37 * float(i) + phase));
+        i = i + 1;
+    }
+    v
+}
+
+fn abs_sum(t: Any) -> f64 {
+    let v = t.to_vec();
+    let s = 0.0;
+    let i = 0;
+    while i < len(v) {
+        s = s + abs(v[i]);
+        i = i + 1;
+    }
+    s
+}
+
+fn abs_max(t: Any) -> f64 {
+    let v = t.to_vec();
+    let m = 0.0;
+    let i = 0;
+    while i < len(v) {
+        if abs(v[i]) > m {
+            m = abs(v[i]);
+        }
+        i = i + 1;
+    }
+    m
+}
+
+fn main() {
+    let b = 2;
+    let tq = 3;
+    let tk = 5;
+    let d = 4;
+    let scale = 1.0 / sqrt(float(d));
+
+    let q = Tensor.from_vec(make(b * tq * d, 0.1), [b, tq, d]);
+    let k = Tensor.from_vec(make(b * tk * d, 1.3), [b, tk, d]);
+    let v = Tensor.from_vec(make(b * tk * d, 2.9), [b, tk, d]);
+
+    // ── Graph ──────────────────────────────────────────────────────
+    grad_graph_new();
+    let nq = grad_graph_param(q);
+    let nk = grad_graph_param(k);
+    let nv = grad_graph_param(v);
+
+    let scores = grad_graph_einsum("bqd,bkd->bqk", [nq, nk]);
+    let scaled = grad_graph_scalar_mul(scores, scale);
+    let e = grad_graph_exp(scaled);
+    let z = grad_graph_einsum("bqk->bq", [e]);
+    let z3 = grad_graph_reshape(z, [b, tq, 1]);
+    let p = grad_graph_div(e, z3);
+    let out = grad_graph_einsum("bqk,bkd->bqd", [p, nv]);
+
+    // ── Compare with the builtin ───────────────────────────────────
+    let ours = grad_graph_forward(out).to_vec();
+    let builtin = attention(q, k, v).to_vec();
+    let i = 0;
+    while i < len(ours) {
+        print("einsum_attn: " + to_string(ours[i]));
+        print("builtin_attn: " + to_string(builtin[i]));
+        i = i + 1;
+    }
+    print("v_max: " + to_string(abs_max(v)));
+
+    // ── Gradients ──────────────────────────────────────────────────
+    let loss = grad_graph_sum(out);
+    grad_graph_backward(loss);
+    print("grad_q_abs_sum: " + to_string(abs_sum(grad_graph_param_grad(nq))));
+    print("grad_k_abs_sum: " + to_string(abs_sum(grad_graph_param_grad(nk))));
+    print("grad_v_abs_sum: " + to_string(abs_sum(grad_graph_param_grad(nv))));
+}

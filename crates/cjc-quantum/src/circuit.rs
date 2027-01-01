@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use crate::gates::Gate;
 use crate::measure;
-use crate::statevector::Statevector;
+use crate::statevector::{Statevector, MAX_STATEVECTOR_QUBITS};
 
 /// Largest circuit whose executed statevector is cached (2^24 amplitudes =
 /// 256 MiB). Above this, a cache would silently hold gigabytes, so
@@ -122,7 +122,17 @@ impl Circuit {
 
     /// Execute the circuit: initialize |000...0⟩, apply all gates in order.
     /// Returns the final statevector.
+    ///
+    /// Circuits wider than [`MAX_STATEVECTOR_QUBITS`] (built for the
+    /// tensor-network backend with `qtn_circuit`) are an error, not an
+    /// allocation of 2^n amplitudes.
     pub fn execute(&self) -> Result<Statevector, String> {
+        if self.n_qubits > MAX_STATEVECTOR_QUBITS {
+            return Err(format!(
+                "a {}-qubit circuit is too wide for the statevector backend (at most {} qubits);                  use the tensor-network builtins (qtn_amplitude, qtn_expectation) instead",
+                self.n_qubits, MAX_STATEVECTOR_QUBITS
+            ));
+        }
         let mut sv = Statevector::new(self.n_qubits);
         for gate in &self.gates {
             gate.apply(&mut sv)?;
