@@ -2,7 +2,7 @@
 
 *Computational Jacobian Core*
 
-**Version 0.1.11** | **Rust** | **Few Dependencies** | **MIT License**
+**Version 0.2.0** | **Rust** | **Few Dependencies** | **MIT License**
 
 > **Note:** Starting with v0.1.4, the project is now **CJC-Lang** and the CLI command has changed from `cjc` to `cjcl`. Install with `cargo install cjc-lang`.
 
@@ -10,7 +10,7 @@ CJC-Lang is a programming language being built for reproducible numerical comput
 
 ```cjcl
 fn main() -> i64 {
-    let data = [| 1.0, 2.0, 3.0, 4.0, 5.0 |];
+    let data = [1.0, 2.0, 3.0, 4.0, 5.0];
     let mean_val: f64 = mean(data);
     let std_val: f64 = sd(data);
     print(f"mean: {mean_val}, std: {std_val}");
@@ -37,7 +37,7 @@ These are goals being worked toward, not finished claims.
 
 ## What CJC-Lang Has Proven So Far
 
-The test suite currently has **6,715+ tests** across the workspace — 1,913 unit tests in `crates/*/src/` plus 4,802 integration tests in `tests/`, with 22 `proptest!` property-test macros and 38 `bolero` fuzz targets on top. **5,353 pass in the default `cargo test --workspace --release` build**; the remainder are feature-gated (parallel, quantum backends, etc.). Coverage includes:
+The full suite ran **13,335 tests** on 2027-01-01 (Windows, `cargo test --workspace`): none failed, and 125 are marked as ignored. Coverage includes:
 
 ### Language Fundamentals (Passing)
 - Lexer, parser, and type system correctness
@@ -388,7 +388,7 @@ cjcl check <file.cjcl>  Type-check without running
 ## Building
 
 ```bash
-git clone <repo-url>
+git clone https://github.com/AdamEzzat1/CJC.git
 cd CJC
 cargo build --workspace
 cargo test --workspace
@@ -400,7 +400,7 @@ Requires a Rust toolchain. `rust-toolchain.toml` names the version, and `rustup`
 
 ```
 crates/                  — 32 Rust crates (language implementation)
-tests/                   — 4,802 integration-test markers across 118 test binaries
+tests/                   — Integration tests
   chess_rl_project/      — Chess RL CJC tests (69 tests)
   chess_rl_advanced/     — ML upgrade tests (84 tests)
   chess_rl_hardening/    — Robustness tests (104 tests)

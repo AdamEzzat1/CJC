@@ -2,11 +2,11 @@
 
 [certificate]
 kind = "tests"
-tool = "cjcl 0.1.11"
+tool = "cjcl 0.2.0"
 evidence = "certs/references.txt"
 evidence_hash = "sha256:a73ccae9bbc8f834840fe2abbd414f15692ce7704239442c2415c8ea4695e85f"
 result_hash = "sha256:65910743539f0609fa9c73bfaf57ce86c062aa4173a895f0f96262625c17eb4f"
-runtime_hash = "sha256:c39e4e9cf04862423092f86bd24bbad0b564b96dd51e6b6496ee6072531f1e19"
+runtime_hash = "sha256:6019f408bf457ff7bd2db04e7d4a4bbe271acee52aa7d7231e0763c4953f3920"
 
 [[function]]
 name = "descriptive.cummean"

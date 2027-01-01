@@ -1,12 +1,15 @@
 [package]
-name = "horus"
+name = "cjc-horus"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
 description = "CJC-Lang binding layer for the Polytrace profiler — write-only seshat_* .cjcl builtins over polytrace's trace model, routed from cjc-eval and cjc-mir-exec."
-publish = false
+
+# The code and the crates that use it say `horus`.
+[lib]
+name = "horus"
 
 [dependencies]
 # The standalone profiler engine (published separately as `polytrace`).

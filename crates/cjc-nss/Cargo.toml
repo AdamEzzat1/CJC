@@ -17,7 +17,6 @@ homepage.workspace = true
 #   * Property + Bolero fuzz tests
 # Phases 2-5 (distributed simulator, scheduler advisor, autonomous optimizer,
 # infrastructure nervous system) ship later. See crates/cjc-nss/README.md.
-publish = false
 
 [lib]
 path = "src/lib.rs"

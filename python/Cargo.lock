@@ -10,7 +10,7 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
 name = "cjc-data"
-version = "0.1.11"
+version = "0.2.0"
 dependencies = [
  "cjc-regex",
  "cjc-repro",
@@ -19,7 +19,7 @@ dependencies = [
 
 [[package]]
 name = "cjc-locke"
-version = "0.1.11"
+version = "0.2.0"
 dependencies = [
  "cjc-data",
  "cjc-repro",
@@ -38,15 +38,15 @@ dependencies = [
 
 [[package]]
 name = "cjc-regex"
-version = "0.1.11"
+version = "0.2.0"
 
 [[package]]
 name = "cjc-repro"
-version = "0.1.11"
+version = "0.2.0"
 
 [[package]]
 name = "cjc-runtime"
-version = "0.1.11"
+version = "0.2.0"
 dependencies = [
  "cjc-regex",
  "cjc-repro",

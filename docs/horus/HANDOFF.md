@@ -44,7 +44,7 @@ parity `seshat_parity` 4/4; `cjc-eval`/`cjc-mir-exec` compile clean. All merged 
 ## 2. Build & test (worktree; reuse the parent target dir)
 
 ```bash
-CARGO_TARGET_DIR=<parent>/target cargo test  -p horus            # 6 unit + 1 fuzz
+CARGO_TARGET_DIR=<parent>/target cargo test  -p cjc-horus        # 6 unit + 1 fuzz
 CARGO_TARGET_DIR=<parent>/target cargo test  --test seshat_parity # AST-eval ↔ MIR-exec parity
 CARGO_TARGET_DIR=<parent>/target cargo build -p cjc-eval -p cjc-mir-exec  # wiring compiles
 CARGO_TARGET_DIR=<parent>/target cargo test  -p polytrace        # the engine (sanity)

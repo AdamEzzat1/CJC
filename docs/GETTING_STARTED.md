@@ -13,8 +13,8 @@ cargo install cjc-lang
 Or build from source:
 
 ```bash
-git clone https://github.com/your-org/cjc.git
-cd cjc
+git clone https://github.com/AdamEzzat1/CJC.git
+cd CJC
 cargo build --release
 ```
 

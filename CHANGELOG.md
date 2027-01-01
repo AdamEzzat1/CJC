@@ -6,6 +6,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [0.2.0] — 2027-01-01
+
+Some programs that ran with 0.1.11 now stop with an error, and some results change. This is why the version is 0.2.0 and not 0.1.12. Look for **Programs change** and **Results change** below. The ones most likely to matter:
+
+- A whole-number result that does not fit in 64 bits is an error (it wrapped around). `wrapping_add`, `wrapping_sub` and `wrapping_mul` still wrap.
+- A whole number where `f64` is declared is an error. Write `7.0`, or `float(n)`.
+- A number literal that cannot be read is an error (it was 0).
+- A broken regular expression is an error (it was "no match").
+- Functions without `pub` cannot be called from other files. With `import m as r`, write `r.f(x)`.
+- A gate on a quantum circuit returns a new circuit and leaves the old one as it was.
+
+### Packages
+
+- `cjc-lang` needs six crates that were not on crates.io before: `cjc-egraph`, `cjc-cana`, `cjc-cana-nss`, `cjc-cana-compress`, `cjc-nss` and `cjc-horus`. They are internal parts of `cjcl`, and their Rust APIs can change in any version.
+- The package of `crates/horus` is now called `cjc-horus`, because `horus` on crates.io is another project. In Rust code it is still `horus`.
+- The libraries `bastion` and `reduce` are not in the crates.io package. Copy them from `lib/` in the repository, next to your program.
+
 ### Security and build
 
 - `rust-toolchain.toml` pins Rust 1.97.1 for local builds and CI.
@@ -163,7 +180,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - All 59 non-test `sin`/`cos`/`exp`/`ln`/`pow` calls in `cjc-quantum` now use it. The same program and seed give **bit-identical results on Windows, Linux, and macOS**. Before, Windows and Linux disagreed on 6.0% of gate angles.
 - A 348,004-line output dump is byte-identical on Windows (UCRT) and Linux (glibc 2.36). The `golden_hash_is_platform_independent` test runs on all three CI operating systems.
 - Quantum outputs on a given OS may change in the last bit. For example, `sin(π/6)` is now 0.5 on every platform.
-- `cjc-runtime`'s `.cjcl` math builtins still use the platform libm. Moving them is a separate decision, because it changes existing golden hashes.
 
 #### Multi-file programs: module-scoped name resolution; private functions are module-private (ADR-0047) — breaking
 - Both executors now resolve function names in multi-file programs through one shared pass (`cjc_module::resolve_modules`). Before, they disagreed and each was wrong somewhere:
@@ -271,7 +287,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - The depolarizing docstring states the 4p/3 replacement probability.
 - `examples/quantum_simulations/README.md` no longer says density, MPS, stabilizer, QEC, and VQE are unexposed.
 - The vault note no longer says "~500K+ LOC" (the crate is ~16K lines).
-- `cjcl --version` printed a hard-coded `0.1.4`. It now reports the crate version (0.1.11).
+- `cjcl --version` printed a hard-coded `0.1.4`. It now reports the crate version.
 - `bench_20q_dmrg` ran 8 qubits for 3 sweeps. It is renamed `bench_8q_dmrg`, with a matching message.
 
 #### Quantum determinism claims now verified end to end
@@ -339,15 +355,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - **Tests:** unit tests for every rule × operand kind in both optimizers; `tests/test_optimizer_identity_parity.rs` checks AST-eval ↔ MIR ↔ `--mir-opt` ↔ default-pass pipeline parity (verified to fail against the old behaviour).
 
 #### Data DSL integer arithmetic no longer panics (`cjc-data`)
-- **`DExpr` integer `/` by zero panicked** ("attempt to divide by zero") in both the row evaluator (`eval_binop`) and the vectorized column evaluator (`vectorized_binop`), and `i64::MIN / -1` and overflowing `+ - *` panicked too (the latter in debug builds). Integer arithmetic now wraps like the language executors, and division by zero returns an `invalid operation: integer division by zero` error — byte-identical from both evaluators.
+- **`DExpr` integer `/` by zero panicked** ("attempt to divide by zero") in both the row evaluator (`eval_binop`) and the vectorized column evaluator (`vectorized_binop`), and `i64::MIN / -1` and overflowing `+ - *` panicked too (the latter in debug builds). Integer arithmetic no longer panics (overflow is an error, see "Integer overflow" above), and division by zero returns an `invalid operation: integer division by zero` error — byte-identical from both evaluators.
 
 #### Fuzz targets can fail again — and the bugs they had been hiding
 - **Bolero fuzz targets were unable to fail.** ~37 targets in `tests/bolero_fuzz/` wrapped their bodies in `let _ = panic::catch_unwind(..)`, discarding every panic and failed assertion. They now run directly (determinism / oracle / parity properties) or assert `catch_unwind(..).is_ok()` naming the input (panic-freedom properties). Each target was verified to fail when its property is deliberately broken. The three `hybrid_streaming_fuzz` targets were additionally vacuous — their decoder required ≥ 4096 input bytes, so every case returned early — and now expand inputs of any length.
 - **New grammar-aware program generator** (`tests/bolero_fuzz/program_gen.rs`): random bytes almost never parse, so the MIR-verifier / AST / optimizer-parity targets had only ever checked the empty program. Generated programs (typed state, helper fns, `if`/`for`, int edge values, `/ % **`) now feed those targets plus two new ones: `fuzz_generated_programs_parse` and `fuzz_generated_eval_mir_parity` (AST-eval ↔ MIR-exec output parity, prime directive 7).
 - **Lexer panicked on non-ASCII input** (`cjc-lexer`): an unexpected multi-byte UTF-8 character outside a literal left the byte cursor mid-character and slicing the source panicked (`"aʄ1"`). Also `b'é'` and `b'\x즉'`. The lexer now maintains the "cursor is on a char boundary" invariant and reports one `E0002`/`E0004` diagnostic naming the real character.
 - **Non-ASCII text in literals was mangled** (`cjc-lexer`, `cjc-parser`): string, f-string, raw-string and regex literal contents were pushed one byte per `char`, so `"é"` became `"Ã©"` (double-encoded through f-strings), `len("é")` was 4 instead of 2, and `/é/` could never match `"café"`. Literal text now reaches both executors verbatim.
-- **`i64::MIN / -1` and `i64::MIN % -1` panicked** ("attempt to divide with overflow") in both executors and in both constant folders; **`-i64::MIN` panicked in debug builds**. Integer `/`, `%` and unary `-` now wrap, consistent with the existing wrapping `+ - *`: `MIN / -1 == MIN`, `MIN % -1 == 0`, `-MIN == MIN`.
-- **Optimizer changed program results** (`cjc-mir`): (1) int `**` was folded with an exact `wrapping_pow` while both executors compute it through f64 (saturating), so `--mir-opt` printed different numbers beyond 2^53 (`3 ** 39`, `3 ** 40`); the fold now uses the executors' formula. (2) Strength reduction rewrote `x * 0 => 0` for any `x`, erasing runtime errors (`(0 % 0) * 0`) and turning `tensor * 0` into `Int 0`; it now applies only to operands that are certainly-`Int` and cannot fail. `x * 2 => x + x` no longer duplicates non-trivial operands (a call would run twice).
+- **`i64::MIN / -1` and `i64::MIN % -1` panicked** ("attempt to divide with overflow") in both executors and in both constant folders; **`-i64::MIN` panicked in debug builds**. `MIN % -1` is 0; `MIN / -1` and `-MIN` are errors (see "Integer overflow" above).
+- **Optimizer changed program results** (`cjc-mir`): (1) int `**` was folded with an exact `wrapping_pow` while both executors compute it through f64 (saturating), so `--mir-opt` printed different numbers beyond 2^53 (`3 ** 39`, `3 ** 40`); both now give the exact result, or an error if it does not fit. (2) Strength reduction rewrote `x * 0 => 0` for any `x`, erasing runtime errors (`(0 % 0) * 0`) and turning `tensor * 0` into `Int 0`; it now applies only to operands that are certainly-`Int` and cannot fail. `x * 2 => x + x` no longer duplicates non-trivial operands (a call would run twice).
 - **MIR-exec tail calls escaped their expression** (`cjc-mir-exec`): any body whose result was a direct call was treated as a tail call, including `if`-expression branches nested in a call argument and loop bodies. At top level this surfaced as `Err(TailCall)`; inside a function the trampoline jumped to the callee mid-expression and **silently returned the wrong value** (`add(1, if c { inc(10) } else { 0 })` returned 11, not 12). Tail position is now tracked explicitly (function body → result `if`/`match`/block branches); genuine tail recursion is still trampolined (200k-deep recursion verified).
 - **ABNG `density_score` returned NaN** (`cjc-abng`) for extreme-but-finite features: the Welford variance and `diff²` both overflowed to `+inf` and `inf / inf = NaN`. The Mahalanobis term now rescales on that path only (ordinary scores stay bit-identical) and saturates to `density = 1.0`.
 - **Tests:** new `tests/test_unicode_literals.rs`, `tests/test_int_arith_edge_parity.rs`, `tests/test_tail_call_position.rs` (all eval ↔ MIR ↔ MIR-opt parity), lexer / optimizer / density unit regressions, and a generator coverage check (most generated programs must run to completion). The frozen-dictionary fuzz oracle was corrected to the documented contract (a known value resolves to its existing code after `freeze`; only unknown values are rejected).
@@ -363,6 +379,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - **Fix:** cjc-eval's lambda evaluation now performs closure conversion, mirroring cjc-hir's analysis. It lifts the lambda to a function whose parameters are `[captured…, explicit…]` and snapshots the captured variables' current values into a `Value::Closure { fn_name, env, arity }`. A free name is captured iff it resolves to a live local binding at creation time — so function names, builtins, enum variants, and names `let`-bound inside the body are *not* captured (resolved by name at call time), matching MIR-exec's capture set. Lambdas with no captures still lower to a plain `Value::Fn` (unchanged). The AST free-variable collectors are ported into cjc-eval so the v1 interpreter takes no dependency on the HIR/MIR pipeline.
 - **Now-live code:** eval's `Value::Closure` arms in `array_map` / `array_filter` / `array_reduce` / `array_any` / `array_all` (previously unreachable, since eval never produced a `Closure`) now correctly prepend the captured env to per-element arguments.
 - **Tests:** 7 further parity tests (escaping factory, post-creation mutation is a snapshot, multiple instances with distinct captures, multi-variable capture, factory closure called in a loop, capturing closure through `array_map`/`array_reduce`). Regression: 460+ tests green across eval, parity, closures, decorators, variadic, vizor, physics_ml, and chess_rl_v2; 0 failures.
+
+## [0.1.11] — 2026-06-02
+
+No entry was written for this version. It added `cjc-locke` (data validation, drift and leakage checks) and its Python package.
 
 ## [0.1.10] — 2026-05-23
 
