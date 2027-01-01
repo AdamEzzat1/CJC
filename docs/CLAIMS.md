@@ -896,7 +896,7 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 ### C-105 "Bastion can be imported, and its functions agree with numpy, scipy and statsmodels on the tested calls"
 - **Verdict:** SUPPORTED (journal 0083, `tests/test_bastion_library.rs`)
 - **As tested:** 108 calls of the 56 shipped functions, run through `import`; both executors print the same. 639 of 736 planted mistakes in the library caught.
-- **Scope:** Trust level: Tested. One or a few inputs per function. BAS-2 (`rolling_var` on large offsets) is open. BAS-3 is C-107. Results with random draws are checked only within 0.03 to 0.05.
+- **Scope:** Trust level: Tested. One or a few inputs per function. BAS-2 (`rolling_var` on large offsets) was open until C-139. BAS-3 is C-107. Results with random draws are checked only within 0.03 to 0.05.
 
 ### C-106 "Both executors resolve imports the same way: `pub import`, `m.f(..)`, ambiguous names and missing modules"
 - **Verdict:** SUPPORTED (journal 0084, ADR-0070, `tests/test_library_imports.rs`)
@@ -1064,3 +1064,8 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **Verdict:** SUPPORTED (journal 0114, `tests/test_declared_float.rs`)
 - **As tested:** 29 programs that are refused and 18 that must stay as they were; the same in `cjc-eval`, MIR, specialized MIR and optimized MIR; 19 planted mistakes.
 - **Scope:** parameters, return values, `let`, `const`, later assignments and struct fields. Not the elements of an array, enum variants, generic types, variables that a lambda captured, or fields of structs from imported files. No other declared type is checked when a program runs.
+
+### C-139 "The rolling functions of Bastion keep their digits for values that are large compared with their spread"
+- **Verdict:** SUPPORTED (journal 0115, `tests/test_bastion_rolling.rs`)
+- **As tested:** variance, deviation, z-score, covariance, correlation and slope agree with exact arithmetic to 2e-13 for levels up to 1e12 and windows up to 90 values, in both executors. 12 reference values at 1e8 and 1e12.
+- **Scope:** Trust level: Tested. No error bound is proved. The error grows with the window, because the sums are plain sums.

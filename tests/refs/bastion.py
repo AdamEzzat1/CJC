@@ -8,6 +8,7 @@ depends on random draws, the reference is the exact value and the tolerance is w
 """
 import itertools
 import math
+from fractions import Fraction
 
 import numpy as np
 from mpmath import mp
@@ -137,6 +138,30 @@ row("dist", "lognorm_cdf(1.3, 0.5, 2.0)", stats.lognorm.cdf(1.3, 2.0, scale=math
 # transform
 row("transform", f"minmax_scale({X})", (x - x.min()) / (x.max() - x.min()))
 row("transform", f"demean({X})", x - x.mean())
+# values that are large compared with their spread (BAS-2): exact fractions of the same inputs
+
+
+def moments(a, b, w):
+    out = []
+    for i in range(len(a) - w + 1):
+        u, v = ([Fraction(t) for t in s[i:i + w]] for s in (a, b))
+        mu, mv = sum(u) / w, sum(v) / w
+        out.append((u[-1] - mu, *(sum((g - mg) * (h - mh) for g, h in zip(p, q)) / w
+                                  for p, mg, q, mh in ((u, mu, u, mu), (v, mv, v, mv), (u, mu, v, mv)))))
+    return out
+
+
+for at, w in ((1e8, 3), (1e12, 4)):
+    LX, LY = [at + v for v in X], [v - at for v in Y]
+    last, vx, vy, cxy = zip(*moments(LX, LY, w))
+    dx, dy = ([math.sqrt(t) for t in s] for s in (vx, vy))
+    row("rolling", f"rolling_var({LX}, {w})", vx)
+    row("rolling", f"rolling_std({LX}, {w})", dx)
+    row("rolling", f"rolling_zscore({LX}, {w})", [float(a) / b for a, b in zip(last, dx)])
+    row("rolling", f"rolling_cov({LX}, {LY}, {w})", cxy)
+    row("rolling", f"rolling_corr({LX}, {LY}, {w})", [float(a) / b / c for a, b, c in zip(cxy, dx, dy)])
+    row("rolling", f"rolling_beta({LX}, {LY}, {w})", [a / b for a, b in zip(cxy, vx)])
+
 row("transform", f"standard_scale({X})", stats.zscore(x, ddof=1))
 row("transform", f"log_transform([2.0, 0.0, 5.0])", [math.log(2), math.nan, math.log(5)])
 row("transform", f"rank_transform({X})", stats.rankdata(x))

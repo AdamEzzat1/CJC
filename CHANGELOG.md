@@ -26,6 +26,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - **Wrong results fixed:** `mean([1.0, 1e100, 1.0, -1e100])` gave 0; it is 0.5. `mean` uses the exact sum, as `sum` and tensors do. The last digits of other means can change, by up to about 1e-14 relative on ordinary data.
 - An exact sum of more than 2^32 infinities, or an f32 sum of more than 2^32 values of similar size, no longer loses them.
 
+#### Bastion: rolling functions
+- **Wrong results fixed:** `rolling_var`, `rolling_std`, `rolling_zscore`, `rolling_cov`, `rolling_corr` and `rolling_beta` lost their digits for values that are large compared with their spread: near 1e8 they could be wrong in every digit. Other results change in the last digits.
+- The time no longer grows with the window: faster from about 100 values, 1.2 to 1.6 times slower for small windows.
+
 #### Bastion: permutation tests
 - **Wrong results fixed:** `permutation_test_mean` and `permutation_test_corr` lost ties by rounding, so the p-value could be far too small: 0.035 instead of 0.10 for `[0.1, 0.2, 0.3]` against `[0.4, 0.5, 0.6]`. P-values stay the same or become larger.
 - Data with NaN or infinity gives the p-value NaN. It gave 0.

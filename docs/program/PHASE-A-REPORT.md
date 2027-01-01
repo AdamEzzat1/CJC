@@ -21,7 +21,7 @@ Between them, `194b8f7` fixed the permutation tests, which missed ties hidden by
 
 "Tested" means: compared with numpy, scipy or statsmodels on small inputs, and equal bits in both executors. It says nothing about large inputs. The table is at the end.
 
-**Six functions are Tested and have a known fault (BAS-2):** `rolling_var`, `rolling_std`, `rolling_zscore`, `rolling_cov`, `rolling_corr` and `rolling_beta` lose their digits when the values are large compared with their spread. The reference inputs do not show it. It stands in the assumptions, and the fix is yours to write.
+**Six functions are Tested and have a known fault (BAS-2):** `rolling_var`, `rolling_std`, `rolling_zscore`, `rolling_cov`, `rolling_corr` and `rolling_beta` lose their digits when the values are large compared with their spread. The reference inputs do not show it. It stands in the assumptions, and the fix is yours to write. **Fixed 2026-12-31** (journal 0115).
 
 ## 3. Verification
 

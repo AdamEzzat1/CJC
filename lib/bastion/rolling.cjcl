@@ -1,32 +1,59 @@
 // ============================================================
 // Bastion :: Rolling Window Statistics
-// Pure CJC compositions over window_sum, window_mean, etc.
+// Builtins used: len, sqrt, array_push, window_mean
 // ============================================================
-// Builtins used: window_mean, window_sum, len, sqrt, array_push
+//
+// E[X^2] - E[X]^2 loses its digits if the values are large compared with their spread: near 1e8
+// nothing is left. So every w-th value is an origin, and the windows that contain it are
+// calculated from the differences to it, which are not larger than the range of the window.
+//
+//   window:        [at - k, ..., at - 1] [at, ..., end]      k from w - 1 down to 0
+//   its sums:       before[k]          +  since
+//
+// A value is read twice, whatever w is.
 
-// Rolling variance: E[X^2] - E[X]^2 within each window
+// Rolling variance (division by w) within each window
 pub fn rolling_var(xs: Any, w: i64) -> Any {
     let n = len(xs);
-    // Build x^2 array
-    let xsq = [];
-    let i = 0;
-    while i < n {
-        xsq = array_push(xsq, xs[i] * xs[i]);
-        i = i + 1;
+    let out = window_mean([], w); // empty; an error if w is negative or no integer
+    if w == 0 {
+        return out;
     }
-    let means = window_mean(xs, w);
-    let mean_sq = window_mean(xsq, w);
-    let nm = len(means);
-    let out = [];
-    let j = 0;
-    while j < nm {
-        let v = mean_sq[j] - means[j] * means[j];
-        // Clamp negative due to float rounding
-        if v < 0.0 {
-            v = 0.0;
+    let at = w - 1;
+    while at < n {
+        let origin = xs[at];
+        let before = [0.0];
+        let before_sq = [0.0];
+        let k = 1;
+        let sum = 0.0;
+        let sum_sq = 0.0;
+        while k < w {
+            let d = xs[at - k] - origin;
+            sum = sum + d;
+            sum_sq = sum_sq + d * d;
+            before = array_push(before, sum);
+            before_sq = array_push(before_sq, sum_sq);
+            k = k + 1;
         }
-        out = array_push(out, v);
-        j = j + 1;
+        sum = 0.0;
+        sum_sq = 0.0;
+        let end = at;
+        k = w - 1;
+        while k >= 0 && end < n {
+            let d = xs[end] - origin;
+            sum = sum + d;
+            sum_sq = sum_sq + d * d;
+            let mean = (before[k] + sum) / w;
+            let v = (before_sq[k] + sum_sq) / w - mean * mean;
+            // Clamp negative due to float rounding
+            if v < 0.0 {
+                v = 0.0;
+            }
+            out = array_push(out, v);
+            k = k - 1;
+            end = end + 1;
+        }
+        at = at + w;
     }
     out
 }
@@ -44,45 +71,92 @@ pub fn rolling_std(xs: Any, w: i64) -> Any {
     out
 }
 
-// Rolling z-score: (x[i] - rolling_mean[i]) / rolling_std[i]
+// Rolling z-score: (last value of the window - its mean) / rolling_std
 pub fn rolling_zscore(xs: Any, w: i64) -> Any {
-    let means = window_mean(xs, w);
+    let n = len(xs);
     let stds = rolling_std(xs, w);
-    let n = len(means);
     let out = [];
-    let offset = w - 1;
-    let i = 0;
-    while i < n {
-        let s = stds[i];
-        if s > 0.0 {
-            out = array_push(out, (xs[i + offset] - means[i]) / s);
-        } else {
-            out = array_push(out, 0.0);
+    if w == 0 {
+        return out;
+    }
+    let at = w - 1;
+    while at < n {
+        let origin = xs[at];
+        let before = [0.0];
+        let k = 1;
+        let sum = 0.0;
+        while k < w {
+            sum = sum + (xs[at - k] - origin);
+            before = array_push(before, sum);
+            k = k + 1;
         }
-        i = i + 1;
+        sum = 0.0;
+        let end = at;
+        k = w - 1;
+        while k >= 0 && end < n {
+            let d = xs[end] - origin;
+            sum = sum + d;
+            let s = stds[end - w + 1];
+            if s > 0.0 {
+                out = array_push(out, (d - (before[k] + sum) / w) / s);
+            } else {
+                out = array_push(out, 0.0);
+            }
+            k = k - 1;
+            end = end + 1;
+        }
+        at = at + w;
     }
     out
 }
 
-// Rolling covariance between xs and ys
+// Rolling covariance (division by w) between xs and ys
 pub fn rolling_cov(xs: Any, ys: Any, w: i64) -> Any {
     let n = len(xs);
-    // Build xy product array
-    let xy = [];
-    let i = 0;
-    while i < n {
-        xy = array_push(xy, xs[i] * ys[i]);
-        i = i + 1;
+    let out = window_mean([], w); // empty; an error if w is negative or no integer
+    if w == 0 {
+        return out;
     }
-    let mean_x = window_mean(xs, w);
-    let mean_y = window_mean(ys, w);
-    let mean_xy = window_mean(xy, w);
-    let nm = len(mean_x);
-    let out = [];
-    let j = 0;
-    while j < nm {
-        out = array_push(out, mean_xy[j] - mean_x[j] * mean_y[j]);
-        j = j + 1;
+    let at = w - 1;
+    while at < n {
+        let origin_x = xs[at];
+        let origin_y = ys[at];
+        let before_x = [0.0];
+        let before_y = [0.0];
+        let before_xy = [0.0];
+        let k = 1;
+        let sum_x = 0.0;
+        let sum_y = 0.0;
+        let sum_xy = 0.0;
+        while k < w {
+            let dx = xs[at - k] - origin_x;
+            let dy = ys[at - k] - origin_y;
+            sum_x = sum_x + dx;
+            sum_y = sum_y + dy;
+            sum_xy = sum_xy + dx * dy;
+            before_x = array_push(before_x, sum_x);
+            before_y = array_push(before_y, sum_y);
+            before_xy = array_push(before_xy, sum_xy);
+            k = k + 1;
+        }
+        sum_x = 0.0;
+        sum_y = 0.0;
+        sum_xy = 0.0;
+        let end = at;
+        k = w - 1;
+        while k >= 0 && end < n {
+            let dx = xs[end] - origin_x;
+            let dy = ys[end] - origin_y;
+            sum_x = sum_x + dx;
+            sum_y = sum_y + dy;
+            sum_xy = sum_xy + dx * dy;
+            let mean_x = (before_x[k] + sum_x) / w;
+            let mean_y = (before_y[k] + sum_y) / w;
+            out = array_push(out, (before_xy[k] + sum_xy) / w - mean_x * mean_y);
+            k = k - 1;
+            end = end + 1;
+        }
+        at = at + w;
     }
     out
 }

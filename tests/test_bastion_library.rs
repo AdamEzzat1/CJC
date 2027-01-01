@@ -480,6 +480,14 @@ fn bas1_bastion_is_importable() {
     assert_eq!(out, ["[0.25, 0.25, 0.25]"]);
 }
 
+/// Audit probe BAS-2 (2026-12): near 1e8, `E[X^2] - E[X]^2` has no digits left.
+#[test]
+fn bas2_rolling_var_of_large_values() {
+    let out = mir_output("import bastion.rolling\nprint(rolling_var([1e8, 100000001.0, 100000003.0, 100000002.0], 3));\n");
+    let v: Vec<f64> = out[0].trim_matches(['[', ']']).split(", ").map(|x| x.parse().unwrap()).collect();
+    assert!(v.len() == 2 && (v[0] - 14.0 / 9.0).abs() < 1e-14 && (v[1] - 2.0 / 3.0).abs() < 1e-14, "{v:?}");
+}
+
 /// Audit probe BAS-3 (2026-12). `1 - normal_cdf(10)` is exactly 0.
 #[test]
 fn bas3_norm_sf_keeps_upper_tail() {

@@ -121,3 +121,4 @@ not copied, and an interview version that serves as the answer key for the learn
 | [0112](0112-how-wrong-can-it-be.md) | Error bounds for matrix and dot products are proved in Lean, about a model of the kernels; `cjcl pkg verify` checks bounds with Lean | 2026-12-31 | C-136 |
 | [0113](0113-a-number-is-never-silently-zero.md) | `1000f64` was 0; literals give their number now, and one that cannot be read is an error | 2026-12-31 | C-137, C-17 |
 | [0114](0114-a-whole-number-is-not-an-f64.md) | `half(7)` gave 3 with `x: f64`; a whole number where `f64` is declared is an error now | 2026-12-31 | C-138 |
+| [0115](0115-large-values-in-a-small-window.md) | The rolling functions of Bastion lost their digits for large values; each window is calculated from one of its own values now | 2026-12-31 | C-139, C-105 |
