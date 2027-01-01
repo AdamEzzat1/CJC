@@ -6,7 +6,7 @@ tool = "leanprover/lean4:v4.36.0"
 evidence = "certs/exact_sum.lean"
 evidence_hash = "sha256:46482676c2ac6ffbc879e62e80a8a0bf38df77d9578b6051b81fb89e44793486"
 result_hash = "sha256:e883ed85e71686dcdc076bfd8b022a4c414c1d057e456bd3003354ac0359cfd0"
-runtime_hash = "sha256:c39e4e9cf04862423092f86bd24bbad0b564b96dd51e6b6496ee6072531f1e19"
+runtime_hash = "sha256:8a9f4125bf101e1c0790843b22221c8fa3b15cfc5495e6d5d47469144fac6485"
 theorems = ["Reduce.finalize_eq_spec", "Reduce.order_independent", "Reduce.nearest", "Reduce.overflow"]
 
 [[function]]

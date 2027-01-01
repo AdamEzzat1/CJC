@@ -7,6 +7,7 @@ code. Before a line is written, its error is compared with the proved bound in e
 Lines, all numbers as 16 hex digits:
   dot K | x | y | vdot entry      entry: what gemm and gemv must give for this row and column
   axpy | a | x | y | result
+  csr KIND COLS | values | columns | starts | x | result      columns and starts are whole numbers
   roundings k m                   m: counted in the sum itself, not computed by a formula
 """
 import math, random, struct
@@ -64,7 +65,18 @@ def check_axpy(a, x, y, r):
     assert abs(F(r) - (F(a) * F(x) + F(y))) <= U * (2 + U) * abs(F(a) * F(x)) + U * abs(F(y)) + (1 + U) * TINY
 
 
-def references(value):
+def sparse(rng, value, kind, sizes, cols):
+    """Rows with so many entries. Columns are not in order, and occur twice where a row has more than `cols`."""
+    x, values, columns, starts, r = [value(kind) for _ in range(cols)], [], [], [0], []
+    for n in sizes:
+        v, c = [value(kind) for _ in range(n)], [rng.randrange(cols) for _ in range(n)]
+        r.append(entry([a * x[j] for a, j in zip(v, c)], 0.0, lambda a, b: a + b))
+        check_entry(v, [x[j] for j in c], r[-1])
+        values, columns, starts = values + v, columns + c, starts + [len(columns) + n]
+    return values, columns, starts, x, r
+
+
+def references(rng, value):
     """Small calls for `cjcl pkg verify`, all numbers in decimal digits; the tolerance is 0."""
     out = []
     add = lambda a, b: a + b
@@ -92,6 +104,9 @@ def references(value):
                 check_entry(x, y, g)
         line(f"gemm({mat(a, m, k)}, {mat(b, k, n)}).to_vec()", sum(r, []))
         line(f"gemv({mat(a, m, k)}, {vec(cols[0])}).to_vec()", [got[0] for got in r])
+    for kind, sizes, cols in [("near", [2, 1], 3), ("near", [0, 70, 0, 3], 11), ("wide", [5, 4, 0], 6), ("tiny", [3, 3], 4)]:
+        v, c, s, x, r = sparse(rng, value, kind, sizes, cols)
+        line(f"spmv(Csr {{ values: {vec(v)}, columns: {c}, starts: {s}, cols: {cols} }}, {vec(x)}).to_vec()", r)
     for k in [0, 1, 2, 63, 64, 65, 128, 129, 256, 257, 4096, 4097, 100000]:
         line(f"roundings({k})", [roundings(k)])
     path = Path(__file__).parents[2] / "lib/blas/certs/references.txt"
@@ -123,12 +138,16 @@ def main():
             for p, q, s in zip(x, y, r):
                 check_axpy(a, p, q, s)
             lines.append(f"axpy | {hexa(a)} | {row(x)} | {row(y)} | {row(r)}")
+    for kind in ["near", "wide", "tiny"]:
+        values, columns, starts, x, r = sparse(rng, value, kind, [3, 0, 1, 64, 0, 65, 129, 200, 7, 0], 90)
+        lines.append(f"csr {kind} 90 | {row(values)} | {' '.join(map(str, columns))} | {' '.join(map(str, starts))} | "
+                     f"{row(x)} | {row(r)}")
     for k in [*range(0, 400), 1000, *range(1250, 4200, 37), 4095, 4096, 4097, 8192, 8193, 100000]:
         lines.append(f"roundings {k} {roundings(k)}")
     Path(__file__).with_suffix(".txt").write_bytes(("\n".join(lines) + "\n").encode())
     print(len(lines), "lines; the largest error of an entry is", float(worst), "of its bound")
 
-    references(value)
+    references(rng, value)
 
     # A plain loop leaves the bound: 2^53 + 1 + 1 + ... never moves.
     big = [2.0**53] + [1.0] * 4095

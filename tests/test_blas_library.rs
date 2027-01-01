@@ -108,6 +108,85 @@ fn axpy_has_the_bits_of_the_reference() {
 }
 
 #[test]
+fn spmv_has_the_bits_of_the_reference() {
+    let all = lines("csr ");
+    assert_eq!(all.len(), 3);
+    for l in all {
+        let (values, x) = (row(l[1]), row(l[4]));
+        let whole = |text: &str| format!("[{}]", text.split_whitespace().collect::<Vec<_>>().join(", "));
+        let (v, x) = (tensor(&values, &[values.len()]), tensor(&x, &[x.len()]));
+        let a = format!("Csr {{ values: {v}, columns: {}, starts: {}, cols: 90 }}", whole(l[2]), whole(l[3]));
+        let got = run(&format!("let y = spmv({a}, {x});\nfor v in y {{ print(v); }}")).unwrap();
+        assert_eq!(floats(&got), bits(&row(l[5])), "{}", l[0]);
+    }
+}
+
+/// The definition: a row of `spmv` is `gemv` with the stored entries and their part of `x`.
+#[test]
+fn a_row_of_spmv_is_gemv_of_its_stored_entries() {
+    let program = "
+        let x = Tensor.randn([40]);
+        let values = Tensor.randn([1830]);
+        let columns = [];
+        let starts = [0];
+        for i in 0..61 {
+            for j in 0..i { columns = array_push(columns, (j * 7 + i * 3) % 40); }
+            starts = array_push(starts, len(columns));
+        }
+        let y = spmv(Csr { values: values, columns: columns, starts: starts, cols: 40 }, x);
+        print(y.shape());
+        for i in 0..61 {
+            let v = [];
+            let picked = [];
+            for e in starts[i]..starts[i + 1] {
+                v = array_push(v, values.get([e]));
+                picked = array_push(picked, x.get([columns[e]]));
+            }
+            print(y.get([i]), gemv(Tensor.from_vec(v, [1, i]), Tensor.from_vec(picked, [i])).get([0]));
+        }";
+    let got = run(program).unwrap();
+    assert!(got[0] == "[61]" && got.len() == 62);
+    assert!(floats(&got[1..]).chunks(2).all(|c| c[0] == c[1]));
+    assert_eq!(floats(&got[1..2]), [0, 0], "the first row is empty");
+}
+
+#[test]
+fn a_damaged_sparse_matrix_is_an_error() {
+    let x = "Tensor.from_vec([1.0, 1.0, 1.0], [3])";
+    let call = |values: &str, columns: &str, starts: &str, cols: &str, x: &str| {
+        run(&format!("print(spmv(Csr {{ values: {values}, columns: {columns}, starts: {starts}, cols: {cols} }}, {x}));"))
+    };
+    let v = "Tensor.from_vec([1.0, 2.0, 3.0], [3])";
+    assert_eq!(call(v, "[0, 2, 1]", "[0, 2, 3]", "3", x).unwrap(), ["Tensor(shape=[2], data=[3.0, 3.0])"]);
+    assert_eq!(call(v, "[1, 1, 1]", "[0, 3]", "3", x).unwrap(), ["Tensor(shape=[1], data=[6.0])"]);
+    let none = "Tensor.from_vec([], [0])";
+    assert_eq!(call(none, "[]", "[0, 0]", "3", x).unwrap(), ["Tensor(shape=[1], data=[0.0])"]);
+    for (values, columns, starts, cols, x, want) in [
+        (v, "[0, 3, 1]", "[0, 2, 3]", "3", x, "column 3 is outside a vector of length 3"),
+        (v, "[0, -1, 1]", "[0, 2, 3]", "3", x, "columns must be an array of whole numbers from 0"),
+        (v, "[0, 1.0, 1]", "[0, 2, 3]", "3", x, "columns must be an array of whole numbers from 0"),
+        (v, "3", "[0, 2, 3]", "3", x, "columns must be an array of whole numbers from 0"),
+        (v, "[0, 1]", "[0, 2]", "3", x, "3 values but 2 columns"),
+        (v, "[0, 2, 1, 0]", "[0, 2, 3]", "3", x, "3 values but 4 columns"),
+        (v, "[0, 2, 1]", "[]", "3", x, "must begin with 0 and end with 3"),
+        (v, "[0, 2, 1]", "[1, 3]", "3", x, "must begin with 0 and end with 3"),
+        (v, "[0, 2, 1]", "[0, 2]", "3", x, "must begin with 0 and end with 3"),
+        (v, "[0, 2, 1]", "[0, 4]", "3", x, "must begin with 0 and end with 3"),
+        (v, "[0, 2, 1]", "[0, 9, 3]", "3", x, "row 1 ends before it starts"),
+        (v, "[0, 2, 1]", "[0, 2, 1, 3]", "3", x, "row 1 ends before it starts"),
+        (v, "[0, 2, 1]", "[0, -2, 3]", "3", x, "row starts must be an array of whole numbers from 0"),
+        (v, "[0, 2, 1]", "[0, 2, 3]", "4", x, "assertion failed"),
+        (v, "[0, 2, 1]", "[0, 2, 3]", "3", "Tensor.from_vec([1.0, 1.0, 1.0, 1.0], [4])", "assertion failed"),
+        (v, "[0, 2, 1]", "[0, 2, 3]", "3", "Tensor.from_vec([1.0, 1.0, 1.0], [3, 1])", "assertion failed"),
+        ("Tensor.from_vec([1.0, 2.0, 3.0], [1, 3])", "[0, 2, 1]", "[0, 2, 3]", "3", x, "values must be a tensor"),
+    ] {
+        let result = call(values, columns, starts, cols, x);
+        assert!(result.as_ref().is_err_and(|e| e.contains(want)), "{columns} {starts}: {result:?}");
+    }
+    assert!(run("print(csr_matvec(1, 2));").unwrap_err().contains("requires 4 arguments"));
+}
+
+#[test]
 fn roundings_counts_what_one_product_meets() {
     let want: Vec<(&str, &str)> =
         TABLE.lines().filter_map(|l| l.strip_prefix("roundings ")?.split_once(' ')).collect();
@@ -173,7 +252,7 @@ fn the_manifest_claims_what_is_shown() {
     assert_eq!(package.changed(), Vec::<&str>::new(), "run: cjcl pkg hash --write lib/blas");
     let claims: Vec<_> = package.manifest.exports.iter().map(|e| (e.name.as_str(), e.trust)).collect();
     let bounded = Trust::Bounded;
-    let want = [("vdot", bounded), ("axpy", bounded), ("gemv", bounded), ("gemm", bounded), ("roundings", Trust::Tested)];
+    let want = [("vdot", bounded), ("axpy", bounded), ("gemv", bounded), ("gemm", bounded), ("spmv", bounded), ("roundings", Trust::Tested)];
     assert_eq!(claims, want);
 }
 
@@ -185,7 +264,7 @@ fn the_certificates_hold() {
     let out = std::process::Command::new(exe).args(args).output().unwrap();
     let text = String::from_utf8(out.stdout).unwrap();
     let lean = cjc_cli::pkg::tools::lean().is_ok();
-    let want = if lean { "5 functions, 0 worth less than declared" } else { "5 functions, 4 worth less than declared" };
+    let want = if lean { "6 functions, 0 worth less than declared" } else { "6 functions, 5 worth less than declared" };
     assert!(out.status.success() == lean && text.contains(want), "{text}");
     assert!(!text.contains("FAILED") && !text.contains("OLD"), "{text}");
 }

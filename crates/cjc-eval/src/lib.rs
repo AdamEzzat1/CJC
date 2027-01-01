@@ -2332,7 +2332,7 @@ impl Interpreter {
                 | "min" | "max" | "sign"
                 | "hypot"
                 | "PI" | "E" | "TAU" | "INF" | "NAN_VAL"
-                | "dot" | "outer" | "cross" | "norm"
+                | "dot" | "outer" | "cross" | "norm" | "csr_matvec"
                 // CANA Phase 3.5a: fused tensor primitives
                 | "fused_matmul_dot" | "fused_matmul_norm" | "fused_matmul_matmul"
                 | "Tensor.linspace" | "Tensor.arange" | "Tensor.eye"

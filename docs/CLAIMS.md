@@ -1088,3 +1088,9 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **Trust level:** Bounded for `vdot`, `axpy`, `gemv` and `gemm`; Tested for `roundings`. The proof (C-136) is about a model of the kernels.
 - **As tested:** 51 pairs of vectors with up to 4,097 values, 12 cases of `axpy` and 36 calls in the certificate have the bits of an own Python version, whose errors were compared with the bound in exact fractions. `roundings(k)` equals Lean's number for 407 values. `cjc-eval`, MIR and optimized MIR agree. 15 planted mistakes, all caught.
 - **Scope:** finite inputs and a finite result. The bound is small compared with the sum of the sizes of the products, not with the result.
+
+### C-143 "`spmv` of `lib/blas` stays within the bound of `gemm`, counted over the stored entries of a row"
+- **Verdict:** SUPPORTED (journal 0119, `lib/blas/certs`, `tests/test_blas_library.rs`)
+- **Trust level:** Bounded. The theorem is the one of C-136, about a model of the summing routine, which `csr_matvec` calls.
+- **As tested:** 30 rows with 0 to 200 entries have the bits of an own Python version, whose errors were compared with the bound in exact fractions; 61 rows equal `gemv` of their stored entries; 17 kinds of damaged input are errors. `cjc-eval`, MIR and optimized MIR agree.
+- **Scope:** finite inputs and a finite result. No claim about speed.

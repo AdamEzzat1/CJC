@@ -4,9 +4,9 @@
 kind = "replay"
 tool = "cjcl 0.1.11"
 evidence = "certs/attest.cjcl"
-evidence_hash = "sha256:3bc925b29161a82456d153b0fe5cde72d39ee9c063e73e396efdedfdab2d00ab"
-result_hash = "sha256:a151777e493c3bd417ec2d397201599f87fdd498185e6af435d31f2ac8d0965b"
-runtime_hash = "sha256:c39e4e9cf04862423092f86bd24bbad0b564b96dd51e6b6496ee6072531f1e19"
+evidence_hash = "sha256:cdd1795c12a50307cbeecc46e92cce53f0e46d9bd802d51d19d82207480c5735"
+result_hash = "sha256:7e43edecb3ced2333f86ec8ac3837ae82ded29c4181ac602379763efb7b737d1"
+runtime_hash = "sha256:8a9f4125bf101e1c0790843b22221c8fa3b15cfc5495e6d5d47469144fac6485"
 
 [[function]]
 name = "axpy"
@@ -23,6 +23,10 @@ code_hash = "sha256:1d87482cb49d7855678009b4804a7584188a25f9b77ca775c349287c45e2
 [[function]]
 name = "roundings"
 code_hash = "sha256:e8bd2009764933a5404e567f6ebe3e3ecbe008198e1700d1311c0c507bb0c099"
+
+[[function]]
+name = "spmv"
+code_hash = "sha256:ef289f32bcac713422d022a59cb3ef645c4db7ed6ddabd3fe523032c636f144f"
 
 [[function]]
 name = "vdot"

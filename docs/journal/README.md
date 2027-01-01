@@ -125,3 +125,4 @@ not copied, and an interview version that serves as the answer key for the learn
 | [0116](0116-the-error-every-deviation-shares.md) | Variance, skewness and correlation lost digits near 1e12 because the mean was rounded; the error is measured and taken out at the end | 2026-12-31 | C-140 |
 | [0117](0117-a-number-that-does-not-fit.md) | Whole numbers wrapped around; an overflow is an error now, also where the optimizer moved or dropped the calculation | 2027-01-01 | C-141, C-73, C-117 |
 | [0118](0118-a-bound-you-can-call.md) | The library `blas`: `vdot`, `axpy`, `gemv` and `gemm` with a proved limit for the rounding error, and `roundings(k)` to compute it | 2027-01-01 | C-142, C-136 |
+| [0119](0119-only-the-entries-that-are-there.md) | `spmv` in `blas`: sparse matrix times vector with the proved bound of `matmul`, counted over the stored entries; new builtin `csr_matvec` | 2027-01-01 | C-143, C-142 |

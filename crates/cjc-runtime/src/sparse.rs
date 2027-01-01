@@ -17,6 +17,7 @@ use cjc_repro::kahan_sum_f64;
 
 use crate::accumulator::binned_sum_f64;
 use crate::error::RuntimeError;
+use crate::fixed_tree::tree_dot_strided;
 use crate::tensor::Tensor;
 
 // ---------------------------------------------------------------------------
@@ -468,6 +469,34 @@ pub fn sparse_transpose(a: &SparseCsr) -> SparseCsr {
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
+
+/// Sparse matrix in compressed rows times vector. Row `i` has the entries `starts[i]..starts[i + 1]`.
+///
+/// Each result has the bits of [`tree_dot_strided`] over the stored entries of its row, in their order,
+/// so the error bound of `matmul` holds with the number of stored entries
+/// (`docs/program/BLAS-DESIGN.md`). [`SparseCsr::matvec`] adds in another way. Columns can be in any
+/// order; if one occurs twice in a row, both entries count.
+pub fn csr_matvec(values: &[f64], columns: &[usize], starts: &[usize], x: &[f64]) -> Result<Vec<f64>, String> {
+    if values.len() != columns.len() {
+        return Err(format!("csr_matvec: {} values but {} columns", values.len(), columns.len()));
+    }
+    if starts.first() != Some(&0) || starts.last() != Some(&values.len()) {
+        return Err(format!("csr_matvec: the row starts must begin with 0 and end with {}", values.len()));
+    }
+    if let Some(i) = starts.windows(2).position(|w| w[0] > w[1]) {
+        return Err(format!("csr_matvec: row {i} ends before it starts"));
+    }
+    if let Some(c) = columns.iter().find(|c| **c >= x.len()) {
+        return Err(format!("csr_matvec: column {c} is outside a vector of length {}", x.len()));
+    }
+    let mut picked = Vec::new();
+    let row = |w: &[usize]| {
+        picked.clear();
+        picked.extend(columns[w[0]..w[1]].iter().map(|c| x[*c]));
+        tree_dot_strided(values, w[0], 1, &picked, 0, 1, picked.len())
+    };
+    Ok(starts.windows(2).map(row).collect())
+}
 
 #[cfg(test)]
 mod tests {

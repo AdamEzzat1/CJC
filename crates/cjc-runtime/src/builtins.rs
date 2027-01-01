@@ -1251,6 +1251,30 @@ pub fn dispatch_builtin(name: &str, args: &[Value]) -> Result<Option<Value>, Str
             let sum = a.with_slice(|a| b.with_slice(|b| crate::accumulator::binned_dot_f64(a, b)));
             Ok(Some(Value::Float(sum)))
         }
+        // ---- Sparse matrix times vector, for `spmv` of lib/blas ----
+        "csr_matvec" => {
+            if args.len() != 4 {
+                return Err("csr_matvec requires 4 arguments: values, columns, row starts, x".into());
+            }
+            let vector = |v: &Value, name: &str| match v {
+                Value::Tensor(t) if t.ndim() == 1 => Ok(t.clone()),
+                _ => Err(format!("csr_matvec: {name} must be a tensor with one dimension")),
+            };
+            let places = |v: &Value, name: &str| -> Result<Vec<usize>, String> {
+                let bad = || format!("csr_matvec: {name} must be an array of whole numbers from 0");
+                let Value::Array(items) = v else { return Err(bad()) };
+                let place = |v: &Value| match v {
+                    Value::Int(i) => usize::try_from(*i).map_err(|_| bad()),
+                    _ => Err(bad()),
+                };
+                items.iter().map(place).collect()
+            };
+            let (values, x) = (vector(&args[0], "values")?, vector(&args[3], "x")?);
+            let (columns, starts) = (places(&args[1], "columns")?, places(&args[2], "row starts")?);
+            let y = values.with_slice(|v| x.with_slice(|x| crate::sparse::csr_matvec(v, &columns, &starts, x)))?;
+            let n = y.len();
+            Ok(Some(Value::Tensor(Tensor::from_vec(y, &[n]).map_err(|e| format!("{e}"))?)))
+        }
         // ---- CANA Phase 3.5a: fused matmul+dot ----
         // Computes the quadratic-form scalar aᵀ W v in a single pass, eliminating
         // the intermediate [N] tensor that `matmul(a_as_row, w)` would allocate.

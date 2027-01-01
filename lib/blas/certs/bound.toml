@@ -6,7 +6,7 @@ tool = "leanprover/lean4:v4.36.0"
 evidence = "certs/bounds.lean"
 evidence_hash = "sha256:4e2b7c44b909fadca18b5b858f3838abc7f336f91fe2326a3994c134c6e16f21"
 result_hash = "sha256:58b96eb18cfb47d2a89073e15db2ba36f59deb886002dfac3e733e63f7c3c8d2"
-runtime_hash = "sha256:c39e4e9cf04862423092f86bd24bbad0b564b96dd51e6b6496ee6072531f1e19"
+runtime_hash = "sha256:8a9f4125bf101e1c0790843b22221c8fa3b15cfc5495e6d5d47469144fac6485"
 theorems = ["Blas.entry_bound", "Blas.growth", "Blas.vdot_bound", "Blas.axpy_bound", "Blas.rnd_rounds"]
 
 [[function]]
@@ -24,3 +24,7 @@ code_hash = "sha256:1d87482cb49d7855678009b4804a7584188a25f9b77ca775c349287c45e2
 [[function]]
 name = "vdot"
 code_hash = "sha256:45deda4818417e6c2ac172a7c5e3953dc13f7324db6ac066d4dd2b244c708827"
+
+[[function]]
+name = "spmv"
+code_hash = "sha256:ef289f32bcac713422d022a59cb3ef645c4db7ed6ddabd3fe523032c636f144f"

@@ -107,7 +107,7 @@ Each ends with tests, planted mistakes, a journal entry and your OK.
 |---|---|
 | B1 (built, journal 0112) | The Lean proof of the bounds, and `cjcl pkg verify` accepts Lean for the kind `bound`. No numeric code changes |
 | B2 (built, journal 0118) | `lib/blas` with `vdot`, `axpy`, `gemv`, `gemm`, `roundings`; references, certificates, level Bounded |
-| B3 | The builtin `csr_matvec` and `spmv`. The runtime changes, so all certificates are renewed, and a person confirms the two proofs of `reduce` |
+| B3 (built, journal 0119; the record also has `cols`, the number of columns) | The builtin `csr_matvec` and `spmv`. The runtime changes, so all certificates are renewed, and a person confirms the two proofs of `reduce` |
 | B4 | Speed against NumPy and SciPy with a noise floor, and the closing report. Then I stop |
 
 ## 9. Decisions for you

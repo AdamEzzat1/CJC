@@ -25,14 +25,34 @@ pub fn gemv(a: Tensor, x: Tensor) -> Tensor {
     return matmul(a, x.reshape([len(x), 1])).reshape([a.shape()[0]]);
 }
 
+// A sparse matrix in compressed rows: row i has the entries starts[i] to starts[i + 1] - 1 of `values`,
+// and `columns` says in which column each one stands. So `starts` has one number more than there are
+// rows. `cols` is the number of columns. All positions count from 0.
+//
+//   1 0 2       Csr { values: Tensor.from_vec([1.0, 2.0, 3.0], [3]), columns: [0, 2, 1],
+//   0 3 0             starts: [0, 2, 3], cols: 3 }
+pub struct Csr {
+    values: Tensor,
+    columns: Any,
+    starts: Any,
+    cols: i64,
+}
+
+// Sparse matrix times vector: entry i is the product of the stored entries of row i with theirs of
+// `x`, added as in `gemm`. An empty row gives 0.0. Positions outside the matrix are an error.
+pub fn spmv(a: Csr, x: Tensor) -> Tensor {
+    assert(x.shape() == [a.cols]);
+    return csr_matvec(a.values, a.columns, a.starts, x);
+}
+
 // Matrix times matrix. An entry is a sum of k products: blocks of 64, added from left to right,
 // then a tree over the blocks.
 pub fn gemm(a: Tensor, b: Tensor) -> Tensor {
     return matmul(a, b);
 }
 
-// How many roundings can one of the k products of an entry of `gemm` or `gemv` meet, at most?
-// The bound in cjc.toml uses this number. roundings(0) is 0.
+// How many roundings can one of the k products of an entry of `gemm`, `gemv` or `spmv` meet, at
+// most? For `spmv`, k is the number of stored entries of the row. The bound in cjc.toml uses this number. roundings(0) is 0.
 pub fn roundings(k: i64) -> i64 {
     assert(k >= 0);
     // In its block: one rounding of the product itself, and up to 63 additions.

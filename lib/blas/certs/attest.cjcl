@@ -32,6 +32,19 @@ for i in 0..n {
 }
 print("gemv", gemv(a, Tensor.from_vec(wave(n, 0.5), [n])).to_vec());
 
+// Rows of 0 to 139 entries; the columns go back and forth.
+let values = wave(9730, 0.19);
+let columns = [];
+let starts = [0];
+for i in 0..140 {
+    for j in 0..i {
+        columns = array_push(columns, (j * 37 + i) % 150);
+    }
+    starts = array_push(starts, len(columns));
+}
+let sparse = Csr { values: Tensor.from_vec(values, [9730]), columns: columns, starts: starts, cols: n };
+print("spmv", spmv(sparse, Tensor.from_vec(wave(n, 0.5), [n])).to_vec());
+
 let inf = 1e308 * 10.0;
 for p in [[1e308, 10.0], [1e-200, 1e-200], [inf, 0.0], [5e-324, 0.5], [-0.0, 1.0]] {
     let x = Tensor.from_vec([p[0]], [1]);
