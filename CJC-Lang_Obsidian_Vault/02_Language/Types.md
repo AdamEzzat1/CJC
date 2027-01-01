@@ -43,6 +43,8 @@ fn f(x) { ... }        // rejected
 
 This is intentional — it keeps parser + type inference simple and makes overload dispatch in [[Dispatch Layer]] predictable.
 
+When a program runs, a declared type is a hint, with one exception: a whole number where `f64` or `f32` is declared is an error ([[ADR-0068 Kinds in MIR]]).
+
 ## Tensor types
 
 Tensor types carry shape metadata: `Tensor { shape: ... }`. Not every shape is resolved statically; dynamic shapes are allowed. The [[Tensor Runtime]] classifies dtype at runtime: `f64`, `f32`, `i64`, `bool`, and (in some modules) `f16`, `bf16`, `complex64`.

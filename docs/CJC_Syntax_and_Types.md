@@ -330,7 +330,7 @@ Imports of files need `cjcl run --multi-file`.
 ### Let Binding
 ```cjc
 let x = 42;           // immutable binding, type inferred as i64
-let y: f64 = 3.14;    // with explicit type annotation
+let y: f64 = 3.14;    // with explicit type annotation; `= 3` is an error when it runs
 let mut z = 0;        // mutable binding
 z = z + 1;            // assignment to mutable
 ```

@@ -31,6 +31,7 @@ pub mod ssa_optimize;
 pub mod verify;
 
 use cjc_ast::{BinOp, UnaryOp, Visibility};
+use cjc_types::declared::{self, float_type, FloatType};
 use std::collections::BTreeMap;
 pub use escape::AllocHint;
 
@@ -371,6 +372,16 @@ pub enum MirExprKind {
         /// Right-hand operand.
         right: Box<MirExpr>,
     },
+    /// The value of `operand`, which must not be a whole number: it goes into a variable that is
+    /// declared `f64`. Left out where that is impossible, see `HirToMir::declared_float`.
+    DeclaredFloat {
+        /// The value.
+        operand: Box<MirExpr>,
+        /// What is declared, for the error: "`x` is declared `f64`".
+        what: String,
+        /// The declared type: `f64` or `f32`.
+        ty: FloatType,
+    },
     /// Unary operation (negation, logical not, bitwise not).
     Unary {
         /// The unary operator.
@@ -613,6 +624,9 @@ pub struct HirToMir {
     ///   work in Stage 2 (executor still does name lookup) but would bake
     ///   in a latent bug for Stage 3's frame-based reads.)
     slot_resolution_active: bool,
+    /// The slots of the current function that are declared to hold a float, and the declared type.
+    /// Everything that is stored in them is checked, so they never hold a whole number.
+    float_slots: BTreeMap<u32, FloatType>,
 }
 
 /// Snapshot of the slot tracker that can be saved / restored across a
@@ -622,6 +636,7 @@ struct TrackerState {
     scope_stack: Vec<BTreeMap<String, u32>>,
     slot_counter: u32,
     slot_resolution_active: bool,
+    float_slots: BTreeMap<u32, FloatType>,
 }
 
 impl HirToMir {
@@ -635,6 +650,7 @@ impl HirToMir {
             scope_stack: Vec::new(),
             slot_counter: 0,
             slot_resolution_active: false,
+            float_slots: BTreeMap::new(),
         }
     }
 
@@ -667,7 +683,11 @@ impl HirToMir {
         self.slot_counter = 0;
         self.slot_resolution_active = true;
         for p in params {
-            self.define_local(&p.name);
+            let slot = self.define_local(&p.name);
+            // The executors check an argument when they bind it.
+            if let Some(ty) = float_type(&p.ty_name).filter(|_| !p.is_variadic) {
+                self.float_slots.insert(slot, ty);
+            }
         }
     }
 
@@ -728,6 +748,7 @@ impl HirToMir {
             scope_stack: std::mem::take(&mut self.scope_stack),
             slot_counter: self.slot_counter,
             slot_resolution_active: self.slot_resolution_active,
+            float_slots: std::mem::take(&mut self.float_slots),
         }
     }
 
@@ -736,6 +757,41 @@ impl HirToMir {
         self.scope_stack = saved.scope_stack;
         self.slot_counter = saved.slot_counter;
         self.slot_resolution_active = saved.slot_resolution_active;
+        self.float_slots = saved.float_slots;
+    }
+
+    /// `value`, for the variable `name` that is declared as the type `ty` of floats.
+    fn declared_float(&self, name: &str, ty: FloatType, value: MirExpr) -> MirExpr {
+        if self.never_int(&value) {
+            return value;
+        }
+        let what = declared::variable(name, ty);
+        MirExpr { kind: MirExprKind::DeclaredFloat { operand: Box::new(value), what, ty } }
+    }
+
+    /// The first value of a variable that is found by name. If it is declared to be a float, the
+    /// check stays even where it cannot fail: the executor learns the declaration from it.
+    fn declared_by_name(&self, name: &str, ty: Option<&str>, init: MirExpr) -> MirExpr {
+        let Some(ty) = ty.and_then(float_type) else { return init };
+        let what = declared::variable(name, ty);
+        MirExpr { kind: MirExprKind::DeclaredFloat { operand: Box::new(init), what, ty } }
+    }
+
+    /// Whether `value`, if it can be calculated, is certainly not a whole number. Arithmetic gives
+    /// one only if both sides are. So `s = s + a[i]` needs no check if `s` is declared `f64`, and
+    /// keeps the form that the reduction analysis knows.
+    fn never_int(&self, value: &MirExpr) -> bool {
+        match &value.kind {
+            MirExprKind::FloatLit(_) | MirExprKind::DeclaredFloat { .. } => true,
+            MirExprKind::VarLocal { slot, .. } => self.float_slots.contains_key(slot),
+            MirExprKind::Unary { op: UnaryOp::Neg, operand } => self.never_int(operand),
+            MirExprKind::Binary {
+                op: BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Mod | BinOp::Pow,
+                left,
+                right,
+            } => self.never_int(left) || self.never_int(right),
+            _ => false,
+        }
     }
 
     /// Create a top-level function for a lambda, and return its name.
@@ -861,7 +917,10 @@ impl HirToMir {
                     main_stmts.push(MirStmt::Let {
                         name: l.name.clone(),
                         mutable: l.mutable,
-                        init: self.lower_expr(&l.init),
+                        init: {
+                            let init = self.lower_expr(&l.init);
+                            self.declared_by_name(&l.name, l.ty_name.as_deref(), init)
+                        },
                         alloc_hint: None,
                         slot: None,
                     });
@@ -982,8 +1041,8 @@ impl HirToMir {
             HirStmtKind::Let {
                 name,
                 mutable,
+                ty_name,
                 init,
-                ..
             } => {
                 // Lower the initializer BEFORE binding `name` so the RHS
                 // resolves to the outer (not the new) binding for shadowing
@@ -993,10 +1052,19 @@ impl HirToMir {
                 // write into. `Some` when slot resolution is active for
                 // this function; `None` otherwise (e.g. inside match arm
                 // bodies or closure bodies).
-                let slot = if self.slot_resolution_active {
-                    Some(self.define_local(name))
+                let (slot, init) = if self.slot_resolution_active {
+                    let float = ty_name.as_deref().and_then(float_type);
+                    let init = match float {
+                        Some(ty) => self.declared_float(name, ty, init),
+                        None => init,
+                    };
+                    let slot = self.define_local(name);
+                    if let Some(ty) = float {
+                        self.float_slots.insert(slot, ty);
+                    }
+                    (Some(slot), init)
                 } else {
-                    None
+                    (None, self.declared_by_name(name, ty_name.as_deref(), init))
                 };
                 MirStmt::Let {
                     name: name.clone(),
@@ -1109,10 +1177,17 @@ impl HirToMir {
                 object: Box::new(self.lower_expr(object)),
                 indices: indices.iter().map(|i| self.lower_expr(i)).collect(),
             },
-            HirExprKind::Assign { target, value } => MirExprKind::Assign {
-                target: Box::new(self.lower_expr(target)),
-                value: Box::new(self.lower_expr(value)),
-            },
+            HirExprKind::Assign { target, value } => {
+                let target = self.lower_expr(target);
+                let mut value = self.lower_expr(value);
+                // The executor checks a variable that it finds by name, and a field.
+                if let MirExprKind::VarLocal { name, slot } = &target.kind {
+                    if let Some(ty) = self.float_slots.get(slot) {
+                        value = self.declared_float(name, *ty, value);
+                    }
+                }
+                MirExprKind::Assign { target: Box::new(target), value: Box::new(value) }
+            }
             HirExprKind::Block(block) => MirExprKind::Block(self.lower_block(block)),
             HirExprKind::StructLit { name, fields } => MirExprKind::StructLit {
                 name: name.clone(),

@@ -31,7 +31,7 @@ impl Kind {
     pub fn of_annotation(ty: &str) -> Kind {
         match ty {
             "i64" => Kind::Int,
-            "f64" => Kind::Float,
+            "f64" | "f32" => Kind::Float,
             "bool" => Kind::Bool,
             "String" | "str" => Kind::Str,
             _ if ty == "Tensor" || ty.starts_with("Tensor<") => Kind::Tensor,

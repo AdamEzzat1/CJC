@@ -115,6 +115,10 @@ impl MemoryProxy {
     }
 
     fn walk_expr(&mut self, expr: &MirExpr) {
+        // A check of the declared type is no calculation: the costs were fitted without it.
+        if let MirExprKind::DeclaredFloat { operand, .. } = &expr.kind {
+            return self.walk_expr(operand);
+        }
         self.expr_count = self.expr_count.saturating_add(1);
         match &expr.kind {
             // ----- Literals & constructors that allocate -----
@@ -213,6 +217,7 @@ impl MemoryProxy {
                 self.walk_expr(left);
                 self.walk_expr(right);
             }
+            MirExprKind::DeclaredFloat { .. } => {} // Above.
             MirExprKind::Unary { operand, .. } => self.walk_expr(operand),
             MirExprKind::Field { object, .. } => self.walk_expr(object),
             MirExprKind::Index { object, index } => {

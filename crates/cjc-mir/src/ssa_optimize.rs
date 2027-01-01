@@ -90,7 +90,7 @@ fn constant_fold_expr(expr: &mut MirExpr) {
             constant_fold_expr(left);
             constant_fold_expr(right);
         }
-        MirExprKind::Unary { operand, .. } => {
+        MirExprKind::Unary { operand, .. } | MirExprKind::DeclaredFloat { operand, .. } => {
             constant_fold_expr(operand);
         }
         MirExprKind::Call { callee, args } => {
@@ -535,7 +535,7 @@ fn replace_constants(expr: &mut MirExpr, lattice: &BTreeMap<String, Lattice>) {
             replace_constants(left, lattice);
             replace_constants(right, lattice);
         }
-        MirExprKind::Unary { operand, .. } => {
+        MirExprKind::Unary { operand, .. } | MirExprKind::DeclaredFloat { operand, .. } => {
             replace_constants(operand, lattice);
         }
         MirExprKind::Call { callee, args } => {
@@ -589,7 +589,7 @@ fn strength_reduce_expr(expr: &mut MirExpr) {
             strength_reduce_expr(left);
             strength_reduce_expr(right);
         }
-        MirExprKind::Unary { operand, .. } => {
+        MirExprKind::Unary { operand, .. } | MirExprKind::DeclaredFloat { operand, .. } => {
             strength_reduce_expr(operand);
         }
         MirExprKind::Call { callee, args } => {
@@ -840,7 +840,7 @@ fn count_uses_in_expr(expr: &MirExpr, counts: &mut BTreeMap<String, usize>) {
             count_uses_in_expr(left, counts);
             count_uses_in_expr(right, counts);
         }
-        MirExprKind::Unary { operand, .. } => {
+        MirExprKind::Unary { operand, .. } | MirExprKind::DeclaredFloat { operand, .. } => {
             count_uses_in_expr(operand, counts);
         }
         MirExprKind::Call { callee, args } => {
@@ -898,6 +898,7 @@ fn has_side_effects(expr: &MirExpr) -> bool {
             has_side_effects(left) || has_side_effects(right)
         }
         MirExprKind::Unary { operand, .. } => has_side_effects(operand),
+        MirExprKind::DeclaredFloat { .. } => true, // It can fail.
         _ => false,
     }
 }

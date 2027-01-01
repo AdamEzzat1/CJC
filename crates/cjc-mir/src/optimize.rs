@@ -282,7 +282,7 @@ fn count_expr_node_total(expr: &MirExpr) -> usize {
         MirExprKind::Binary { left, right, .. } => {
             count_expr_node_total(left) + count_expr_node_total(right)
         }
-        MirExprKind::Unary { operand, .. } => count_expr_node_total(operand),
+        MirExprKind::Unary { operand, .. } | MirExprKind::DeclaredFloat { operand, .. } => count_expr_node_total(operand),
         MirExprKind::Call { callee, args } => {
             count_expr_node_total(callee) + args.iter().map(count_expr_node_total).sum::<usize>()
         }
@@ -515,7 +515,7 @@ fn constant_fold_expr(expr: &mut MirExpr) {
             constant_fold_expr(left);
             constant_fold_expr(right);
         }
-        MirExprKind::Unary { operand, .. } => {
+        MirExprKind::Unary { operand, .. } | MirExprKind::DeclaredFloat { operand, .. } => {
             constant_fold_expr(operand);
         }
         MirExprKind::Call { callee, args } => {
@@ -972,6 +972,8 @@ fn is_pure_expr(expr: &MirExpr) -> bool {
         | MirExprKind::Void => true,
         MirExprKind::Binary { left, right, .. } => is_pure_expr(left) && is_pure_expr(right),
         MirExprKind::Unary { operand, .. } => is_pure_expr(operand),
+        // It can fail, and must not disappear.
+        MirExprKind::DeclaredFloat { .. } => false,
         MirExprKind::TupleLit(elems) | MirExprKind::ArrayLit(elems) => {
             elems.iter().all(is_pure_expr)
         }
@@ -1109,7 +1111,7 @@ fn collect_used_vars_expr(expr: &MirExpr, used: &mut BTreeSet<String>) {
             collect_used_vars_expr(left, used);
             collect_used_vars_expr(right, used);
         }
-        MirExprKind::Unary { operand, .. } => {
+        MirExprKind::Unary { operand, .. } | MirExprKind::DeclaredFloat { operand, .. } => {
             collect_used_vars_expr(operand, used);
         }
         MirExprKind::Call { callee, args } => {
@@ -1269,7 +1271,7 @@ fn strength_reduce_expr(expr: &mut MirExpr, slots: &Slots) -> usize {
         MirExprKind::Binary { left, right, .. } => {
             strength_reduce_expr(left, slots) + strength_reduce_expr(right, slots)
         }
-        MirExprKind::Unary { operand, .. } => strength_reduce_expr(operand, slots),
+        MirExprKind::Unary { operand, .. } | MirExprKind::DeclaredFloat { operand, .. } => strength_reduce_expr(operand, slots),
         MirExprKind::Call { callee, args } => {
             let mut c = strength_reduce_expr(callee, slots);
             for arg in args { c += strength_reduce_expr(arg, slots); }
@@ -1580,7 +1582,7 @@ fn apply_cse_replacements_expr(expr: &mut MirExpr, replacements: &BTreeMap<Strin
             apply_cse_replacements_expr(left, replacements);
             apply_cse_replacements_expr(right, replacements);
         }
-        MirExprKind::Unary { operand, .. } => {
+        MirExprKind::Unary { operand, .. } | MirExprKind::DeclaredFloat { operand, .. } => {
             apply_cse_replacements_expr(operand, replacements);
         }
         MirExprKind::Call { callee, args } => {
@@ -1897,6 +1899,7 @@ fn effects_expr(expr: &MirExpr, fx: &mut VarEffects) {
             effects_expr(right, fx);
         }
         MirExprKind::Unary { operand, .. }
+        | MirExprKind::DeclaredFloat { operand, .. }
         | MirExprKind::LinalgLU { operand }
         | MirExprKind::LinalgQR { operand }
         | MirExprKind::LinalgCholesky { operand }
@@ -2261,7 +2264,7 @@ fn contains_break_or_continue(stmt: &MirStmt) -> bool {
                 expr(scrutinee) || arms.iter().any(|a| body(&a.body))
             }
             MirExprKind::Binary { left, right, .. } => expr(left) || expr(right),
-            MirExprKind::Unary { operand, .. } => expr(operand),
+            MirExprKind::Unary { operand, .. } | MirExprKind::DeclaredFloat { operand, .. } => expr(operand),
             MirExprKind::Assign { target, value } => expr(target) || expr(value),
             MirExprKind::Call { callee, args } => expr(callee) || args.iter().any(expr),
             MirExprKind::Field { object, .. } => expr(object),

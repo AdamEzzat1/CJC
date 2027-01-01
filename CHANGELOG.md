@@ -15,6 +15,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Changed
 
+#### Whole numbers where `f64` is declared
+- **Programs change:** a whole number for a parameter, return value, variable, constant or struct field declared `f64` or `f32` is an error when the program runs. It used to stay a whole number, so `x / 2` gave 3 for 7. Write `7.0`, or `float(n)`.
+
 #### Number literals
 - **Wrong results fixed:** literals with a suffix were 0: `1000f64`, `1.5f64`, `7i64`. So was `-9223372036854775808`. They have their values now.
 - **Programs change:** a number that cannot be read was 0 and is an error now: whole numbers beyond 64 bits (beyond 32 with `i32`), `1e` and `1.5i64`.

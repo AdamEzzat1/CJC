@@ -346,6 +346,7 @@ fn visit_leaves(e: &mut MirExpr, slots: &Slots) -> usize {
 
 fn visit_children(e: &mut MirExpr, slots: &Slots) -> usize {
     match &mut e.kind {
+        MirExprKind::DeclaredFloat { operand, .. } => visit(operand, slots),
         MirExprKind::Call { callee, args } => visit(callee, slots) + args.iter_mut().map(|a| visit(a, slots)).sum::<usize>(),
         MirExprKind::Block(body) => visit_body(body, slots),
         MirExprKind::If { cond, then_body, else_body } => {

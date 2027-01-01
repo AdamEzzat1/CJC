@@ -783,6 +783,19 @@ Dot-separated module path with optional `as` alias.
 
 **Evidence:** `cjc-types/src/lib.rs`, `Type` enum.
 
+**A declared type is a hint when a program runs, except `f64` and `f32` for whole numbers.** `cjcl check` compares
+types; running a program does not, with one exception. A whole number is an error for a parameter, a return value, a
+variable, a constant or a struct field that is declared `f64`, because `x / 2` would divide whole numbers:
+
+```
+fn half(x: f64) -> f64 { x / 2 }
+half(7.0);          // 3.5
+half(7);            // error: write `7.0`, or convert a calculated value with `float(..)`
+```
+
+Not checked: the elements of an array (`[f64; 3]`), the fields of an enum variant, a generic type, a variable that a
+lambda captured and assigns, and a field of a struct from an imported file.
+
 ### 6.2 Composite Types
 
 ```
@@ -1029,7 +1042,7 @@ Rect(w, h) => w * h
 | E0002 | `unexpected character '{c}'` | Remove or fix invalid character |
 | E0003 | `unterminated string literal` | Close the string with `"` |
 | E0004 | `unknown escape sequence '\{c}'` | Use valid escapes: `\n \t \r \\ \" \0` |
-| E0005 | `invalid numeric suffix '{s}'` | Use `f32`, `f64`, `i32`, or `i64` |
+| E0008 | `invalid numeric suffix '{s}'` | Use `f32`, `f64`, `i32`, or `i64` |
 
 **Type Checker Errors (E0101-E0201):**
 

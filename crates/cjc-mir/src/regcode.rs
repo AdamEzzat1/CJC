@@ -10,12 +10,13 @@
 //! globals, ...). It runs in the tree interpreter, which defines the semantics: this code must give
 //! the same bits, the same errors and the same order of evaluation.
 //!
-//! Annotations are not enforced at run time, so the caller must check that the actual arguments
+//! Annotations are hardly enforced at run time (`cjc_types::declared`), so the caller must check that the actual arguments
 //! have the kinds in [`Func::params`] before it runs the code.
 
 use std::collections::BTreeMap;
 
 use cjc_ast::{BinOp, UnaryOp};
+use cjc_types::declared;
 
 use crate::kinds::{accepts, Kind, ProgramKinds};
 use crate::regalloc::{linear_scan, Interval, Loc};
@@ -138,6 +139,8 @@ pub enum Op {
     Set,
     /// Drop the value in `d`
     Clear,
+    /// An error if `v` is an `Int`. `sites[x].name` says what is declared to be a float.
+    NotInt,
     /// Return `v`
     ReturnV,
 }
@@ -167,14 +170,14 @@ impl Op {
             Set | Clear => 0,
             Copy | ToF64 | NegI | NotI | NegF | NotB | JumpIf | JumpIfNot | Return => 1,
             BoxI | BoxF | BoxB | CopyV | UnboxI | UnboxF | UnboxB | NegV | NotV | BitNotV => 1,
-            IndexMulti | ToIndex | IfNot | WhileNot | AndV | OrV | Method | ReturnV => 1,
+            IndexMulti | ToIndex | IfNot | WhileNot | AndV | OrV | Method | ReturnV | NotInt => 1,
             _ => 2,
         }
     }
 
     fn has_site(self) -> bool {
         use Op::*;
-        matches!(self, Call | TailCall | IndexMulti | Array | CallV | Builtin | TailCallV | InPlace | Method | Set)
+        matches!(self, Call | TailCall | IndexMulti | Array | CallV | Builtin | TailCallV | InPlace | Method | Set | NotInt)
     }
 }
 
@@ -239,6 +242,9 @@ struct Signature {
     params: Vec<Kind>,
     types: Vec<Ty>,
     ret: Ty,
+    /// The function is declared to return a float, and nothing proves that it does. Whoever calls
+    /// it directly checks the result, as `run_function` does for other calls.
+    check: Option<String>,
 }
 
 /// Compile every function that qualifies. `Site::func` is an index into the result.
@@ -296,10 +302,16 @@ fn signature(f: &MirFunction, kinds: &ProgramKinds) -> Option<Signature> {
         && f.local_count as usize >= f.params.len()
         && f.params.iter().all(|p| p.default.is_none() && !p.is_variadic);
     let of = kinds.functions.get(&f.name).filter(|_| plain)?;
+    let ret = Ty::of(kinds.result(&f.name));
+    let declared = f.return_type.as_deref().and_then(declared::float_type).filter(|_| ret != Ty::F64);
+    if declared.is_some() && ret == Ty::I64 {
+        return None;
+    }
     Some(Signature {
         params: of.params.clone(),
         types: (0..f.params.len() as u32).map(|slot| Ty::of(of.checked.get(slot))).collect(),
-        ret: Ty::of(kinds.result(&f.name)),
+        ret,
+        check: declared.map(|ty| declared::result(&f.name, ty)),
     })
 }
 
@@ -328,6 +340,7 @@ fn lower(
         names,
         signatures,
         ret: sig.ret,
+        check: sig.check.is_some(),
         slots,
         regs: f.local_count,
         temps: locals,
@@ -428,6 +441,8 @@ struct Lower<'a> {
     names: &'a Names<'a>,
     signatures: &'a BTreeMap<&'a str, Signature>,
     ret: Ty,
+    /// [`Signature::check`] is set.
+    check: bool,
     /// The type and register of each slot.
     slots: Vec<(Ty, u32)>,
     /// The next free raw register.
@@ -631,6 +646,16 @@ impl<'a> Lower<'a> {
                 self.if_(cond, then_body, else_body.as_ref(), dest)
             }
             (MirExprKind::Block(body), _) => self.body(body, dest),
+            (MirExprKind::DeclaredFloat { operand, what, .. }, Dest::Reg(ty, d)) => match self.kind(operand) {
+                // This fails whenever it runs. The interpreter reports it.
+                Kind::Int => None,
+                Kind::Unknown => {
+                    self.value(operand, ty, d)?;
+                    self.not_int(d, what);
+                    Some(Out::Value)
+                }
+                _ => self.expr(operand, dest),
+            },
             (MirExprKind::Assign { target, value }, _) => {
                 let MirExprKind::VarLocal { slot, .. } = target.kind else { return None };
                 let (ty, d) = self.slot(slot)?;
@@ -643,7 +668,8 @@ impl<'a> Lower<'a> {
             (MirExprKind::Call { callee, args }, Dest::Tail) => {
                 let MirExprKind::Var(name) = &callee.kind else { return self.return_(expr) };
                 let (op, site) = match self.callee(name, args) {
-                    Callee::Direct(sig) if sig.ret == self.ret => (Op::TailCall, self.direct(name, sig, args)?),
+                    // Whoever checks the result of this function checks that of the callee too.
+                    Callee::Direct(sig) if sig.ret == self.ret && (sig.check.is_none() || self.check) => (Op::TailCall, self.direct(name, sig, args)?),
                     Callee::Direct(_) | Callee::Function => (Op::TailCallV, self.indirect(name, args)?),
                     Callee::Builtin | Callee::Other => return self.return_(expr),
                 };
@@ -694,6 +720,12 @@ impl<'a> Lower<'a> {
         let site = self.indirect(name, rest)?;
         self.emit(Op::InPlace, d, 0, 0, site);
         Some(true)
+    }
+
+    fn not_int(&mut self, v: u32, what: &str) {
+        debug_assert!(v & V != 0);
+        let site = self.site(Site { name: what.to_string(), func: INDIRECT, raw: Vec::new(), values: Vec::new() });
+        self.emit(Op::NotInt, v, v, 0, site);
     }
 
     /// Lower `expr` into `d`; it must have a value.
@@ -940,7 +972,14 @@ impl<'a> Lower<'a> {
             MirExprKind::Call { callee, args } => {
                 let (op, site) = match &callee.kind {
                     MirExprKind::Var(name) => match self.callee(name, args) {
-                        Callee::Direct(sig) => (Op::Call, self.direct(name, sig, args)?),
+                        Callee::Direct(sig) => {
+                            let site = self.direct(name, sig, args)?;
+                            self.emit(Op::Call, d, 0, 0, site);
+                            if let Some(what) = &sig.check {
+                                self.not_int(d, what);
+                            }
+                            return Some(());
+                        }
                         Callee::Builtin => (Op::Builtin, self.indirect(name, args)?),
                         Callee::Function | Callee::Other => (Op::CallV, self.indirect(name, args)?),
                     },
@@ -1043,7 +1082,7 @@ fn assigns(expr: &MirExpr, slot: u32) -> bool {
     match &expr.kind {
         MirExprKind::IntLit(_) | MirExprKind::FloatLit(_) | MirExprKind::BoolLit(_) => false,
         MirExprKind::Var(_) | MirExprKind::VarLocal { .. } => false,
-        MirExprKind::Unary { operand, .. } => assigns(operand, slot),
+        MirExprKind::Unary { operand, .. } | MirExprKind::DeclaredFloat { operand, .. } => assigns(operand, slot),
         MirExprKind::Binary { left, right, .. } => assigns(left, slot) || assigns(right, slot),
         MirExprKind::Call { callee, args } => assigns(callee, slot) || args.iter().any(|a| assigns(a, slot)),
         MirExprKind::Assign { target, value } => {

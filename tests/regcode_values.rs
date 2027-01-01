@@ -352,7 +352,7 @@ const METHODS: &[(&str, &str)] = &[
     ("the result as a condition", r#"fn f(t: Any) -> Any { if t.sum() { 1 } else { 2 } } f(Tensor.ones([1]));"#),
     (
         "the result is not what is declared",
-        r#"fn f(t: Any) -> f64 { t.len() } fn g(t: Any) -> f64 { f(t) / 2 } print(g(Tensor.ones([3])));"#,
+        r#"fn f(t: Any) -> i64 { t.sum() } fn g(t: Any) -> i64 { f(t) / 2 } print(g(Tensor.ones([3])));"#,
     ),
     (
         "set in a loop",
@@ -608,13 +608,13 @@ fn a_variable_of_an_earlier_run_can_change_its_type() {
 
 #[test]
 fn a_direct_call_only_where_the_arguments_are_certain() {
-    // `half` must run in the interpreter for an integer: `7 / 2` is 3. The types of `a[i]` and of
+    // `half` must run in the interpreter for a float: `7.0 / 2` is 3.5. The types of `a[i]` and of
     // what `Any` receives are known only at run time.
     let out = check(
-        "fn half(x: f64) -> f64 { x / 2 }
+        "fn half(x: i64) -> i64 { x / 2 }
          fn any(x: Any) -> Any { x }
          fn f(a: Any) -> Any { [half(7.0), half(7), half(a[0]), half(a[1]), any(7), any(a), half(len(a))] }
-         fn g(x: f64) -> f64 { x = x + 1; half(x) }
+         fn g(x: i64) -> i64 { x = x + 1; half(x) }
          print(f([7, 7.0]), g(6.0), g(6));",
         &["any", "f", "g", "half"],
     );

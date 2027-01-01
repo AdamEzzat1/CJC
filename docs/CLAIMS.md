@@ -1059,3 +1059,8 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **Verdict:** SUPPORTED (journal 0113, `tests/test_number_literals.rs`)
 - **As tested:** 22 literals with values, 381 whole numbers around the powers of two, and 18 literals that are errors, also in patterns; the same in `cjc-eval`, MIR and optimized MIR.
 - **Scope:** floats are rounded to the nearest `f64`, also with the suffix `f32`; beyond the largest one they are an infinity. About literals only, not about results of calculations.
+
+### C-138 "A whole number does not get into a variable that is declared `f64`"
+- **Verdict:** SUPPORTED (journal 0114, `tests/test_declared_float.rs`)
+- **As tested:** 29 programs that are refused and 18 that must stay as they were; the same in `cjc-eval`, MIR, specialized MIR and optimized MIR; 19 planted mistakes.
+- **Scope:** parameters, return values, `let`, `const`, later assignments and struct fields. Not the elements of an array, enum variants, generic types, variables that a lambda captured, or fields of structs from imported files. No other declared type is checked when a program runs.

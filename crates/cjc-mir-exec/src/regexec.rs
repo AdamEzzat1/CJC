@@ -134,6 +134,7 @@ fn quick(i: Inst<u8>, f: &Func, w: &mut [u64; REGISTERS], v: &mut [Value]) -> bo
             w[d] = x.to_bits();
             return true;
         }
+        Op::NotInt => return !matches!(v[a], Value::Int(_)),
         _ => return false,
     };
     // In a loop the register holds the float of the last iteration: there is nothing to drop.
@@ -518,6 +519,7 @@ impl MirExecutor {
                 }
             }
             Op::Clear => v[d] = Value::Void,
+            Op::NotInt => crate::check_float(&v[a], || Some(f.sites[i.x as usize].name.clone()))?,
             op => unreachable!("{op:?} is run by the loop"),
         }
         Ok(false)

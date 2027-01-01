@@ -50,6 +50,7 @@ use cjc_data::{Column, CsvConfig, CsvReader, DataFrame, StreamingCsvProcessor, T
 use cjc_mir::*;
 use cjc_repro::Rng;
 use cjc_runtime::place::{self, Path, PlaceError, Step};
+use cjc_types::declared;
 use cjc_runtime::{GcHeap, Tensor, Value};
 use cjc_vizor::dispatch as vizor_dispatch;
 
@@ -168,6 +169,24 @@ struct DecoratedCall {
     memo_key: Option<[u8; 32]>,
 }
 
+/// A variable that is found by name. `float` is the declared type if that is one of floats.
+#[derive(Debug, Clone)]
+struct Variable {
+    value: Value,
+    float: Option<declared::FloatType>,
+}
+
+/// The error if `value` is a whole number and `float` says that it must be a float.
+#[inline]
+fn check_float(value: &Value, float: impl FnOnce() -> Option<String>) -> Result<(), MirExecError> {
+    if let Value::Int(n) = value {
+        if let Some(what) = float() {
+            return Err(MirExecError::Runtime(declared::not_a_float(*n, &what)));
+        }
+    }
+    Ok(())
+}
+
 /// MIR register-machine executor for CJC programs (v2 executor).
 ///
 /// Interpret a lowered [`MirProgram`] by walking MIR statements and
@@ -220,7 +239,7 @@ pub struct MirExecutor {
     /// Function bodies stored as `Rc` to avoid cloning on every call.
     functions: BTreeMap<String, Rc<MirFunction>>,
     struct_defs: BTreeMap<String, MirStructDef>,
-    scopes: Vec<BTreeMap<String, Value>>,
+    scopes: Vec<BTreeMap<String, Variable>>,
     pub gc_heap: GcHeap,
     pub rng: Rng,
     pub output: Vec<String>,
@@ -745,15 +764,28 @@ impl MirExecutor {
     /// * `name` - Variable name.
     /// * `val`  - Value to bind.
     pub fn define(&mut self, name: &str, val: Value) {
+        self.define_variable(name, val, None);
+    }
+
+    /// `let name = init`, where `init` says whether the variable is declared to be a float.
+    fn define_let(&mut self, name: &str, init: &MirExpr, value: Value) {
+        let float = match &init.kind {
+            MirExprKind::DeclaredFloat { ty, .. } => Some(*ty),
+            _ => None,
+        };
+        self.define_variable(name, value, float);
+    }
+
+    fn define_variable(&mut self, name: &str, value: Value, float: Option<declared::FloatType>) {
         if let Some(scope) = self.scopes.last_mut() {
-            scope.insert(name.to_string(), val);
+            scope.insert(name.to_string(), Variable { value, float });
         }
     }
 
     fn lookup(&self, name: &str) -> Option<&Value> {
         for scope in self.scopes.iter().rev() {
             if let Some(v) = scope.get(name) {
-                return Some(v);
+                return Some(&v.value);
             }
         }
         None
@@ -761,8 +793,9 @@ impl MirExecutor {
 
     fn assign(&mut self, name: &str, val: Value) -> Result<(), MirExecError> {
         for scope in self.scopes.iter_mut().rev() {
-            if scope.contains_key(name) {
-                scope.insert(name.to_string(), val);
+            if let Some(variable) = scope.get_mut(name) {
+                check_float(&val, || variable.float.map(|ty| declared::variable(name, ty)))?;
+                variable.value = val;
                 return Ok(());
             }
         }
@@ -773,7 +806,7 @@ impl MirExecutor {
 
     /// Mutable access to the scope-chain binding `assign(name, ..)` would write.
     fn lookup_mut(&mut self, name: &str) -> Option<&mut Value> {
-        self.scopes.iter_mut().rev().find_map(|scope| scope.get_mut(name))
+        self.scopes.iter_mut().rev().find_map(|scope| scope.get_mut(name)).map(|v| &mut v.value)
     }
 
     /// Mutable access to the binding that `exec_assign(target, ..)` writes,
@@ -1244,7 +1277,7 @@ impl MirExecutor {
                         self.frame_set(*s, val);
                     }
                     None => {
-                        self.define(name, val);
+                        self.define_let(name, init, val);
                     }
                 }
                 Ok(Value::Void)
@@ -1483,6 +1516,11 @@ impl MirExecutor {
             }
             MirExprKind::Binary { op, left, right } => self.eval_binary(*op, left, right),
             MirExprKind::Unary { op, operand } => self.eval_unary(*op, operand),
+            MirExprKind::DeclaredFloat { operand, what, .. } => {
+                let val = self.eval_expr(operand)?;
+                check_float(&val, || Some(what.clone()))?;
+                Ok(val)
+            }
             MirExprKind::Call { callee, args } => self.eval_call(callee, args),
             MirExprKind::Field { object, name } => self.eval_field(object, name),
             MirExprKind::Index { object, index } => self.eval_index(object, index),
@@ -1504,6 +1542,10 @@ impl MirExecutor {
                 let mut field_map = BTreeMap::new();
                 for (fname, fexpr) in fields {
                     let val = self.eval_expr(fexpr)?;
+                    check_float(&val, || {
+                        let ty = Self::float_field(&self.struct_defs, name, fname)?;
+                        Some(declared::field(name, fname, ty))
+                    })?;
                     field_map.insert(fname.clone(), val);
                 }
                 Ok(Value::Struct {
@@ -5797,14 +5839,21 @@ impl MirExecutor {
         let mut current_args: Cow<'_, [Value]> = Cow::Borrowed(args);
         // Decorated functions that ended in a tail call and still wait for their result.
         let mut waiting: Vec<DecoratedCall> = Vec::new();
+        // What is declared for the first of these functions that must return a float: the result
+        // of a tail call is its result too.
+        let mut returns_float: Option<String> = None;
 
         loop {
             match self.run_register_code(&current_name, &current_args) {
                 Some(Ok(result)) => {
+                    check_float(&result, || returns_float.or_else(|| self.float_result(&current_name)))?;
                     self.finish_decorated(waiting, &result);
                     return Ok(result);
                 }
                 Some(Err(MirExecError::TailCall { name, args })) => {
+                    if returns_float.is_none() {
+                        returns_float = self.float_result(&current_name);
+                    }
                     current_name = Cow::Owned(name);
                     current_args = Cow::Owned(args);
                     continue;
@@ -5921,7 +5970,15 @@ impl MirExecutor {
             // Params occupy slots 0..n_params in declaration order --
             // matches `HirToMir::enter_function` invariant.
             for (i, param) in func.params.iter().enumerate() {
+                let float = declared::float_type(&param.ty_name);
+                let what = || {
+                    float.map(|ty| declared::parameter(cjc_runtime::value::shown_name(&current_name), &param.name, ty))
+                };
                 let val = if param.is_variadic {
+                    if let Err(e) = current_args[i..].iter().try_for_each(|value| check_float(value, what)) {
+                        self.leave_function(pushed_frame, frame_base);
+                        return Err(e);
+                    }
                     // Pack all remaining args into a deterministic array.
                     let rest: Vec<Value> = current_args[i..].to_vec();
                     Value::Array(Rc::new(rest))
@@ -5935,6 +5992,12 @@ impl MirExecutor {
                         param.name
                     )));
                 };
+                if !param.is_variadic {
+                    if let Err(e) = check_float(&val, what) {
+                        self.leave_function(pushed_frame, frame_base);
+                        return Err(e);
+                    }
+                }
                 if pushed_frame {
                     self.frame[frame_base + i] = val;
                 } else {
@@ -5990,6 +6053,9 @@ impl MirExecutor {
                         self.frame.truncate(frame_base);
                     }
                     self.current_fn = prev_fn;
+                    if returns_float.is_none() {
+                        returns_float = self.float_result(&current_name);
+                    }
                     current_name = Cow::Owned(tco_name);
                     current_args = Cow::Owned(tco_args);
                     continue;
@@ -6012,9 +6078,25 @@ impl MirExecutor {
             }
             self.current_fn = prev_fn;
 
+            check_float(&result, || returns_float.or_else(|| self.float_result(&current_name)))?;
             self.finish_decorated(waiting, &result);
             return Ok(result);
         }
+    }
+
+    /// Leave the scope and the frame of a function whose arguments are being bound.
+    fn leave_function(&mut self, pushed_frame: bool, frame_base: usize) {
+        self.pop_scope();
+        if pushed_frame {
+            self.frame_stack.pop();
+            self.frame.truncate(frame_base);
+        }
+    }
+
+    /// What is declared, if the function `name` must return a float.
+    fn float_result(&self, name: &str) -> Option<String> {
+        let ty = declared::float_type(self.functions.get(name)?.return_type.as_deref()?)?;
+        Some(declared::result(cjc_runtime::value::shown_name(name), ty))
     }
 
     /// Log the exit and store the result of each decorated call, innermost first. A tail call's
@@ -6107,6 +6189,12 @@ impl MirExecutor {
 
     // -- Assignment ---------------------------------------------------------
 
+    /// The declared type of this field, if it is a type of floats.
+    fn float_field(structs: &BTreeMap<String, MirStructDef>, owner: &str, field: &str) -> Option<declared::FloatType> {
+        let (_, ty) = structs.get(owner)?.fields.iter().find(|(name, _)| name == field)?;
+        declared::float_type(ty)
+    }
+
     /// Write a part of the variable `root`, in place. A clone of the variable would be a second
     /// handle, and copy-on-write would then copy the whole value on every write.
     /// A `VarLocal` lives in its frame slot; the scope chain is its fallback when no frame is active.
@@ -6118,12 +6206,16 @@ impl MirExecutor {
         };
         // Not `binding_mut`: that borrows `struct_defs` too.
         let slot = slot.and_then(|slot| self.frame.get_mut(self.frame_stack.last()? + slot));
-        let root = slot.or_else(|| self.scopes.iter_mut().rev().find_map(|scope| scope.get_mut(name)));
+        let root = slot.or_else(|| self.scopes.iter_mut().rev().find_map(|scope| scope.get_mut(name)).map(|v| &mut v.value));
         let Some(root) = root else {
             return Err(MirExecError::Runtime(format!("undefined variable `{name}`")));
         };
         let is_record = |name: &str| self.struct_defs.get(name).is_some_and(|sd| sd.is_record);
-        place::assign(root, path, val, is_record).map_err(|e| match e {
+        let refuse = |owner: &str, field: &str, n: i64| {
+            let ty = Self::float_field(&self.struct_defs, owner, field)?;
+            Some(declared::not_a_float(n, &declared::field(owner, field, ty)))
+        };
+        place::assign_declared(root, path, val, is_record, refuse).map_err(|e| match e {
             PlaceError::OutOfBounds(text) => MirExecError::Coded(cjc_diag::ErrorCode::E8001, text),
             PlaceError::Other(text) => MirExecError::Runtime(text),
         })
@@ -6925,7 +7017,7 @@ impl MirExecutor {
                 match stmt {
                     CfgStmt::Let { name, init, .. } => {
                         let val = self.eval_expr(init)?;
-                        self.define(name, val);
+                        self.define_let(name, init, val);
                     }
                     CfgStmt::Expr(expr) => {
                         self.eval_expr(expr)?;
