@@ -1094,3 +1094,8 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **Trust level:** Bounded. The theorem is the one of C-136, about a model of the summing routine, which `csr_matvec` calls.
 - **As tested:** 30 rows with 0 to 200 entries have the bits of an own Python version, whose errors were compared with the bound in exact fractions; 61 rows equal `gemv` of their stored entries; 17 kinds of damaged input are errors. `cjc-eval`, MIR and optimized MIR agree.
 - **Scope:** finite inputs and a finite result. No claim about speed.
+
+### C-144 "Large matrix products of `lib/blas` take about twice the time of NumPy on one thread, and large sparse products about 14 times that of SciPy"
+- **Verdict:** SUPPORTED, for this machine (`docs/program/PHASE-B-BLAS-REPORT.md`, section 4; `bench/blas_vs_numpy/run.py`)
+- **As measured:** 2027-01-01, Windows 11, release build, 7 alternating rounds, twice. `gemm` 512 x 512: ratio 1.9 and 2.2; `spmv` with 200,000 entries: 14.4 and 14.0; `gemv`: 6 to 8; `vdot` with 100,000 values: 32 and 35; `axpy` with 100,000 values: 0.2 and 0.3.
+- **Scope:** other programs were running, and two runs of the same program differ mostly by less than a factor of two, once by five. Read the ratios as sizes.
