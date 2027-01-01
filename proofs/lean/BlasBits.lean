@@ -68,3 +68,5 @@ def floats (kind : Nat) : Nat → Nat → List Nat × Nat
       -- `y` is the rounded product with the other sign, or its neighbour: nearly all cancels.
       let y := (bits (rnd p) ^^^ 2^63) + i % 2
       IO.println s!"axpy {hex (bits (axpy rnd p (value y * 2^1074)))} {hex a} {hex x} {hex y}"
+  for k in List.range 400 ++ [1000, 4095, 4096, 4097, 8192, 8193, 100000] do
+    IO.println s!"roundings {k} {roundings k}"

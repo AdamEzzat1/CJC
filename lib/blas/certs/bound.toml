@@ -1,0 +1,26 @@
+# The hashes are written by `cjcl pkg verify --write`.
+
+[certificate]
+kind = "bound"
+tool = "leanprover/lean4:v4.36.0"
+evidence = "certs/bounds.lean"
+evidence_hash = "sha256:4e2b7c44b909fadca18b5b858f3838abc7f336f91fe2326a3994c134c6e16f21"
+result_hash = "sha256:58b96eb18cfb47d2a89073e15db2ba36f59deb886002dfac3e733e63f7c3c8d2"
+runtime_hash = "sha256:c39e4e9cf04862423092f86bd24bbad0b564b96dd51e6b6496ee6072531f1e19"
+theorems = ["Blas.entry_bound", "Blas.growth", "Blas.vdot_bound", "Blas.axpy_bound", "Blas.rnd_rounds"]
+
+[[function]]
+name = "axpy"
+code_hash = "sha256:3229adac583c9870d39f2816694e7a3fde643bf59cb3ed8149d32ffd3f7b44b1"
+
+[[function]]
+name = "gemm"
+code_hash = "sha256:65a7a437f568cb2cd0af2ffbdc72ff40276190b63f435984e1ed06abaea5b6c4"
+
+[[function]]
+name = "gemv"
+code_hash = "sha256:1d87482cb49d7855678009b4804a7584188a25f9b77ca775c349287c45e2d772"
+
+[[function]]
+name = "vdot"
+code_hash = "sha256:45deda4818417e6c2ac172a7c5e3953dc13f7324db6ac066d4dd2b244c708827"

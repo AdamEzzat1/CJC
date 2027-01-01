@@ -1,0 +1,57 @@
+# What `blas` claims about its functions. Format: docs/program/PHASE-A-DESIGN.md
+# Compare it with the files:    cjcl pkg check lib/blas
+# Run its evidence again:       cjcl pkg verify lib/blas
+#
+# "Tested" means here: the same bits as an own version in Python (tests/refs/blas.py), and both
+# executors print the same bits (certs/attest.cjcl).
+# "Bounded" means here: Tested, and a limit for the rounding error is proved in Lean about a model of
+# the code (certs/bounds.lean says what is not in the model). The proof does not reach the code itself.
+
+[package]
+name = "blas"
+version = "0.1.0"
+
+[[export]]
+name = "vdot"
+trust = "Bounded"
+determinism = "attested"
+code_hash = "sha256:45deda4818417e6c2ac172a7c5e3953dc13f7324db6ac066d4dd2b244c708827"
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml", "certs/bound.toml"]
+scope = "The sum of the products of two vectors: each product is rounded, and the sum is exact until one last rounding. Off by at most u abs(exact) + u (1 + u) (S + k 2^-1022), where S is the sum of the sizes of the k products and u = 2^-53. This is small compared with S, not with the result: if large products cancel, every digit can be wrong. It can differ in the last digits from gemm for the same row and column. Products below the normal range can be lost entirely: 1e-200 * 1e-200 gives 0. Beyond the largest float the result is an infinity or NaN, and the bound says nothing. Proved in Lean about a model of the kernel; tests compare the model with it, and the faster kernels for AVX2 and AVX-512 with each other."
+assumptions = ["x and y are tensors with one dimension", "all inputs are finite", "the result is finite", "the processor rounds to the nearest float, ties to even, and does not replace numbers below the normal range by 0"]
+
+[[export]]
+name = "axpy"
+trust = "Bounded"
+determinism = "attested"
+code_hash = "sha256:3229adac583c9870d39f2816694e7a3fde643bf59cb3ed8149d32ffd3f7b44b1"
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml", "certs/bound.toml"]
+scope = "a * x + y for each element, rounded twice. Off by at most u (2 + u) abs(a x) + u abs(y) + (1 + u) 2^-1075, where u = 2^-53. If a x and y nearly cancel, every digit can be wrong. Products below the normal range can be lost entirely: 1e-200 * 1e-200 gives 0. Beyond the largest float the result is an infinity or NaN, and the bound says nothing. Different shapes are an error. Proved in Lean about a model of the two operations; tests compare the model with them."
+assumptions = ["all inputs are finite", "the result is finite", "the processor rounds to the nearest float, ties to even, and does not replace numbers below the normal range by 0"]
+
+[[export]]
+name = "gemv"
+trust = "Bounded"
+determinism = "attested"
+code_hash = "sha256:1d87482cb49d7855678009b4804a7584188a25f9b77ca775c349287c45e2d772"
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml", "certs/bound.toml"]
+scope = "Matrix times vector, as a vector; the bits of gemm with a matrix of one column. Each entry is off by at most ((1 + u)^m - 1) S + (1 + u)^m k 2^-1075, where S is the sum of the sizes of its k products, m = roundings(k) and u = 2^-53. This is small compared with S, not with the result: if large products cancel, every digit can be wrong. Products below the normal range can be lost entirely: 1e-200 * 1e-200 gives 0. Beyond the largest float the result is an infinity or NaN, and the bound says nothing. Proved in Lean about a model of the kernel; tests compare the model with it, and the faster kernels for AVX2 and AVX-512 with each other."
+assumptions = ["a is a tensor with two dimensions, x one with one dimension", "all inputs are finite", "the result is finite", "the processor rounds to the nearest float, ties to even, and does not replace numbers below the normal range by 0"]
+
+[[export]]
+name = "gemm"
+trust = "Bounded"
+determinism = "attested"
+code_hash = "sha256:65a7a437f568cb2cd0af2ffbdc72ff40276190b63f435984e1ed06abaea5b6c4"
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml", "certs/bound.toml"]
+scope = "Matrix times matrix. The k products of an entry are added in blocks of 64 and then in a fixed tree. Each entry is off by at most ((1 + u)^m - 1) S + (1 + u)^m k 2^-1075, where S is the sum of the sizes of its k products, m = roundings(k) and u = 2^-53. This is small compared with S, not with the result: if large products cancel, every digit can be wrong. Products below the normal range can be lost entirely: 1e-200 * 1e-200 gives 0. Beyond the largest float the result is an infinity or NaN, and the bound says nothing. Proved in Lean about a model of the kernel; tests compare the model with it, and the faster kernels for AVX2 and AVX-512 with each other."
+assumptions = ["a and b are tensors with two dimensions", "all inputs are finite", "the result is finite", "the processor rounds to the nearest float, ties to even, and does not replace numbers below the normal range by 0"]
+
+[[export]]
+name = "roundings"
+trust = "Tested"
+determinism = "attested"
+code_hash = "sha256:e8bd2009764933a5404e567f6ebe3e3ecbe008198e1700d1311c0c507bb0c099"
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
+scope = "The most roundings that one of k products can meet in an entry of gemm or gemv: min(k, 64) in its block, and one for each level of the tree over the blocks. It is the m of their bounds; the tests compare it with the number in the Lean theorem. A negative k is an error."
+assumptions = []

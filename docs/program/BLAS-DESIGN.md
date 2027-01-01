@@ -63,7 +63,7 @@ u is 2^-53, S is the sum of the sizes of the products, k is their number, and g(
 - `vdot` and `gemm` can differ in the last digits for the same row and column. The name `dot` stays with the builtin.
 - No `alpha` and `beta` as in the old Fortran interface: `axpy` does that.
 
-**The limits, as they go into `cjc.toml` in step B2** (added on 2026-12-31):
+**The limits, as they stand in `cjc.toml` since step B2** (added on 2026-12-31):
 
 - `scope` of `gemm`, `gemv` and `spmv`: "... Off by at most ((1 + u)^m - 1) S + (1 + u)^m k 2^-1075, where S is the sum of the sizes of the k products, m = roundings(k) and u = 2^-53. This is small compared with S, not with the result: if large products cancel, every digit can be wrong. Products below the normal range can be lost entirely: 1e-200 * 1e-200 gives 0. Beyond the largest float the result is an infinity or NaN, and the bound says nothing. Proved in Lean about a model of the kernel; tests compare the model with it."
 - `vdot` and `axpy`: the same sentences with their own bounds.
@@ -106,7 +106,7 @@ Each ends with tests, planted mistakes, a journal entry and your OK.
 | Step | Content |
 |---|---|
 | B1 (built, journal 0112) | The Lean proof of the bounds, and `cjcl pkg verify` accepts Lean for the kind `bound`. No numeric code changes |
-| B2 | `lib/blas` with `vdot`, `axpy`, `gemv`, `gemm`, `roundings`; references, certificates, level Bounded |
+| B2 (built, journal 0118) | `lib/blas` with `vdot`, `axpy`, `gemv`, `gemm`, `roundings`; references, certificates, level Bounded |
 | B3 | The builtin `csr_matvec` and `spmv`. The runtime changes, so all certificates are renewed, and a person confirms the two proofs of `reduce` |
 | B4 | Speed against NumPy and SciPy with a noise floor, and the closing report. Then I stop |
 

@@ -1,0 +1,29 @@
+# The hashes are written by `cjcl pkg verify --write`.
+
+[certificate]
+kind = "tests"
+tool = "cjcl 0.1.11"
+evidence = "certs/references.txt"
+evidence_hash = "sha256:51094aaacbd5b554a0a80f99369ab39961adff91ee2e03d1cde51bf013871d6d"
+result_hash = "sha256:e77d59432bf84ebd7a018245e80d1203721b2db9dc4d91913eed53889b3db724"
+runtime_hash = "sha256:c39e4e9cf04862423092f86bd24bbad0b564b96dd51e6b6496ee6072531f1e19"
+
+[[function]]
+name = "axpy"
+code_hash = "sha256:3229adac583c9870d39f2816694e7a3fde643bf59cb3ed8149d32ffd3f7b44b1"
+
+[[function]]
+name = "gemm"
+code_hash = "sha256:65a7a437f568cb2cd0af2ffbdc72ff40276190b63f435984e1ed06abaea5b6c4"
+
+[[function]]
+name = "gemv"
+code_hash = "sha256:1d87482cb49d7855678009b4804a7584188a25f9b77ca775c349287c45e2d772"
+
+[[function]]
+name = "roundings"
+code_hash = "sha256:e8bd2009764933a5404e567f6ebe3e3ecbe008198e1700d1311c0c507bb0c099"
+
+[[function]]
+name = "vdot"
+code_hash = "sha256:45deda4818417e6c2ac172a7c5e3953dc13f7324db6ac066d4dd2b244c708827"

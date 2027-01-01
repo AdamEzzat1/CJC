@@ -1,0 +1,48 @@
+// Products of vectors and matrices whose rounding error has a proved limit. What each function
+// promises, and how well that is checked, is in cjc.toml.
+//
+//   import blas
+//   let x = Tensor.from_vec([1.0, 2.0], [2]);
+//   print(vdot(x, x));   // 5
+//
+// All vectors and matrices are tensors. Wrong shapes are an error; nothing is stretched to fit.
+
+// The dot product: each product is rounded, and their sum is exact until one last rounding.
+pub fn vdot(x: Tensor, y: Tensor) -> f64 {
+    return dot(x, y);
+}
+
+// `a * x + y`, element by element, for two tensors of the same shape.
+pub fn axpy(a: f64, x: Tensor, y: Tensor) -> Tensor {
+    // Without this, `+` would repeat a `y` with one element.
+    assert(x.shape() == y.shape());
+    return a * x + y;
+}
+
+// Matrix times vector, as a vector: entry i is the product of row i with `x`, as in `gemm`.
+pub fn gemv(a: Tensor, x: Tensor) -> Tensor {
+    assert(len(x.shape()) == 1);
+    return matmul(a, x.reshape([len(x), 1])).reshape([a.shape()[0]]);
+}
+
+// Matrix times matrix. An entry is a sum of k products: blocks of 64, added from left to right,
+// then a tree over the blocks.
+pub fn gemm(a: Tensor, b: Tensor) -> Tensor {
+    return matmul(a, b);
+}
+
+// How many roundings can one of the k products of an entry of `gemm` or `gemv` meet, at most?
+// The bound in cjc.toml uses this number. roundings(0) is 0.
+pub fn roundings(k: i64) -> i64 {
+    assert(k >= 0);
+    // In its block: one rounding of the product itself, and up to 63 additions.
+    let m = if k < 64 { k } else { 64 };
+    // In the tree over the blocks: one more for each level.
+    let blocks = (k + 63) / 64;
+    let width = 1;
+    while width < blocks {
+        width = width * 2;
+        m = m + 1;
+    }
+    return m;
+}

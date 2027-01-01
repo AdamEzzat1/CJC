@@ -1056,7 +1056,7 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **Verdict:** SUPPORTED (journal 0112, `lib/blas/certs/bounds.lean`, `tests/test_blas_proof.rs`)
 - **As proved:** Lean 4.36.0, axioms `propext` and `Quot.sound`. An entry of a product meets at most m = min(k, 64) + ceil(log2(ceil(k / 64))) roundings and is off by at most ((1 + u)^m - 1) S + (1 + u)^m k 2^-1075; also bounds for `vdot` and `axpy`. Rounding to the nearest float is shown to be the kind of rounding that the bounds need.
 - **As tested:** the link to the code. 76 pairs of vectors with up to 1,000 values, 10 single products near or below the smallest float, and 96 cases of `a x + y` have the same bits in Lean and in Rust, also through the vector kernel of this machine (AVX-512). That all vector kernels agree is a test in the runtime.
-- **Scope:** for finite inputs and a finite result; no overflow in the model. Underflow is covered: the theorems have no condition on the size of a product. A small error compared with S can be a large one compared with the result. No library function has this level yet.
+- **Scope:** for finite inputs and a finite result; no overflow in the model. Underflow is covered: the theorems have no condition on the size of a product. A small error compared with S can be a large one compared with the result. The library functions are in C-142.
 
 ### C-137 "A number literal is the number that stands there, or an error"
 - **Verdict:** SUPPORTED (journal 0113, `tests/test_number_literals.rs`)
@@ -1082,3 +1082,9 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **Verdict:** SUPPORTED (journal 0117, `tests/test_integer_overflow.rs`)
 - **As tested:** `+ - * / %` on 196 pairs of edge values, as literals and in register code, against arithmetic with 128 bits; powers, negation, `abs`, `sum` in several orders, columns of data frames; 22 programs in which the optimizer could lose or cause an error. `cjc-eval`, MIR and optimized MIR agree, also in the message. Z3 proves the rewrite rules with overflow as an error. 35 planted mistakes, all caught.
 - **Scope:** Trust level: Tested; the rewrite rules are proved for a model of the executors. Shifts drop bits. `int(x)` of a float that is too large still gives the largest whole number. If two calculations of a loop fail, `--mir-opt` may report the other one.
+
+### C-142 "The products of `lib/blas` stay within a proved error bound"
+- **Verdict:** SUPPORTED (journal 0118, `lib/blas/certs`, `tests/test_blas_library.rs`)
+- **Trust level:** Bounded for `vdot`, `axpy`, `gemv` and `gemm`; Tested for `roundings`. The proof (C-136) is about a model of the kernels.
+- **As tested:** 51 pairs of vectors with up to 4,097 values, 12 cases of `axpy` and 36 calls in the certificate have the bits of an own Python version, whose errors were compared with the bound in exact fractions. `roundings(k)` equals Lean's number for 407 values. `cjc-eval`, MIR and optimized MIR agree. 15 planted mistakes, all caught.
+- **Scope:** finite inputs and a finite result. The bound is small compared with the sum of the sizes of the products, not with the result.
