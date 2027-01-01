@@ -19,7 +19,7 @@
 //! - Gradient computation via parameter-shift rule is deterministic
 
 use cjc_repro::dmath;
-use crate::mps::{Mps, MpsTensor};
+use crate::mps::{left_accumulate, left_env_conj, Mps, MpsTensor};
 use cjc_runtime::complex::ComplexF64;
 
 // ---------------------------------------------------------------------------
@@ -114,27 +114,12 @@ fn transfer_matrix_identity_local(
     assert_eq!(env.len(), bl);
     assert_eq!(env[0].len(), bl);
 
+    // Two passes, O(chi^3) (see crate::mps::left_env_conj).
     let mut result = vec![vec![ComplexF64::ZERO; br]; br];
-
     for s in 0..2 {
-        for j in 0..bl {
-            for jp in 0..bl {
-                let e = env[j][jp];
-                if e.re == 0.0 && e.im == 0.0 {
-                    continue;
-                }
-                for a in 0..br {
-                    let conj_a = tensor.a[s].get(j, a).conj();
-                    let ea = e.mul_fixed(conj_a);
-                    for b in 0..br {
-                        let asb = tensor.a[s].get(jp, b);
-                        result[a][b] = result[a][b].add(ea.mul_fixed(asb));
-                    }
-                }
-            }
-        }
+        let x = left_env_conj(&tensor.a[s], env);
+        left_accumulate(&mut result, &x, &tensor.a[s], None);
     }
-
     result
 }
 
@@ -148,29 +133,13 @@ fn transfer_matrix_z_local(tensor: &MpsTensor, env: &[Vec<ComplexF64>]) -> Vec<V
     assert_eq!(env.len(), bl);
     assert_eq!(env[0].len(), bl);
 
-    let z_eigenvalues = [1.0, -1.0];
+    // Two passes, O(chi^3); the eigenvalue z_s is applied in pass 2.
+    let z_factors = [None, Some(ComplexF64::new(-1.0, 0.0))];
     let mut result = vec![vec![ComplexF64::ZERO; br]; br];
-
     for s in 0..2 {
-        let z_s = z_eigenvalues[s];
-        for j in 0..bl {
-            for jp in 0..bl {
-                let e = env[j][jp].scale(z_s);
-                if e.re == 0.0 && e.im == 0.0 {
-                    continue;
-                }
-                for a in 0..br {
-                    let conj_a = tensor.a[s].get(j, a).conj();
-                    let ea = e.mul_fixed(conj_a);
-                    for b in 0..br {
-                        let asb = tensor.a[s].get(jp, b);
-                        result[a][b] = result[a][b].add(ea.mul_fixed(asb));
-                    }
-                }
-            }
-        }
+        let x = left_env_conj(&tensor.a[s], env);
+        left_accumulate(&mut result, &x, &tensor.a[s], z_factors[s]);
     }
-
     result
 }
 
