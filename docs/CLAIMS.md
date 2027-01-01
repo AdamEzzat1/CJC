@@ -62,6 +62,7 @@ Evidence paths are relative to the repo root. Scholium ledger tips refer to
 
 ### C-09 "Constant folding agrees with runtime evaluation"
 - **Verdict:** VERIFIED (19 edge expressions) · CHECKED
+- **Since C-141** an overflow is an error and is not folded; the script stops at its first line.
 - **As tested:** integer wrap, `i64::MIN / -1`, `%` on negatives, shifts ≥ 64, float `%`, NaN,
   ±inf, `0.1 + 0.2`, `**`: identical in `cjcl run`, `--mir-opt --no-thermal-aware` and
   `--mir-opt` (`docs/audit/repros/fold_vs_runtime.cjcl`).
@@ -681,6 +682,8 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
   3 known-bad rules refuted (`x+0.0` at `-0.0`, R8 hiding a failure, Int `x*1.0`); 4 spec mutations refuted.
   `lean/ScholiumProofs/Rewrite.lean`. `tests/rewrite_certificates.rs` ties the records to `rules()`.
   Journal 0056.
+- **Since C-141** overflow is an error, which Scholium's model does not have. `oracles/rule_cert.py` has it and proves the
+  30 forms again in CI. The Int form of R14 is gone (journal 0117).
 - **Scope:** the model is transcribed from `binop_int`, `binop_float`, `eval_unary`; that the pass checks the
   conditions correctly is tested (C-72), not proved.
 
@@ -956,7 +959,7 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 ### C-117 "`sum` of Floats does not depend on the order and has the bits of `Tensor.sum`"
 - **Verdict:** SUPPORTED (journal 0093, `tests/test_equality_and_sum.rs`)
 - **As tested:** 20 orders of 200 numbers from 1e-20 to 1e19; cancellation cases; Ints, NA, empty arrays.
-- **Scope:** Trust level: Tested. For Floats, `mean(a)` is `sum(a) / n` since C-132. Ints wrap on overflow, as `+` does.
+- **Scope:** Trust level: Tested. For Floats, `mean(a)` is `sum(a) / n` since C-132. A total of Ints that does not fit is an error (C-141).
 
 ### C-118 "Assigning to a part at any depth gives the same result as reading, changing and writing back each level by hand"
 - **Verdict:** SUPPORTED (journal 0094, `tests/test_nested_assignment.rs`)
@@ -1074,3 +1077,8 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **Verdict:** SUPPORTED (journal 0116, `tests/test_large_level_statistics.rs`)
 - **As tested:** the builtins agree with exact integer arithmetic to 3e-14 for levels up to 1e15 and 4 to 5,000 values; rotating or reversing the data changes no bit; both executors agree.
 - **Scope:** Trust level: Tested. The functions in `stats.rs`, `t.var()`, `t.std()` and the axis forms. Not the hypothesis tests with a mean of their own (t-tests, ANOVA, Jarque-Bera and others), `acf`, or data frames.
+
+### C-141 "A whole-number calculation gives the exact result or an error, and the optimizer neither loses nor adds such an error"
+- **Verdict:** SUPPORTED (journal 0117, `tests/test_integer_overflow.rs`)
+- **As tested:** `+ - * / %` on 196 pairs of edge values, as literals and in register code, against arithmetic with 128 bits; powers, negation, `abs`, `sum` in several orders, columns of data frames; 22 programs in which the optimizer could lose or cause an error. `cjc-eval`, MIR and optimized MIR agree, also in the message. Z3 proves the rewrite rules with overflow as an error. 35 planted mistakes, all caught.
+- **Scope:** Trust level: Tested; the rewrite rules are proved for a model of the executors. Shifts drop bits. `int(x)` of a float that is too large still gives the largest whole number. If two calculations of a loop fail, `--mir-opt` may report the other one.

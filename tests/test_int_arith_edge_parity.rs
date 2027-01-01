@@ -3,8 +3,8 @@
 //!
 //! Regressions:
 //! - `i64::MIN / -1` and `i64::MIN % -1` panicked ("attempt to divide with
-//!   overflow") in both executors and in both constant folders. Semantics now
-//!   wrap, matching `+ - *`: `MIN / -1 == MIN`, `MIN % -1 == 0`.
+//!   overflow") in both executors and in both constant folders. `MIN / -1` is now an
+//!   overflow error like `+ - *` (`tests/test_integer_overflow.rs`), and `MIN % -1 == 0`.
 //! - The optimizer folded int `**` with an exact `wrapping_pow`, while both
 //!   executors compute it through f64 (saturating). `--mir-opt` printed a
 //!   different number for results beyond 2^53 (e.g. `3 ** 39`, `3 ** 40`).
@@ -38,26 +38,26 @@ fn run_all(src: &str) -> Vec<String> {
     mir
 }
 
-const MIN: &str = "-9223372036854775808";
-
-#[test]
-fn min_div_neg_one_wraps_at_runtime() {
-    let out = run_all(
-        "let m: i64 = -9223372036854775807 - 1;
-let n: i64 = -1;
-print(m / n);
-print(m % n);",
-    );
-    assert_eq!(out, vec![MIN, "0"]);
+/// The error of all three paths.
+fn error_of_all(src: &str) -> String {
+    let (program, _) = cjc_parser::parse_source(src);
+    let eval = cjc_eval::Interpreter::new(42).exec(&program).expect_err(src).to_string();
+    assert_eq!(eval, cjc_mir_exec::run_program(&program, 42).expect_err(src).to_string(), "{src}");
+    assert_eq!(eval, cjc_mir_exec::run_program_optimized(&program, 42).expect_err(src).to_string(), "{src}");
+    eval
 }
 
 #[test]
-fn min_div_neg_one_wraps_when_constant_folded() {
-    let out = run_all(
-        "print((-9223372036854775807 - 1) / -1);
-print((-9223372036854775807 - 1) % -1);",
-    );
-    assert_eq!(out, vec![MIN, "0"]);
+fn min_div_neg_one_at_runtime() {
+    let head = "let m: i64 = -9223372036854775807 - 1;\nlet n: i64 = -1;\n";
+    assert!(error_of_all(&format!("{head}print(m / n);")).contains("integer overflow"));
+    assert_eq!(run_all(&format!("{head}print(m % n);")), vec!["0"]);
+}
+
+#[test]
+fn min_div_neg_one_when_constant_folded() {
+    assert!(error_of_all("print((-9223372036854775807 - 1) / -1);").contains("integer overflow"));
+    assert_eq!(run_all("print((-9223372036854775807 - 1) % -1);"), vec!["0"]);
 }
 
 #[test]
@@ -68,13 +68,10 @@ fn ordinary_div_mod_unchanged() {
 }
 
 #[test]
-fn neg_min_wraps_in_every_path() {
-    let out = run_all(
-        "let m: i64 = -9223372036854775807 - 1;
-print(-m);
-print(-(-9223372036854775807 - 1));",
-    );
-    assert_eq!(out, vec![MIN, MIN]);
+fn neg_min_overflows_in_every_path() {
+    for src in ["let m: i64 = -9223372036854775807 - 1;\nprint(-m);", "print(-(-9223372036854775807 - 1));"] {
+        assert!(error_of_all(src).contains("integer overflow"), "{src}");
+    }
 }
 
 /// Regression (found by `fuzz_optimizer_parity`): strength reduction rewrote
@@ -107,13 +104,13 @@ fn int_pow_folding_matches_runtime() {
 let two: i64 = 2;
 print(3 ** 39);
 print(three ** 39);
-print(3 ** 40);
-print(three ** 40);
+print((-3) ** 39);
+print((-three) ** 39);
 print(2 ** 10);
 print(two ** 10);";
     let out = run_all(src);
     assert_eq!(out[0], out[1], "folded vs runtime 3**39");
-    assert_eq!(out[2], out[3], "folded vs runtime 3**40");
+    assert_eq!(out[2], out[3], "folded vs runtime (-3)**39");
     assert_eq!(out[4], "1024");
     assert_eq!(out[5], "1024");
 }

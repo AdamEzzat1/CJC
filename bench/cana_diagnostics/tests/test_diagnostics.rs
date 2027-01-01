@@ -110,12 +110,33 @@ fn gates_2_3_4_pass_on_a_selector_win() {
     assert_eq!(fnv, output_fnv(&transcript));
 
     let evidence = measure_modeled_energy(&compiled.ast, &opt_a, &opt_b).unwrap();
-    gate4_energy_reproduction(&subject, &evidence, &corpus).unwrap_or_else(|e| panic!("{e}"));
+    // The corpus is from when whole numbers wrapped around. `i + 1` and `i * 2` of the unused
+    // array and tuple can fail since then (C-141), so they stay, and the modeled win of 0.4986 is
+    // gone. Gate 4 has to notice.
+    let stale = gate4_energy_reproduction(&subject, &evidence, &corpus).expect_err("an old row");
+    assert!(stale.contains("selector_rec energy ratio 0.99"), "{stale}");
     assert!(
         evidence.ratio_b < 1.0,
-        "mem_grad_a1 is a modeled win; ratio {} should be < 1",
+        "the plan still removes the allocations; ratio {} should be < 1",
         evidence.ratio_b
     );
+}
+
+/// Gate 4 on a row that holds.
+#[test]
+fn gate_4_reproduces_a_row_without_unused_arithmetic() {
+    let corpus = CorpusIndex::load().expect("corpus");
+    let heads = load_heads().expect("committed bundles");
+    let subject = subjects().into_iter().find(|s| s.name == "grad_f90_d1_n64").unwrap();
+    let compiled = compile_subject(&subject.source).unwrap();
+    let recorded = record_pressures(&compiled.ast).unwrap();
+    let optimized = |arm| {
+        let plan = plan_for_config(arm, &compiled.mir, &compiled.features, &recorded, &heads).unwrap();
+        optimize_with(&compiled.mir, &plan, arm).unwrap()
+    };
+    let (a, b) = (optimized(subject.arm_a), optimized(subject.arm_b));
+    let evidence = measure_modeled_energy(&compiled.ast, &a, &b).unwrap();
+    gate4_energy_reproduction(&subject, &evidence, &corpus).unwrap_or_else(|e| panic!("{e}"));
 }
 
 #[test]

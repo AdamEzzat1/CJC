@@ -1535,28 +1535,24 @@ pub fn hypot(x: f64, y: f64) -> f64 {
 // Method-call form
 // ---------------------------------------------------------------------------
 
-/// `a ** b` for integers: the exact power, wrapping on overflow like `+ - *`.
+/// The error of whole-number arithmetic in programs, whatever the operator: the optimizer may turn
+/// `x * 2` into `x + x`, and that must not change the message.
+pub const INT_OVERFLOW: &str = "integer overflow: the result does not fit in 64 bits \
+    (wrapping_add, wrapping_sub and wrapping_mul wrap around instead)";
+
+/// `a ** b` for integers: the exact power, or `None` if an `i64` cannot hold it.
 ///
 /// A negative exponent gives the fraction truncated toward zero, so only 1 and
-/// -1 have a nonzero result. `0 ** -n`, which has no value, gives `i64::MAX`.
-pub fn int_pow(a: i64, b: i64) -> i64 {
-    if b < 0 {
-        return match a {
-            0 => i64::MAX,
-            1 => 1,
-            -1 => if b % 2 == 0 { 1 } else { -1 },
-            _ => 0,
-        };
+/// -1 have a nonzero result. `0 ** -n` is infinite, so it is `None`.
+pub fn int_pow(a: i64, b: i64) -> Option<i64> {
+    match a {
+        1 => Some(1),
+        -1 => Some(if b % 2 == 0 { 1 } else { -1 }),
+        0 if b < 0 => None,
+        0 => Some(i64::from(b == 0)),
+        _ if b < 0 => Some(0),
+        _ => a.checked_pow(u32::try_from(b).ok()?),
     }
-    let (mut result, mut square, mut n) = (1i64, a, b);
-    while n > 0 {
-        if n & 1 == 1 {
-            result = result.wrapping_mul(square);
-        }
-        square = square.wrapping_mul(square);
-        n >>= 1;
-    }
-    result
 }
 
 /// The functions of this module as `f64` methods, so call sites migrate from

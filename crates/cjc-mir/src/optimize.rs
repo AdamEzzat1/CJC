@@ -377,7 +377,8 @@ pub fn optimize_program_with_plan(program: &MirProgram, plan: &PassPlan) -> MirP
     let globals = names_read_outside_main(program);
     let run = |pass: &str, func: &mut MirFunction| {
         if matches!(pass, "dce" | "dead_code_elimination") && func.name == MAIN {
-            dce_body_in(&mut func.body, Lets::KeepNamed(&globals));
+            let slots = kinds::of_function(func);
+            dce_body_in(&mut func.body, Lets::KeepNamed(&globals), &slots);
         } else {
             apply_pass(pass, func);
         }
@@ -716,35 +717,19 @@ fn try_fold_binary(op: BinOp, left: &MirExpr, right: &MirExpr) -> Option<MirExpr
     }
 }
 
+/// `None` where the executors give an error, so that the calculation stays and fails when it runs.
 fn fold_int_binop(op: BinOp, a: i64, b: i64) -> Option<MirExprKind> {
     match op {
-        BinOp::Add => Some(MirExprKind::IntLit(a.wrapping_add(b))),
-        BinOp::Sub => Some(MirExprKind::IntLit(a.wrapping_sub(b))),
-        BinOp::Mul => Some(MirExprKind::IntLit(a.wrapping_mul(b))),
-        BinOp::Div => {
-            // Don't fold division by zero — let runtime handle it.
-            if b == 0 {
-                None
-            } else {
-                // Wrapping, like both executors: `i64::MIN / -1` must not panic.
-                Some(MirExprKind::IntLit(a.wrapping_div(b)))
-            }
-        }
-        BinOp::Mod => {
-            if b == 0 {
-                None
-            } else {
-                Some(MirExprKind::IntLit(a.wrapping_rem(b)))
-            }
-        }
-        BinOp::Pow => {
-            if b < 0 {
-                None // Negative exponent on ints — let runtime handle
-            } else {
-                // The same function as the executors' `binop_int`.
-                Some(MirExprKind::IntLit(cjc_repro::dmath::int_pow(a, b)))
-            }
-        }
+        BinOp::Add => a.checked_add(b).map(MirExprKind::IntLit),
+        BinOp::Sub => a.checked_sub(b).map(MirExprKind::IntLit),
+        BinOp::Mul => a.checked_mul(b).map(MirExprKind::IntLit),
+        // Also `None` for a zero divisor.
+        BinOp::Div => a.checked_div(b).map(MirExprKind::IntLit),
+        BinOp::Mod if b == 0 => None,
+        BinOp::Mod => Some(MirExprKind::IntLit(a.wrapping_rem(b))),
+        BinOp::Pow if b < 0 => None, // let runtime handle
+        // The same function as the executors' `binop_int`.
+        BinOp::Pow => cjc_repro::dmath::int_pow(a, b).map(MirExprKind::IntLit),
         BinOp::BitAnd => Some(MirExprKind::IntLit(a & b)),
         BinOp::BitOr => Some(MirExprKind::IntLit(a | b)),
         BinOp::BitXor => Some(MirExprKind::IntLit(a ^ b)),
@@ -787,7 +772,7 @@ fn fold_float_binop(op: BinOp, a: f64, b: f64) -> Option<MirExprKind> {
 fn try_fold_unary(op: UnaryOp, operand: &MirExpr) -> Option<MirExpr> {
     match (&op, &operand.kind) {
         (UnaryOp::Neg, MirExprKind::IntLit(v)) => Some(MirExpr {
-            kind: MirExprKind::IntLit(v.wrapping_neg()),
+            kind: MirExprKind::IntLit(v.checked_neg()?),
         }),
         (UnaryOp::Neg, MirExprKind::FloatLit(v)) => Some(MirExpr {
             kind: MirExprKind::FloatLit(-v),
@@ -824,14 +809,15 @@ fn dce_fn(func: &mut MirFunction) {
     // `let k = 3; fn f() -> i64 { k }` fail under `--mir-opt` with "undefined
     // variable" (Phase 2 step 1).
     let lets = if func.name == MAIN { Lets::KeepAll } else { Lets::KeepNone };
-    dce_body_in(&mut func.body, lets);
+    let slots = kinds::of_function(func);
+    dce_body_in(&mut func.body, lets, &slots);
 }
 
-fn dce_body(body: &mut MirBody) {
-    dce_body_in(body, Lets::KeepNone);
+fn dce_body(body: &mut MirBody, slots: &Slots) {
+    dce_body_in(body, Lets::KeepNone, slots);
 }
 
-fn dce_body_in(body: &mut MirBody, lets: Lets) {
+fn dce_body_in(body: &mut MirBody, lets: Lets, slots: &Slots) {
     // A body without a result expression yields its last statement's value,
     // which is `Void` unless that statement is an `if`. `void_tail`: the last
     // statement was such a `Void` one and is gone, so an earlier `if` must not
@@ -847,26 +833,39 @@ fn dce_body_in(body: &mut MirBody, lets: Lets) {
     }
 
     // Remove dead Let bindings: `let x = <pure_expr>` where x is never read.
-    body.stmts.retain(|stmt| {
-        let dead = match stmt {
-            MirStmt::Let { name, init, .. } => {
-                let keep = match lets {
-                    Lets::KeepNone => false,
-                    Lets::KeepAll => true,
-                    Lets::KeepNamed(names) => names.contains(name),
-                };
-                !keep && !used_vars.contains(name.as_str()) && is_removable_expr(init)
-            }
-            _ => false,
+    // Of an array or a tuple, the arithmetic that may fail stays.
+    let may_drop = |name: &String| {
+        let keep = match lets {
+            Lets::KeepNone => false,
+            Lets::KeepAll => true,
+            Lets::KeepNamed(names) => names.contains(name),
         };
+        !keep && !used_vars.contains(name.as_str())
+    };
+    body.stmts.retain(|stmt| {
+        let dead = matches!(stmt, MirStmt::Let { name, init, .. } if may_drop(name) && is_removable_expr(init, slots));
         // Ends up describing the last statement.
         void_tail = dead;
         !dead
     });
+    let splits = |stmt: &MirStmt| match stmt {
+        MirStmt::Let { name, init, .. } => {
+            matches!(init.kind, MirExprKind::ArrayLit(_) | MirExprKind::TupleLit(_)) && may_drop(name) && is_pure_expr(init)
+        }
+        _ => false,
+    };
+    if body.stmts.iter().any(splits) {
+        for stmt in std::mem::take(&mut body.stmts) {
+            match stmt {
+                MirStmt::Let { init, .. } if splits(&stmt) => keep_failing_parts(init, slots, &mut body.stmts),
+                other => body.stmts.push(other),
+            }
+        }
+    }
 
     // Recursively apply DCE to sub-bodies.
     for stmt in &mut body.stmts {
-        dce_stmt(stmt);
+        dce_stmt(stmt, slots);
     }
 
     // Dead if-branches: if condition is a constant bool literal.
@@ -917,6 +916,17 @@ fn dce_body_in(body: &mut MirBody, lets: Lets) {
     body.stmts = new_stmts;
 }
 
+/// The parts of a pure array or tuple that may fail, as statements, in order.
+fn keep_failing_parts(expr: MirExpr, slots: &Slots, out: &mut Vec<MirStmt>) {
+    match expr.kind {
+        MirExprKind::ArrayLit(parts) | MirExprKind::TupleLit(parts) => {
+            parts.into_iter().for_each(|part| keep_failing_parts(part, slots, out));
+        }
+        _ if int_arith_may_fail(&expr, slots) => out.push(MirStmt::Expr(expr)),
+        _ => {}
+    }
+}
+
 /// Append the statements of a branch that is always taken, and return its
 /// value expression.
 ///
@@ -931,23 +941,23 @@ fn inline_branch(branch: MirBody, out: &mut Vec<MirStmt>) -> Option<MirExpr> {
     branch.result.map(|r| *r)
 }
 
-fn dce_stmt(stmt: &mut MirStmt) {
+fn dce_stmt(stmt: &mut MirStmt, slots: &Slots) {
     match stmt {
         MirStmt::If {
             then_body,
             else_body,
             ..
         } => {
-            dce_body(then_body);
+            dce_body(then_body, slots);
             if let Some(eb) = else_body {
-                dce_body(eb);
+                dce_body(eb, slots);
             }
         }
         MirStmt::While { body, .. } => {
-            dce_body(body);
+            dce_body(body, slots);
         }
         MirStmt::NoGcBlock(body) => {
-            dce_body(body);
+            dce_body(body, slots);
         }
         _ => {}
     }
@@ -1008,34 +1018,48 @@ fn is_pure_expr(expr: &MirExpr) -> bool {
 }
 
 /// Whether `expr` may be deleted, or evaluated when the program would not have
-/// evaluated it: it is pure and holds no division or modulo that could be an
-/// integer one by zero.
+/// evaluated it: it is pure, and no whole-number arithmetic in it can fail.
 ///
-/// Owner decision (Phase 2 step 1, journal 0008, B6): only division by zero is
-/// protected. Type and shape errors (`"a" - 1`, adding tensors whose shapes do
-/// not match) may still disappear, because ruling them out needs types that
-/// MIR does not have.
-fn is_removable_expr(expr: &MirExpr) -> bool {
-    is_pure_expr(expr) && !may_divide_by_zero(expr)
+/// Owner decision (Phase 2 step 1, journal 0008, B6): only errors that depend on the numbers are
+/// protected, which are division by zero and overflow. Type and shape errors (`"a" - 1`, adding
+/// tensors whose shapes do not match) may still disappear, because ruling them out needs types
+/// that MIR does not have.
+fn is_removable_expr(expr: &MirExpr, slots: &Slots) -> bool {
+    is_pure_expr(expr) && !int_arith_may_fail(expr, slots)
 }
 
+/// Whether `expr` holds whole-number arithmetic that may divide by zero or overflow.
 /// For pure expressions; every other kind counts as `true`.
-fn may_divide_by_zero(expr: &MirExpr) -> bool {
+pub(crate) fn int_arith_may_fail(expr: &MirExpr, slots: &Slots) -> bool {
+    let fails = |e: &MirExpr| int_arith_may_fail(e, slots);
+    let maybe_int = |e: &MirExpr| matches!(kinds::of_expr(e, slots), Kind::Int | Kind::Unknown) && !is_surely_float(e);
     match &expr.kind {
         MirExprKind::Binary { op, left, right } => {
-            let divides = matches!(op, BinOp::Div | BinOp::Mod)
-                && !matches!(right.kind, MirExprKind::IntLit(n) if n != 0)
-                && !is_surely_float(left)
-                && !is_surely_float(right);
-            divides || may_divide_by_zero(left) || may_divide_by_zero(right)
+            let this = match (op, &left.kind, &right.kind) {
+                (_, MirExprKind::IntLit(a), MirExprKind::IntLit(b)) => fold_int_binop(*op, *a, *b).is_none(),
+                // `-1` overflows for the smallest number.
+                (BinOp::Div, _, MirExprKind::IntLit(n)) if !matches!(n, 0 | -1) => false,
+                (BinOp::Mod, _, MirExprKind::IntLit(n)) if *n != 0 => false,
+                (BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Mod | BinOp::Pow, ..) => {
+                    maybe_int(left) && maybe_int(right)
+                }
+                _ => false,
+            };
+            this || fails(left) || fails(right)
         }
-        MirExprKind::Unary { operand, .. } => may_divide_by_zero(operand),
-        MirExprKind::Field { object, .. } => may_divide_by_zero(object),
+        MirExprKind::Unary { op, operand } => {
+            let this = match operand.kind {
+                MirExprKind::IntLit(n) => n == i64::MIN,
+                _ => maybe_int(operand),
+            };
+            *op == UnaryOp::Neg && this || fails(operand)
+        }
+        MirExprKind::Field { object, .. } => fails(object),
         MirExprKind::TupleLit(es)
         | MirExprKind::ArrayLit(es)
-        | MirExprKind::VariantLit { fields: es, .. } => es.iter().any(may_divide_by_zero),
-        MirExprKind::TensorLit { rows } => rows.iter().flatten().any(may_divide_by_zero),
-        MirExprKind::StructLit { fields, .. } => fields.iter().any(|(_, e)| may_divide_by_zero(e)),
+        | MirExprKind::VariantLit { fields: es, .. } => es.iter().any(fails),
+        MirExprKind::TensorLit { rows } => rows.iter().flatten().any(fails),
+        MirExprKind::StructLit { fields, .. } => fields.iter().any(|(_, e)| fails(e)),
         _ => !is_pure_expr(expr),
     }
 }
@@ -1297,23 +1321,31 @@ fn strength_reduce_expr(expr: &mut MirExpr, slots: &Slots) -> usize {
 }
 
 /// True if `expr` certainly evaluates to an `Int` with no error and no side
-/// effect: integer literals and local variables that only ever hold an `Int`,
-/// combined with wrapping `+ - *` and unary `-`.
+/// effect: an integer literal, a local variable that only ever holds an `Int`, or `+ - *` or
+/// unary `-` of literals whose result fits.
 ///
 /// Rewrites that DROP an operand (`x * 0 => 0`) are only sound for such
 /// operands. Any other variable may hold a Float, Tensor or
-/// NA (`t * 0` is a zero tensor, not `Int 0`), and a general expression may
-/// fail — `(0 % 0) * 0` must still raise "modulo by zero".
+/// NA (`t * 0` is a zero tensor, not `Int 0`), and arithmetic may
+/// fail — `(0 % 0) * 0` must still raise "modulo by zero", and `(a + b) * 0` an overflow.
 pub(crate) fn is_int_total(expr: &MirExpr, slots: &Slots) -> bool {
     match &expr.kind {
         MirExprKind::IntLit(_) => true,
         MirExprKind::VarLocal { slot, .. } => slots.get(*slot) == Kind::Int,
-        MirExprKind::Binary { op: BinOp::Add | BinOp::Sub | BinOp::Mul, left, right } => {
-            is_int_total(left, slots) && is_int_total(right, slots)
+        MirExprKind::Binary { op, left, right } => match (&left.kind, &right.kind) {
+            (MirExprKind::IntLit(a), MirExprKind::IntLit(b)) => literals_fit(*op, *a, *b),
+            _ => false,
+        },
+        MirExprKind::Unary { op: UnaryOp::Neg, operand } => {
+            matches!(operand.kind, MirExprKind::IntLit(n) if n != i64::MIN)
         }
-        MirExprKind::Unary { op: UnaryOp::Neg, operand } => is_int_total(operand, slots),
         _ => false,
     }
+}
+
+/// Whether `op` is `+`, `-` or `*` and the result fits.
+pub(crate) fn literals_fit(op: BinOp, a: i64, b: i64) -> bool {
+    matches!(op, BinOp::Add | BinOp::Sub | BinOp::Mul) && fold_int_binop(op, a, b).is_some()
 }
 
 /// True if evaluating `expr` twice is indistinguishable from once: a plain
@@ -1613,20 +1645,21 @@ fn apply_cse_replacements_expr(expr: &mut MirExpr, replacements: &BTreeMap<Strin
 /// signal and as a permanent observability surface via
 /// [`apply_pass_with_diagnostics`].
 fn licm_fn(func: &mut MirFunction) -> usize {
-    licm_body(&mut func.body)
+    let slots = kinds::of_function(func);
+    licm_body(&mut func.body, &slots)
 }
 
-fn licm_body(body: &mut MirBody) -> usize {
+fn licm_body(body: &mut MirBody, slots: &Slots) -> usize {
     let mut count = 0;
     // Process nested structures first (bottom-up).
     for stmt in &mut body.stmts {
         match stmt {
             MirStmt::If { then_body, else_body, .. } => {
-                count += licm_body(then_body);
-                if let Some(eb) = else_body { count += licm_body(eb); }
+                count += licm_body(then_body, slots);
+                if let Some(eb) = else_body { count += licm_body(eb, slots); }
             }
-            MirStmt::While { body: wb, .. } => count += licm_body(wb),
-            MirStmt::NoGcBlock(b) => count += licm_body(b),
+            MirStmt::While { body: wb, .. } => count += licm_body(wb, slots),
+            MirStmt::NoGcBlock(b) => count += licm_body(b, slots),
             _ => {}
         }
     }
@@ -1653,7 +1686,7 @@ fn licm_body(body: &mut MirBody) -> usize {
                 if j != i { outside.extend(n.iter().cloned()); }
             }
             let Hoisted { free, guarded, body: remaining_body } =
-                hoist_invariants(&cond, loop_body, &outside);
+                hoist_invariants(&cond, loop_body, &outside, slots);
             // Each hoisted statement is one rewrite opportunity — the
             // deterministic LICM training signal.
             count += free.len() + guarded.len();
@@ -1680,9 +1713,9 @@ fn licm_body(body: &mut MirBody) -> usize {
 
 /// What [`hoist_invariants`] took out of a loop.
 struct Hoisted {
-    /// Cannot divide by zero: placed before the loop.
+    /// Cannot fail: placed before the loop.
     free: Vec<MirStmt>,
-    /// May divide by zero: placed before the loop, but only evaluated if the
+    /// May divide by zero or overflow: placed before the loop, but only evaluated if the
     /// loop runs at least once.
     guarded: Vec<MirStmt>,
     body: MirBody,
@@ -1691,12 +1724,13 @@ struct Hoisted {
 /// Try to hoist loop-invariant let-bindings out of a while body.
 ///
 /// A `let` binding is hoisted only if ALL of the following hold:
-/// 1. Its initializer is pure. If it may divide by zero
-///    ([`may_divide_by_zero`]) it is only evaluated when the loop runs
+/// 1. Its initializer is pure. If it may divide by zero or overflow
+///    ([`int_arith_may_fail`]) it is only evaluated when the loop runs
 ///    (`guarded`), and then only if the first iteration was bound to reach
 ///    it: the condition is pure, since the guard evaluates it once more, and
 ///    every statement before the `let` is [`is_plain_stmt`], so none can
-///    leave the loop, print or fail with another error first.
+///    leave the loop or print first. If one of them fails as well, the program
+///    may report the hoisted error instead.
 /// 2. The initializer reads no variable that the loop (condition, body or
 ///    tail expression) binds or writes, where a write to `p.f` or `p[i]`
 ///    writes `p`. Finding M2 (Phase 1 step 4): field writes were not
@@ -1718,6 +1752,7 @@ fn hoist_invariants(
     cond: &MirExpr,
     loop_body: MirBody,
     outside: &BTreeSet<String>,
+    slots: &Slots,
 ) -> Hoisted {
     let mut changed = VarEffects::default();
     effects_expr(cond, &mut changed);
@@ -1733,7 +1768,7 @@ fn hoist_invariants(
         if let MirStmt::Let { ref name, ref init, mutable, alloc_hint, slot } = stmt {
             let mut reads = BTreeSet::new();
             collect_used_vars_expr(init, &mut reads);
-            let can_fail = may_divide_by_zero(init);
+            let can_fail = int_arith_may_fail(init, slots);
             if is_pure_expr(init)
                 && (!can_fail || always_reached)
                 && !reads.iter().any(|r| changed.touches(r))
@@ -2472,6 +2507,23 @@ mod tests {
     // -- DCE tests --
 
     #[test]
+    fn an_unused_array_goes_but_not_the_arithmetic_that_may_fail() {
+        let int = |n| MirExpr { kind: MirExprKind::IntLit(n) };
+        let add = |n| {
+            let x = MirExpr { kind: MirExprKind::Var("x".into()) };
+            MirExpr { kind: MirExprKind::Binary { op: BinOp::Add, left: Box::new(x), right: Box::new(int(n)) } }
+        };
+        let array = |es| MirExpr { kind: MirExprKind::ArrayLit(es) };
+        let init = array(vec![add(1), int(5), MirExpr { kind: MirExprKind::TupleLit(vec![add(2)]) }]);
+        let unused = MirStmt::Let { name: "a".into(), mutable: false, init, alloc_hint: None, slot: None };
+        let mut body = MirBody { stmts: vec![unused], result: Some(Box::new(int(7))) };
+        dce_body(&mut body, &Slots::UNKNOWN);
+        let parts: Vec<String> = body.stmts.iter().map(|s| format!("{s:?}")).collect();
+        let want: Vec<String> = [add(1), add(2)].map(|e| format!("{:?}", MirStmt::Expr(e))).into();
+        assert_eq!(parts, want);
+    }
+
+    #[test]
     fn test_dce_removes_unused_pure_let() {
         let mut body = MirBody {
             stmts: vec![
@@ -2489,7 +2541,7 @@ mod tests {
             ],
             result: None,
         };
-        dce_body(&mut body);
+        dce_body(&mut body, &Slots::UNKNOWN);
         // The unused let should be removed.
         assert_eq!(body.stmts.len(), 1);
         assert!(matches!(body.stmts[0], MirStmt::Expr(_)));
@@ -2509,7 +2561,7 @@ mod tests {
             ],
             result: Some(Box::new(mk_expr(MirExprKind::Var("x".to_string())))),
         };
-        dce_body(&mut body);
+        dce_body(&mut body, &Slots::UNKNOWN);
         assert_eq!(body.stmts.len(), 1);
     }
 
@@ -2526,7 +2578,7 @@ mod tests {
             }],
             result: None,
         };
-        dce_body(&mut body);
+        dce_body(&mut body, &Slots::UNKNOWN);
         assert!(body.stmts.is_empty());
     }
 
@@ -2543,7 +2595,7 @@ mod tests {
             }],
             result: None,
         };
-        dce_body(&mut body);
+        dce_body(&mut body, &Slots::UNKNOWN);
         assert_eq!(body.stmts.len(), 1);
         assert!(matches!(body.stmts[0], MirStmt::Expr(_)));
     }
@@ -2560,7 +2612,7 @@ mod tests {
             }],
             result: None,
         };
-        dce_body(&mut body);
+        dce_body(&mut body, &Slots::UNKNOWN);
         assert!(body.stmts.is_empty());
     }
 
@@ -2819,7 +2871,7 @@ mod tests {
             }],
             result: None,
         };
-        licm_body(&mut body);
+        licm_body(&mut body, &Slots::UNKNOWN);
 
         // The invariant `let inv = 1 + 2` should be hoisted before the while.
         assert_eq!(body.stmts.len(), 2);
@@ -2865,7 +2917,7 @@ mod tests {
             }],
             result: None,
         };
-        licm_body(&mut body);
+        licm_body(&mut body, &Slots::UNKNOWN);
 
         // Nothing should be hoisted.
         assert_eq!(body.stmts.len(), 1);

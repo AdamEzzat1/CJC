@@ -233,10 +233,10 @@ fn position_signature(state: Any) -> i64 {
     let h = 1469598103;  // FNV-ish offset (any deterministic constant)
     let i = 0;
     while i < 16 {
-        h = h * 31 + board[i];
+        h = wrapping_add(wrapping_mul(h, 31), board[i]);
         i = i + 1;
     }
-    h * 17 + side
+    wrapping_add(wrapping_mul(h, 17), side)
 }
 
 fn rep_count(history: Any, sig: i64) -> i64 {

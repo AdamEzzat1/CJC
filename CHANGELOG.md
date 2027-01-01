@@ -15,6 +15,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Changed
 
+#### Integer overflow
+- **Programs change:** a whole-number result that does not fit in 64 bits is error E8006. It used to wrap around: `9223372036854775807 + 1` was negative. This holds for `+ - * / **`, `-x`, `abs`, `sum` and whole-number columns of data frames. `0 ** -1` is an error too.
+- New: `wrapping_add`, `wrapping_sub` and `wrapping_mul`, for programs that want to wrap, such as hash functions.
+
 #### Whole numbers where `f64` is declared
 - **Programs change:** a whole number for a parameter, return value, variable, constant or struct field declared `f64` or `f32` is an error when the program runs. It used to stay a whole number, so `x / 2` gave 3 for 7. Write `7.0`, or `float(n)`.
 

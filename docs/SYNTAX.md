@@ -293,6 +293,8 @@ s !~ /pat/              // regex not-match (Bool)
 
 `==` compares arrays, tuples, structs and enums part by part. `1 == 1.0` is true, also inside them; NaN and NA are equal to nothing. Two tensors, maps or functions cannot be compared: that is an error, also when they are parts of something else.
 
+Whole-number arithmetic whose result does not fit in 64 bits is error `E8006`. `wrapping_add(a, b)`, `wrapping_sub(a, b)` and `wrapping_mul(a, b)` wrap around instead.
+
 **AST:** `ExprKind::Binary { op: BinOp, left, right }`.
 
 The `~=` (Match) and `!~` (NotMatch) operators require the left operand to be `String`, `ByteSlice`, or `StrView` and the right operand to be `Regex`. They return `Bool`.

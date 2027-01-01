@@ -8,7 +8,7 @@
 //! state. Anything that needs `&mut self` on an interpreter (print, gc_*,
 //! clock, Tensor.randn) stays in each executor.
 
-use cjc_repro::dmath::DetMath;
+use cjc_repro::dmath::{DetMath, INT_OVERFLOW};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -151,7 +151,8 @@ pub fn value_to_bytes(val: &Value) -> Result<Vec<u8>, String> {
 
 /// The sum of an array or a tensor.
 ///
-/// Only Ints give an Int, which wraps on overflow like `+`; an empty array gives `0`.
+/// Only Ints give an Int, and an error if the total does not fit in one; a partial sum may be too
+/// large, so the order does not matter here either. An empty array gives `0`.
 /// Otherwise the sum is exact until it is rounded once, as in [`Tensor::sum`], and does
 /// not depend on the order. NA values are skipped, as in `mean`.
 fn sum(value: &Value) -> Result<Value, String> {
@@ -161,8 +162,9 @@ fn sum(value: &Value) -> Result<Value, String> {
         _ => return Err(format!("expected Array or Tensor, got {}", value.type_name())),
     };
     if items.iter().all(|v| matches!(v, Value::Int(_) | Value::Na)) {
-        let ints = items.iter().map(|v| if let Value::Int(i) = v { *i } else { 0 });
-        return Ok(Value::Int(ints.fold(0, i64::wrapping_add)));
+        // An `i128` holds the sum of 2^64 Ints.
+        let total: i128 = items.iter().map(|v| if let Value::Int(i) = v { i128::from(*i) } else { 0 }).sum();
+        return i64::try_from(total).map(Value::Int).map_err(|_| INT_OVERFLOW.into());
     }
     Ok(Value::Float(crate::accumulator::binned_sum_f64(&value_to_f64_vec(value)?)))
 }
@@ -1152,7 +1154,7 @@ pub fn dispatch_builtin(name: &str, args: &[Value]) -> Result<Option<Value>, Str
             }
             match &args[0] {
                 Value::Float(f) => Ok(Some(Value::Float(f.abs()))),
-                Value::Int(i) => Ok(Some(Value::Int(i.abs()))),
+                Value::Int(i) => Ok(Some(Value::Int(i.checked_abs().ok_or(INT_OVERFLOW)?))),
                 _ => Err(format!("abs requires a number, got {}", args[0].type_name())),
             }
         }
@@ -4002,6 +4004,17 @@ pub fn dispatch_builtin(name: &str, args: &[Value]) -> Result<Option<Value>, Str
             let a = match &args[0] { Value::Int(i) => *i, _ => return Err("bit_xor: expected Int".into()) };
             let b = match &args[1] { Value::Int(i) => *i, _ => return Err("bit_xor: expected Int".into()) };
             Ok(Some(Value::Int(a ^ b)))
+        }
+        "wrapping_add" | "wrapping_sub" | "wrapping_mul" => {
+            let [Value::Int(a), Value::Int(b)] = args else {
+                let got: Vec<&str> = args.iter().map(Value::type_name).collect();
+                return Err(format!("{name} requires 2 Int arguments, got ({})", got.join(", ")));
+            };
+            Ok(Some(Value::Int(match name {
+                "wrapping_add" => a.wrapping_add(*b),
+                "wrapping_sub" => a.wrapping_sub(*b),
+                _ => a.wrapping_mul(*b),
+            })))
         }
         "bit_not" => {
             if args.len() != 1 { return Err("bit_not requires 1 Int arg".into()); }

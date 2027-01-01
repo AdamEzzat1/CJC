@@ -57,8 +57,9 @@ None of these is lint-enforced yet (A-11):
 - `DefaultHasher` output that is persisted or compared to goldens.
 
 ## 6. Integer semantics (S2 until decided)
-- Today: wrap on overflow, shift count mod 64, `i64::MIN / -1` wraps, truncating `/` and `%`
-  (A-08). These are consistent everywhere.
+- Overflow is an error (E8006, C-141), also for `i64::MIN / -1`; `i64::MIN % -1` is 0. So whole-number
+  `+ - *` can fail: a pass must not drop, hoist or fold it without `int_arith_may_fail`.
+- Shift count mod 64, truncating `/` and `%` (A-08). These are consistent everywhere.
 - Flag any change that breaks consistency between eval, MIR and the folder.
 - Flag any build-profile-dependent arithmetic: plain `+` in Rust panics in debug.
 

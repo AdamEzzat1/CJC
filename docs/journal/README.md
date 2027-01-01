@@ -123,3 +123,4 @@ not copied, and an interview version that serves as the answer key for the learn
 | [0114](0114-a-whole-number-is-not-an-f64.md) | `half(7)` gave 3 with `x: f64`; a whole number where `f64` is declared is an error now | 2026-12-31 | C-138 |
 | [0115](0115-large-values-in-a-small-window.md) | The rolling functions of Bastion lost their digits for large values; each window is calculated from one of its own values now | 2026-12-31 | C-139, C-105 |
 | [0116](0116-the-error-every-deviation-shares.md) | Variance, skewness and correlation lost digits near 1e12 because the mean was rounded; the error is measured and taken out at the end | 2026-12-31 | C-140 |
+| [0117](0117-a-number-that-does-not-fit.md) | Whole numbers wrapped around; an overflow is an error now, also where the optimizer moved or dropped the calculation | 2027-01-01 | C-141, C-73, C-117 |

@@ -112,9 +112,10 @@ impl Op {
         }
     }
 
-    /// Whether it can fail when its operands do not: Int `/` and `%` by zero.
+    /// Whether it can fail when its operands do not: Int `/` and `%` by zero, and overflow.
     pub fn can_fail(self) -> bool {
-        matches!(self, Op::Bin(BinOp::Div | BinOp::Mod, Kind::Int, Kind::Int))
+        use BinOp::*;
+        matches!(self, Op::Bin(Add | Sub | Mul | Div | Mod, Kind::Int, Kind::Int) | Op::Un(UnOp::Neg, Kind::Int))
     }
 
     /// As in the `egraph` pass (`MirCost`): multiply, divide and remainder count 2.
@@ -129,9 +130,10 @@ pub enum Value {
     Int(i64),
     Float(u64),
     Bool(bool),
-    /// `/` by zero, `%` by zero.
+    /// `/` by zero, `%` by zero, a result that does not fit.
     DivError,
     ModError,
+    Overflow,
 }
 
 impl Value {
@@ -139,8 +141,8 @@ impl Value {
         Value::Float(if x.is_nan() { f64::NAN.to_bits() } else { x.to_bits() })
     }
 
-    fn failed(self) -> bool {
-        matches!(self, Value::DivError | Value::ModError)
+    pub fn failed(self) -> bool {
+        matches!(self, Value::DivError | Value::ModError | Value::Overflow)
     }
 
     fn as_f64(self) -> f64 {
@@ -150,6 +152,10 @@ impl Value {
             _ => unreachable!("operators are typed"),
         }
     }
+}
+
+fn fits(result: Option<i64>) -> Value {
+    result.map_or(Value::Overflow, Value::Int)
 }
 
 /// One operator on values, as `binop_int`, `binop_float` and `eval_unary` in `cjc-mir-exec`. A test
@@ -165,18 +171,18 @@ pub fn apply(op: Op, a: Value, b: Value) -> Value {
         return b;
     }
     match (op, a, b) {
-        (Op::Un(UnOp::Neg, _), Value::Int(a), _) => Value::Int(a.wrapping_neg()),
+        (Op::Un(UnOp::Neg, _), Value::Int(a), _) => fits(a.checked_neg()),
         (Op::Un(UnOp::Neg, _), a, _) => Value::float(-a.as_f64()),
         (Op::Un(UnOp::Not, _), Value::Bool(a), _) => Value::Bool(!a),
         (Op::Un(UnOp::BitNot, _), Value::Int(a), _) => Value::Int(!a),
         (Op::Bin(And | Or, ..), _, b) => b,
         (Op::Bin(op, ..), Value::Bool(a), Value::Bool(b)) => Value::Bool((a == b) == (op == Eq)),
         (Op::Bin(op, ..), Value::Int(a), Value::Int(b)) => match op {
-            Add => Value::Int(a.wrapping_add(b)),
-            Sub => Value::Int(a.wrapping_sub(b)),
-            Mul => Value::Int(a.wrapping_mul(b)),
+            Add => fits(a.checked_add(b)),
+            Sub => fits(a.checked_sub(b)),
+            Mul => fits(a.checked_mul(b)),
             Div if b == 0 => Value::DivError,
-            Div => Value::Int(a.wrapping_div(b)),
+            Div => fits(a.checked_div(b)),
             Mod if b == 0 => Value::ModError,
             Mod => Value::Int(a.wrapping_rem(b)),
             Eq => Value::Bool(a == b),

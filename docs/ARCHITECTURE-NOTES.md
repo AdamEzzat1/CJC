@@ -84,7 +84,8 @@ plain optimised MIR path (:1099-1106); `--pinn-weights` selects the PINN v2 plan
   for statically-`Int` `x` (because `-0.0 + 0.0 = +0.0`), `x*0 → 0` only for total Int
   expressions, never for floats; `x*1`, `x/1`, `x-0` are bit-exact; `x*2 → x+x` is bit-exact.
   There is no `x-x` rule. This already satisfies the program's float-rewrite traps (section
-  "Hard rules"). Probed on 19 edge expressions (integer wrap, `i64::MIN / -1`, shifts,
+  "Hard rules"). Since C-141 whole-number arithmetic can overflow with an error, and `x*0 → 0` only holds for
+  variables and literals. Probed on 19 edge expressions (integer wrap, `i64::MIN / -1`, shifts,
   float `%`, NaN, ±inf): folded and unfolded results are identical in all three modes
   (`docs/CLAIMS.md` C-09).
 

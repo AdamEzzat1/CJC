@@ -624,7 +624,7 @@ pub fn builtin_effects() -> BTreeMap<&'static str, EffectSet> {
     m.insert("OptimizerState.step", mutates_alloc);
 
     // ── Phase C3: Bitwise operations ──
-    for name in &["bit_and", "bit_or", "bit_xor", "bit_not", "bit_shl", "bit_shr", "popcount"] {
+    for name in &["bit_and", "bit_or", "bit_xor", "bit_not", "bit_shl", "bit_shr", "popcount", "wrapping_add", "wrapping_sub", "wrapping_mul"] {
         m.insert(*name, pure);
     }
 

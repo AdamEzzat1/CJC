@@ -29,7 +29,12 @@ fn the_teachers_see_every_operation() {
     let mut seen = BTreeSet::new();
     for seed in 0..600 {
         let p = gen::generate(seed, &gen::TEACHER, true);
-        for c in teach::cases(&p).unwrap_or_else(|e| panic!("seed {seed}: {e}\n{}", p.source())) {
+        let cases = match teach::cases(&p) {
+            // It stops before it has a result.
+            Err(e) if e.contains("integer overflow") => continue,
+            cases => cases.unwrap_or_else(|e| panic!("seed {seed}: {e}\n{}", p.source())),
+        };
+        for c in cases {
             let op = c.split("\"op\":\"").nth(1).expect("an op").split('"').next().unwrap();
             seen.insert(op.to_string());
         }

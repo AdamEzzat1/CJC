@@ -50,7 +50,6 @@
 (true || xf) -> true
 (true || xb) -> true
 # R14 --x
-(-(-xi)) -> xi
 (-(-xf)) -> xf
 # R15 !!x
 (!(!xb)) -> xb

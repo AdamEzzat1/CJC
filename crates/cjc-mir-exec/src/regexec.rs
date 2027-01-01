@@ -215,6 +215,16 @@ impl MirExecutor {
                         w[d] = $e as u64;
                     }};
                 }
+                // `None` if the result does not fit.
+                macro_rules! checked {
+                    (|$x:ident, $y:ident| $e:expr) => {{
+                        let ($x, $y) = (w[a] as i64, w[b] as i64);
+                        match $e {
+                            Some(v) => w[d] = v as u64,
+                            None => return Err(crate::int_overflow()),
+                        }
+                    }};
+                }
                 macro_rules! float {
                     (|$x:ident, $y:ident| $e:expr) => {{
                         let ($x, $y) = (f64::from_bits(w[a]), f64::from_bits(w[b]));
@@ -232,14 +242,14 @@ impl MirExecutor {
                     Op::Copy => w[d] = w[a],
                     Op::ToF64 => w[d] = (w[a] as i64 as f64).to_bits(),
 
-                    Op::AddI => int!(|x, y| x.wrapping_add(y)),
-                    Op::SubI => int!(|x, y| x.wrapping_sub(y)),
-                    Op::MulI => int!(|x, y| x.wrapping_mul(y)),
+                    Op::AddI => checked!(|x, y| x.checked_add(y)),
+                    Op::SubI => checked!(|x, y| x.checked_sub(y)),
+                    Op::MulI => checked!(|x, y| x.checked_mul(y)),
                     Op::DivI if w[b] == 0 => return Err(crate::division_by_zero()),
-                    Op::DivI => int!(|x, y| x.wrapping_div(y)),
+                    Op::DivI => checked!(|x, y| x.checked_div(y)),
                     Op::ModI if w[b] == 0 => return Err(crate::modulo_by_zero()),
                     Op::ModI => int!(|x, y| x.wrapping_rem(y)),
-                    Op::PowI => int!(|x, y| int_pow(x, y)),
+                    Op::PowI => checked!(|x, y| int_pow(x, y)),
                     Op::AndI => int!(|x, y| x & y),
                     Op::OrI => int!(|x, y| x | y),
                     Op::XorI => int!(|x, y| x ^ y),
@@ -262,7 +272,7 @@ impl MirExecutor {
                     Op::LtF => float_test!(|x, y| (x < y)),
                     Op::LeF => float_test!(|x, y| (x <= y)),
 
-                    Op::NegI => w[d] = (w[a] as i64).wrapping_neg() as u64,
+                    Op::NegI => w[d] = (w[a] as i64).checked_neg().ok_or_else(crate::int_overflow)? as u64,
                     Op::NotI => w[d] = !w[a],
                     Op::NegF => w[d] = (-f64::from_bits(w[a])).to_bits(),
                     Op::NotB => w[d] = w[a] ^ 1,

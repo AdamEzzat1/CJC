@@ -118,6 +118,7 @@ pub fn enumerate(max: usize, literals: &[Op], samples: &[Sample]) -> Groups {
                 Value::Bool(b) => (3, b as u64),
                 Value::DivError => (4, 0),
                 Value::ModError => (5, 0),
+                Value::Overflow => (6, 0),
             };
             h = (h ^ (u128::from(bits) << 3 | tag)).wrapping_mul(0x0000_0000_0100_0000_0000_0000_0000_013b);
             h ^= h >> 67;
@@ -134,7 +135,7 @@ pub fn enumerate(max: usize, literals: &[Op], samples: &[Sample]) -> Groups {
         let mut new: BTreeMap<usize, Vec<Value>> = BTreeMap::new();
         let mut add = |term: Rc<Term>, values: Vec<Value>| {
             built += 1;
-            if values.iter().all(|v| matches!(v, Value::DivError | Value::ModError)) {
+            if values.iter().all(|v| v.failed()) {
                 return;
             }
             let g = *index.entry(hash(&values)).or_insert_with(|| {

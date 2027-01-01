@@ -109,6 +109,9 @@ pub const BUILTIN_RETURNS: &[(&str, Returns)] = &[
     ("tan", Always(Float)),
     ("tanh", FloatOrTensor),
     ("to_string", Always(Str)),
+    ("wrapping_add", Always(Int)),
+    ("wrapping_mul", Always(Int)),
+    ("wrapping_sub", Always(Int)),
 ];
 
 /// The kind of `name(args)`, if the call succeeds and `name` is not a user function.

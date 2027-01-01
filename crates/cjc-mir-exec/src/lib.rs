@@ -525,6 +525,15 @@ fn modulo_by_zero() -> MirExecError {
     MirExecError::Runtime("modulo by zero".to_string())
 }
 
+#[cold]
+fn int_overflow() -> MirExecError {
+    MirExecError::Coded(cjc_diag::ErrorCode::E8006, cjc_repro::dmath::INT_OVERFLOW.to_string())
+}
+
+fn int_or_overflow(result: Option<i64>) -> MirExecResult {
+    result.map(Value::Int).ok_or_else(int_overflow)
+}
+
 fn condition_not_bool(what: &str, v: &Value) -> MirExecError {
     MirExecError::Runtime(format!("{what} condition must be Bool, got {}", v.type_name()))
 }
@@ -2058,21 +2067,21 @@ impl MirExecutor {
 
     fn binop_int(&self, op: BinOp, a: i64, b: i64) -> MirExecResult {
         match op {
-            BinOp::Add => Ok(Value::Int(a.wrapping_add(b))),
-            BinOp::Sub => Ok(Value::Int(a.wrapping_sub(b))),
-            BinOp::Mul => Ok(Value::Int(a.wrapping_mul(b))),
+            BinOp::Add => int_or_overflow(a.checked_add(b)),
+            BinOp::Sub => int_or_overflow(a.checked_sub(b)),
+            BinOp::Mul => int_or_overflow(a.checked_mul(b)),
             BinOp::Div => {
                 if b == 0 {
                     Err(division_by_zero())
                 } else {
-                    // Wrapping, like `+ - *`: `i64::MIN / -1` would otherwise panic.
-                    Ok(Value::Int(a.wrapping_div(b)))
+                    int_or_overflow(a.checked_div(b))
                 }
             }
             BinOp::Mod => {
                 if b == 0 {
                     Err(modulo_by_zero())
                 } else {
+                    // `i64::MIN % -1` is 0, though the quotient would overflow.
                     Ok(Value::Int(a.wrapping_rem(b)))
                 }
             }
@@ -2082,7 +2091,7 @@ impl MirExecutor {
             BinOp::Gt => Ok(Value::Bool(a > b)),
             BinOp::Le => Ok(Value::Bool(a <= b)),
             BinOp::Ge => Ok(Value::Bool(a >= b)),
-            BinOp::Pow => Ok(Value::Int(cjc_repro::dmath::int_pow(a, b))),
+            BinOp::Pow => int_or_overflow(cjc_repro::dmath::int_pow(a, b)),
             BinOp::BitAnd => Ok(Value::Int(a & b)),
             BinOp::BitOr => Ok(Value::Int(a | b)),
             BinOp::BitXor => Ok(Value::Int(a ^ b)),
@@ -2131,8 +2140,7 @@ impl MirExecutor {
 
     fn unary_value(&mut self, op: UnaryOp, val: Value) -> MirExecResult {
         match (op, &val) {
-            // Wrapping, like binary `-`: `-i64::MIN` panics in debug builds.
-            (UnaryOp::Neg, Value::Int(v)) => Ok(Value::Int(v.wrapping_neg())),
+            (UnaryOp::Neg, Value::Int(v)) => int_or_overflow(v.checked_neg()),
             (UnaryOp::Neg, Value::Float(v)) => Ok(Value::Float(-v)),
             (UnaryOp::Neg, Value::Tensor(t)) => {
                 // Option B (Phase A1): element-wise FP negation.
@@ -2545,6 +2553,9 @@ impl MirExecutor {
                 | "bit_shl"
                 | "bit_shr"
                 | "popcount"
+                | "wrapping_add"
+                | "wrapping_sub"
+                | "wrapping_mul"
                 // ML primitives: embedding & batch
                 | "embedding"
                 | "batch_indices"

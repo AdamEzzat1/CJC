@@ -248,3 +248,10 @@ same shape, the energy-selector plan cuts interpreter wall time
 remains ablation-grade, not default-on; margin gating (handoff §3)
 is still the next hardening step, now with a stopwatch to verify it
 against.
+
+## Since integer overflow is an error (2027-01-01)
+
+The six selector wins do not hold any more (journal 0117). They came from deleting unused arrays and tuples with `i + 1`,
+`i * 2` or `i * i` in them. That arithmetic can overflow now, so it stays; only the allocation goes. The modeled ratio is
+0.992 for `mem_grad_a1..a5` and 1.488 for `holdout_alloc_pulse`, where one statement becomes several. Gate 4 therefore stops
+`cana-diagnostics` at these six. The other 15 corpus subjects reproduce. The corpus and the heads trained on it are unchanged.
