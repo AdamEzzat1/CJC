@@ -5,8 +5,8 @@ kind = "replay"
 tool = "cjcl 0.1.11"
 evidence = "certs/attest.cjcl"
 evidence_hash = "sha256:d38765ae3605dc386a77d3f7d4ea0f33c32f08293b383459793c058528436024"
-result_hash = "sha256:49e7c87b1ba4f7689d3395d24cc61e05954444d70dafac2f48ddd1a01173f489"
-runtime_hash = "sha256:59738b86dfbcdbbb351b051e256a7b376b72aefc0904d02e17f9c574921aa697"
+result_hash = "sha256:232e09bfacfb16581505a8a0f457327c99a7135408137e5fb08053deaf7abc2a"
+runtime_hash = "sha256:7f48f379f02d30dde25753e056cb55acc4c1f4e52cb4365a08081a1e4f88a472"
 
 [[function]]
 name = "descriptive.cummean"

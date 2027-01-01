@@ -1069,3 +1069,8 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **Verdict:** SUPPORTED (journal 0115, `tests/test_bastion_rolling.rs`)
 - **As tested:** variance, deviation, z-score, covariance, correlation and slope agree with exact arithmetic to 2e-13 for levels up to 1e12 and windows up to 90 values, in both executors. 12 reference values at 1e8 and 1e12.
 - **Scope:** Trust level: Tested. No error bound is proved. The error grows with the window, because the sums are plain sums.
+
+### C-140 "Variance, skewness, kurtosis, covariance and correlation do not depend on the level of the data"
+- **Verdict:** SUPPORTED (journal 0116, `tests/test_large_level_statistics.rs`)
+- **As tested:** the builtins agree with exact integer arithmetic to 3e-14 for levels up to 1e15 and 4 to 5,000 values; rotating or reversing the data changes no bit; both executors agree.
+- **Scope:** Trust level: Tested. The functions in `stats.rs`, `t.var()`, `t.std()` and the axis forms. Not the hypothesis tests with a mean of their own (t-tests, ANOVA, Jarque-Bera and others), `acf`, or data frames.

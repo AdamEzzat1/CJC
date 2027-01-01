@@ -29,15 +29,62 @@ fn binned_mean(data: &[f64]) -> f64 {
     acc.finalize() / data.len() as f64
 }
 
+// The mean of values near 1e12 is rounded to about 1e-4, and the deviations `x - mean` of all values
+// share that error c. The functions below take it out of the moments at the end:
+// E[(d - c)^2] = E[d^2] - c^2, and so on.
+//
+// For ordinary data c^2 is far below the last digit, and the variance keeps its bits. To subtract
+// one of the values first would do the same, but then the bits would depend on the order of the data.
+
+/// The mean, and what rounding took from it: `(sum - n * mean) / n`, with the exact sum.
+fn mean_and_error(data: &[f64]) -> (f64, f64) {
+    let mut acc = BinnedAccumulatorF64::new();
+    for &x in data {
+        acc.add(x);
+    }
+    let n = data.len();
+    let mean = acc.finalize() / n as f64;
+    for part in exact_product(mean, n) {
+        acc.add(-part);
+    }
+    (mean, finite(acc.finalize() / n as f64))
+}
+
+/// Four numbers whose exact sum is `x * n`, for n below 2^52.
+fn exact_product(x: f64, n: usize) -> [f64; 4] {
+    // The upper 26 bits of x, and the rest. Times a number of 26 bits, both are exact.
+    let high = f64::from_bits(x.to_bits() & !0x7ff_ffff);
+    let (n_high, n_low) = ((n & !0x3ff_ffff) as f64, (n & 0x3ff_ffff) as f64);
+    [high * n_high, high * n_low, (x - high) * n_high, (x - high) * n_low]
+}
+
+/// `x`, or 0 if it is not finite: then there is nothing to correct.
+#[inline]
+fn finite(x: f64) -> f64 {
+    if x.is_finite() { x } else { 0.0 }
+}
+
 /// Sum of squared deviations over `n - less`: binned mean, then binned sum.
+/// `spread` repeats this with smaller numbers if the result is not finite.
 fn mean_square(data: &[f64], less: usize) -> f64 {
-    let mean = binned_mean(data);
+    let (mean, c) = mean_and_error(data);
     let mut acc = BinnedAccumulatorF64::new();
     for &x in data {
         let d = x - mean;
         acc.add(d * d);
     }
-    acc.finalize() / (data.len() - less) as f64
+    let sum = acc.finalize() - data.len() as f64 * (c * c);
+    sum / (data.len() - less) as f64
+}
+
+/// Sum of the products of the deviations of `x` and `y`: binned means, then a binned sum.
+fn cross_sum(x: &[f64], y: &[f64]) -> f64 {
+    let ((mean_x, cx), (mean_y, cy)) = (mean_and_error(x), mean_and_error(y));
+    let mut acc = BinnedAccumulatorF64::new();
+    for (x, y) in x.iter().zip(y) {
+        acc.add((x - mean_x) * (y - mean_y));
+    }
+    acc.finalize() - finite(x.len() as f64 * (cx * cy))
 }
 
 /// `x` with one form per value: -0 becomes 0, and every NaN the same NaN, which `total_cmp`
@@ -180,7 +227,7 @@ pub fn skewness(data: &[f64]) -> Result<f64, String> {
     if data.len() < 3 {
         return Err("skewness: need at least 3 elements".into());
     }
-    let mean = binned_mean(data);
+    let (mean, c) = mean_and_error(data);
     let n = data.len() as f64;
     let mut m2_acc = BinnedAccumulatorF64::new();
     let mut m3_acc = BinnedAccumulatorF64::new();
@@ -189,8 +236,12 @@ pub fn skewness(data: &[f64]) -> Result<f64, String> {
         m2_acc.add(d * d);
         m3_acc.add(d * d * d);
     }
-    let m2 = m2_acc.finalize() / n;
-    let m3 = m3_acc.finalize() / n;
+    let (e2, e3) = (m2_acc.finalize() / n, m3_acc.finalize() / n);
+    let m2 = e2 - finite(c * c);
+    let m3 = e3 - finite(c * (3.0 * e2 - 2.0 * (c * c)));
+    if m2 <= 0.0 {
+        return Err("skewness: zero variance".into());
+    }
     let sigma3 = m2.det_powf(1.5);
     if sigma3 == 0.0 {
         return Err("skewness: zero variance".into());
@@ -203,19 +254,20 @@ pub fn kurtosis(data: &[f64]) -> Result<f64, String> {
     if data.len() < 4 {
         return Err("kurtosis: need at least 4 elements".into());
     }
-    let mean = binned_mean(data);
+    let (mean, c) = mean_and_error(data);
     let n = data.len() as f64;
-    let mut m2_acc = BinnedAccumulatorF64::new();
-    let mut m4_acc = BinnedAccumulatorF64::new();
+    let [mut m2_acc, mut m3_acc, mut m4_acc] = [(); 3].map(|()| BinnedAccumulatorF64::new());
     for &x in data {
         let d = x - mean;
         let d2 = d * d;
         m2_acc.add(d2);
+        m3_acc.add(d2 * d);
         m4_acc.add(d2 * d2);
     }
-    let m2 = m2_acc.finalize() / n;
-    let m4 = m4_acc.finalize() / n;
-    if m2 == 0.0 {
+    let [e2, e3, e4] = [m2_acc, m3_acc, m4_acc].map(|acc| acc.finalize() / n);
+    let m2 = e2 - finite(c * c);
+    let m4 = e4 - finite(c * (4.0 * e3 - c * (6.0 * e2 - 3.0 * (c * c))));
+    if m2 <= 0.0 {
         return Err("kurtosis: zero variance".into());
     }
     Ok(m4 / (m2 * m2) - 3.0)
@@ -226,12 +278,12 @@ pub fn z_score(data: &[f64]) -> Result<Vec<f64>, String> {
     if data.is_empty() {
         return Err("z_score: empty data".into());
     }
-    let mean = binned_mean(data);
+    let (mean, c) = mean_and_error(data);
     let s = sd(data)?;
     if s == 0.0 {
         return Err("z_score: zero standard deviation".into());
     }
-    Ok(data.iter().map(|&x| (x - mean) / s).collect())
+    Ok(data.iter().map(|&x| ((x - mean) - c) / s).collect())
 }
 
 /// Min-max normalization: (xi - min) / (max - min).
@@ -274,8 +326,8 @@ pub fn cor(x: &[f64], y: &[f64]) -> Result<f64, String> {
     if x.len() < 2 {
         return Err("cor: need at least 2 elements".into());
     }
-    let mean_x = binned_mean(x);
-    let mean_y = binned_mean(y);
+    let ((mean_x, cx), (mean_y, cy)) = (mean_and_error(x), mean_and_error(y));
+    let n = x.len() as f64;
     let mut cov_acc = BinnedAccumulatorF64::new();
     let mut var_x_acc = BinnedAccumulatorF64::new();
     let mut var_y_acc = BinnedAccumulatorF64::new();
@@ -286,11 +338,13 @@ pub fn cor(x: &[f64], y: &[f64]) -> Result<f64, String> {
         var_x_acc.add(dx * dx);
         var_y_acc.add(dy * dy);
     }
-    let denom = (var_x_acc.finalize() * var_y_acc.finalize()).sqrt();
+    let var_x = var_x_acc.finalize() - finite(n * (cx * cx));
+    let var_y = var_y_acc.finalize() - finite(n * (cy * cy));
+    let denom = (var_x * var_y).sqrt();
     if denom == 0.0 {
         return Err("cor: zero variance in one or both arrays".into());
     }
-    Ok(cov_acc.finalize() / denom)
+    Ok((cov_acc.finalize() - finite(n * (cx * cy))) / denom)
 }
 
 /// Population covariance: sum((xi-mx)(yi-my)) / n.
@@ -301,13 +355,7 @@ pub fn cov(x: &[f64], y: &[f64]) -> Result<f64, String> {
     if x.is_empty() {
         return Err("cov: empty data".into());
     }
-    let mean_x = binned_mean(x);
-    let mean_y = binned_mean(y);
-    let mut acc = BinnedAccumulatorF64::new();
-    for i in 0..x.len() {
-        acc.add((x[i] - mean_x) * (y[i] - mean_y));
-    }
-    Ok(acc.finalize() / x.len() as f64)
+    Ok(cross_sum(x, y) / x.len() as f64)
 }
 
 /// Sample covariance: sum((xi-mx)(yi-my)) / (n-1).
@@ -318,13 +366,7 @@ pub fn sample_cov(x: &[f64], y: &[f64]) -> Result<f64, String> {
     if x.len() < 2 {
         return Err("sample_cov: need at least 2 elements".into());
     }
-    let mean_x = binned_mean(x);
-    let mean_y = binned_mean(y);
-    let mut acc = BinnedAccumulatorF64::new();
-    for i in 0..x.len() {
-        acc.add((x[i] - mean_x) * (y[i] - mean_y));
-    }
-    Ok(acc.finalize() / (x.len() - 1) as f64)
+    Ok(cross_sum(x, y) / (x.len() - 1) as f64)
 }
 
 /// Correlation matrix for a set of variables (columns).
@@ -1010,6 +1052,18 @@ pub fn filter_mask(data: &[f64], mask: &[bool]) -> Result<Vec<f64>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// More values than a test can hold. Whole numbers below 2^53 stand for every mantissa.
+    #[test]
+    fn a_product_with_a_large_count_is_exact() {
+        let numbers = [1u64, (1 << 53) - 1, (1 << 52) + 1, 0x1a_bcde_f012_3457, (1 << 27) - 1, 1 << 27];
+        for x in numbers {
+            for n in [1, 3, (1 << 26) - 1, 1 << 26, (1 << 26) + 1, (1 << 40) + 12_345, (1 << 52) - 1] {
+                let sum: i128 = exact_product(x as f64, n).iter().map(|part| *part as i128).sum();
+                assert_eq!(sum, x as i128 * n as i128, "{x} {n}");
+            }
+        }
+    }
 
     #[test]
     fn test_variance_basic() {
