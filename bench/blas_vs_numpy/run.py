@@ -5,7 +5,8 @@
 
 Each program times itself, so its start does not count, and reports the fastest of 25 batches.
 Ours runs twice per round: A/A is the range of the ratio of these two, the noise of this machine.
-The last line uses all threads, the others one.
+The last line uses all threads, the others one. `--threads 1` alone is a limit for
+steady load only, and RAYON_NUM_THREADS for short load only; `--no-adaptive` makes the first one strict.
 """
 import math, os, pathlib, shutil, statistics, subprocess, sys, tempfile
 
@@ -38,6 +39,6 @@ def table(ours, teacher, env):
 
 with tempfile.TemporaryDirectory() as tmp:
     shutil.copytree(HERE.parents[1] / "lib" / "blas", f"{tmp}/blas")
-    for name, env in [("products", dict(os.environ, RAYON_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1")), ("threads", dict(os.environ))]:
+    for name, limit, env in [("products", ["--threads", "1", "--no-adaptive"], dict(os.environ, OPENBLAS_NUM_THREADS="1")), ("threads", [], dict(os.environ))]:
         shutil.copy(HERE / f"{name}.cjcl", tmp)
-        table([CJC, "run", "--multi-file", f"{tmp}/{name}.cjcl"], [sys.executable, str(HERE / f"{name}.py")], env)
+        table([CJC, "run", "--multi-file", *limit, f"{tmp}/{name}.cjcl"], [sys.executable, str(HERE / f"{name}.py")], env)

@@ -116,8 +116,10 @@ fn spmv_has_the_bits_of_the_reference() {
         let whole = |text: &str| format!("[{}]", text.split_whitespace().collect::<Vec<_>>().join(", "));
         let (v, x) = (tensor(&values, &[values.len()]), tensor(&x, &[x.len()]));
         let a = format!("Csr {{ values: {v}, columns: {}, starts: {}, cols: 90 }}", whole(l[2]), whole(l[3]));
-        let got = run(&format!("let y = spmv({a}, {x});\nfor v in y {{ print(v); }}")).unwrap();
-        assert_eq!(floats(&got), bits(&row(l[5])), "{}", l[0]);
+        for a in [a.clone(), format!("compact({a})")] {
+            let got = run(&format!("let y = spmv({a}, {x});\nfor v in y {{ print(v); }}")).unwrap();
+            assert_eq!(floats(&got), bits(&row(l[5])), "{}", l[0]);
+        }
     }
 }
 
@@ -163,9 +165,9 @@ fn a_damaged_sparse_matrix_is_an_error() {
     assert_eq!(call(none, "[]", "[0, 0]", "3", x).unwrap(), ["Tensor(shape=[1], data=[0.0])"]);
     for (values, columns, starts, cols, x, want) in [
         (v, "[0, 3, 1]", "[0, 2, 3]", "3", x, "column 3 is outside a vector of length 3"),
-        (v, "[0, -1, 1]", "[0, 2, 3]", "3", x, "columns must be an array of whole numbers from 0"),
-        (v, "[0, 1.0, 1]", "[0, 2, 3]", "3", x, "columns must be an array of whole numbers from 0"),
-        (v, "3", "[0, 2, 3]", "3", x, "columns must be an array of whole numbers from 0"),
+        (v, "[0, -1, 1]", "[0, 2, 3]", "3", x, "columns must be whole numbers from 0"),
+        (v, "[0, 1.0, 1]", "[0, 2, 3]", "3", x, "columns must be whole numbers from 0"),
+        (v, "3", "[0, 2, 3]", "3", x, "columns must be an array or a tensor with one dimension"),
         (v, "[0, 1]", "[0, 2]", "3", x, "3 values but 2 columns"),
         (v, "[0, 2, 1, 0]", "[0, 2, 3]", "3", x, "3 values but 4 columns"),
         (v, "[0, 2, 1]", "[]", "3", x, "must begin with 0 and end with 3"),
@@ -174,7 +176,7 @@ fn a_damaged_sparse_matrix_is_an_error() {
         (v, "[0, 2, 1]", "[0, 4]", "3", x, "must begin with 0 and end with 3"),
         (v, "[0, 2, 1]", "[0, 9, 3]", "3", x, "row 1 ends before it starts"),
         (v, "[0, 2, 1]", "[0, 2, 1, 3]", "3", x, "row 1 ends before it starts"),
-        (v, "[0, 2, 1]", "[0, -2, 3]", "3", x, "row starts must be an array of whole numbers from 0"),
+        (v, "[0, 2, 1]", "[0, -2, 3]", "3", x, "row starts must be whole numbers from 0"),
         (v, "[0, 2, 1]", "[0, 2, 3]", "4", x, "assertion failed"),
         (v, "[0, 2, 1]", "[0, 2, 3]", "3", "Tensor.from_vec([1.0, 1.0, 1.0, 1.0], [4])", "assertion failed"),
         (v, "[0, 2, 1]", "[0, 2, 3]", "3", "Tensor.from_vec([1.0, 1.0, 1.0], [3, 1])", "assertion failed"),
@@ -183,6 +185,22 @@ fn a_damaged_sparse_matrix_is_an_error() {
         let result = call(values, columns, starts, cols, x);
         assert!(result.as_ref().is_err_and(|e| e.contains(want)), "{columns} {starts}: {result:?}");
     }
+    // Positions in tensors, as `compact` makes them: the same rules.
+    for (columns, starts, want) in [
+        ("[0.0, 3.0, 1.0]", "[0.0, 2.0, 3.0]", "column 3 is outside a vector of length 3"),
+        ("[0.0, 1e15, 1.0]", "[0.0, 2.0, 3.0]", "column 1000000000000000 is outside"),
+        ("[0.0, -1.0, 1.0]", "[0.0, 2.0, 3.0]", "columns must be whole numbers from 0"),
+        ("[0.0, 0.5, 1.0]", "[0.0, 2.0, 3.0]", "columns must be whole numbers from 0"),
+        ("[0.0, 0.0 / 0.0, 1.0]", "[0.0, 2.0, 3.0]", "columns must be whole numbers from 0"),
+        ("[0.0, 2.0, 1.0]", "[0.0, 2.5, 3.0]", "row starts must be whole numbers from 0"),
+        ("[0.0, 2.0, 1.0]", "[0.0, 4.0, 3.0]", "row 1 ends before it starts"),
+        ("[0.0, 2.0, 1.0]", "[0.0, 1.0, 2.0]", "must begin with 0 and end with 3"),
+    ] {
+        let result = call(v, &format!("Tensor.from_vec({columns}, [3])"), &format!("Tensor.from_vec({starts}, [3])"), "3", x);
+        assert!(result.as_ref().is_err_and(|e| e.contains(want)), "{columns} {starts}: {result:?}");
+    }
+    let matrix = "Tensor.from_vec([0.0, 2.0, 1.0], [3, 1])";
+    assert!(call(v, matrix, "[0, 2, 3]", "3", x).unwrap_err().contains("a tensor with one dimension"));
     assert!(run("print(csr_matvec(1, 2));").unwrap_err().contains("requires 4 arguments"));
 }
 
@@ -252,7 +270,7 @@ fn the_manifest_claims_what_is_shown() {
     assert_eq!(package.changed(), Vec::<&str>::new(), "run: cjcl pkg hash --write lib/blas");
     let claims: Vec<_> = package.manifest.exports.iter().map(|e| (e.name.as_str(), e.trust)).collect();
     let bounded = Trust::Bounded;
-    let want = [("vdot", bounded), ("axpy", bounded), ("gemv", bounded), ("gemm", bounded), ("spmv", bounded), ("roundings", Trust::Tested)];
+    let want = [("vdot", bounded), ("axpy", bounded), ("gemv", bounded), ("gemm", bounded), ("compact", Trust::Tested), ("spmv", bounded), ("roundings", Trust::Tested)];
     assert_eq!(claims, want);
 }
 
@@ -264,7 +282,7 @@ fn the_certificates_hold() {
     let out = std::process::Command::new(exe).args(args).output().unwrap();
     let text = String::from_utf8(out.stdout).unwrap();
     let lean = cjc_cli::pkg::tools::lean().is_ok();
-    let want = if lean { "6 functions, 0 worth less than declared" } else { "6 functions, 5 worth less than declared" };
+    let want = if lean { "7 functions, 0 worth less than declared" } else { "7 functions, 5 worth less than declared" };
     assert!(out.status.success() == lean && text.contains(want), "{text}");
     assert!(!text.contains("FAILED") && !text.contains("OLD"), "{text}");
 }

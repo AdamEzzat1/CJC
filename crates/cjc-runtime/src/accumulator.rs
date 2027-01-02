@@ -611,11 +611,101 @@ pub fn binned_sum_f64(values: &[f64]) -> f64 {
 /// collected `a[i] * b[i]`, but allocates nothing (docs/ASM-GAP-ANALYSIS.md,
 /// G-3). Like `zip`, uses the first `min(a.len(), b.len())` pairs; callers
 /// that need equal lengths check them first.
-#[inline]
+///
+/// Long vectors first try [`filtered_dot`], which gives the same bits or nothing.
 pub fn binned_dot_f64(a: &[f64], b: &[f64]) -> f64 {
+    let n = a.len().min(b.len());
+    let (a, b) = (&a[..n], &b[..n]);
+    // Below this the exact adder alone is as fast.
+    if n >= 256 {
+        if let Some(r) = filtered_dot(a, b) {
+            return r;
+        }
+    }
+    exact_dot(a, b)
+}
+
+/// Every product goes into the exact adder.
+fn exact_dot(a: &[f64], b: &[f64]) -> f64 {
     let mut acc = BinnedAccumulatorF64::new();
     acc.add_iter(a.iter().zip(b).map(|(&x, &y)| x * y));
     acc.finalize()
+}
+
+/// Lanes of [`filtered_dot`], and products per block: each lane takes `BLOCK / LANES` products.
+const LANES: usize = 32;
+const BLOCK: usize = 4096;
+
+/// The result of [`exact_dot`] for vectors of equal length, or `None` if a quick sum cannot decide it.
+///
+/// Each lane adds its products in `sum` with the two-sum of Knuth, which also gives the exact error
+/// of every addition. So the exact sum is that of all `sum` and of all errors. The errors are added
+/// plainly in `error`, and only this can be inexact: with `n` additions in a lane, by at most about
+/// `n 2^-53` times the sum of the sizes of the errors, `size`. `off` is twice that, so the rounding
+/// of `off` and `size` themselves is inside.
+///
+/// The exact sum therefore lies between `all sum + all error - off` and the same `+ off`. Both are
+/// added exactly and rounded once. Rounding keeps the order, so if both round to one number, the exact
+/// sum rounds to it too. An overflow, infinity or NaN makes `off` infinite or NaN, and nothing is
+/// decided. No FMA: the two-sum needs the rounded additions that are written here.
+fn filtered_dot(a: &[f64], b: &[f64]) -> Option<f64> {
+    let mut acc = BinnedAccumulatorF64::new();
+    let mut off = 0.0f64;
+    for (a, b) in a.chunks(BLOCK).zip(b.chunks(BLOCK)) {
+        let lanes = two_sums(a, b);
+        acc.add_slice(&lanes.sum);
+        acc.add_slice(&lanes.error);
+        // Errors so small that this is rounded to 0 are added exactly: all are below the normal range.
+        off += lanes.size.iter().sum::<f64>() * (BLOCK / LANES) as f64 * f64::EPSILON;
+        let rest = a.len() - a.len() % LANES;
+        acc.add_iter(a[rest..].iter().zip(&b[rest..]).map(|(&x, &y)| x * y));
+    }
+    if !off.is_finite() {
+        return None;
+    }
+    let mut high = acc.clone();
+    high.add(off);
+    acc.add(-off);
+    let (low, high) = (acc.finalize(), high.finalize());
+    (low.to_bits() == high.to_bits()).then_some(low)
+}
+
+struct Lanes {
+    sum: [f64; LANES],
+    error: [f64; LANES],
+    size: [f64; LANES],
+}
+
+/// The products of all full groups of [`LANES`]; the rest is left out. Same bits on every processor.
+fn two_sums(a: &[f64], b: &[f64]) -> Lanes {
+    #[cfg(target_arch = "x86_64")]
+    if std::is_x86_feature_detected!("avx2") {
+        /// The same code, built for wider registers.
+        #[target_feature(enable = "avx2")]
+        unsafe fn wide(a: &[f64], b: &[f64]) -> Lanes {
+            two_sums_any(a, b)
+        }
+        // SAFETY: AVX2 was detected.
+        return unsafe { wide(a, b) };
+    }
+    two_sums_any(a, b)
+}
+
+#[inline(always)]
+fn two_sums_any(a: &[f64], b: &[f64]) -> Lanes {
+    let (mut sum, mut error, mut size) = ([0.0f64; LANES], [0.0f64; LANES], [0.0f64; LANES]);
+    for (x, y) in a.chunks_exact(LANES).zip(b.chunks_exact(LANES)) {
+        for l in 0..LANES {
+            let p = x[l] * y[l];
+            let t = sum[l] + p;
+            let z = t - sum[l];
+            let e = (sum[l] - (t - z)) + (p - z);
+            sum[l] = t;
+            error[l] += e;
+            size[l] += e.abs();
+        }
+    }
+    Lanes { sum, error, size }
 }
 
 /// Fused matmul + matmul kernel: computes `(A @ B) @ C` in a single pass.
@@ -775,6 +865,114 @@ pub fn binned_sum_f32(values: &[f32]) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn bits(state: &mut u64) -> u64 {
+        *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let z = (*state ^ (*state >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB) >> 1 ^ z
+    }
+
+    /// Similar sizes, very different sizes, products below the normal range, many ties, any bits,
+    /// and now and then a special value.
+    fn number(state: &mut u64, kind: usize) -> f64 {
+        let near = (bits(state) >> 11) as f64 / (1u64 << 52) as f64 - 1.0;
+        match kind {
+            0 => near,
+            1 => near * 2f64.powi((bits(state) % 600) as i32 - 300),
+            2 => near * 1e-160,
+            3 => ((bits(state) % 9) as f64 - 4.0) * 0.5,
+            4 => f64::from_bits(bits(state)),
+            _ if bits(state) % 50 > 0 => near,
+            _ => [0.0, -0.0, f64::MAX, f64::MIN_POSITIVE, f64::INFINITY, f64::NAN, 5e-324][(bits(state) % 7) as usize],
+        }
+    }
+
+    #[test]
+    fn a_long_dot_has_the_bits_of_the_exact_sum() {
+        let s = &mut 1;
+        for case in 0..3000 {
+            let n = match case % 9 {
+                0 => [255, 256, 257, 287, 288, 4095, 4096, 4097, 8192, 8223][case / 9 % 10],
+                _ => 250 + (bits(s) % 1200) as usize,
+            };
+            let (mut a, mut b): (Vec<f64>, Vec<f64>) =
+                (0..n).map(|_| (number(s, case % 6), number(s, case % 6))).unzip();
+            if case % 7 == 3 {
+                // The second half cancels the first.
+                for i in 0..n / 2 {
+                    (a[n / 2 + i], b[n / 2 + i]) = (-a[i], b[i]);
+                }
+            }
+            let want = binned_sum_f64(&a.iter().zip(&b).map(|(x, y)| x * y).collect::<Vec<_>>());
+            assert_eq!(binned_dot_f64(&a, &b).to_bits(), want.to_bits(), "case {case}, n = {n}");
+        }
+    }
+
+    /// The errors 1, 2^-60 and -1 of one lane add up to 0 when added plainly: the quick sum must not decide.
+    #[test]
+    fn errors_that_cancel_in_a_lane_are_not_decided() {
+        for lane in 0..LANES {
+            for sign in [1.0, -1.0] {
+                let (mut a, b) = (vec![0.0; 8 * LANES], vec![sign; 8 * LANES]);
+                for (i, e) in [2f64.powi(60), 1.0, 2f64.powi(-60), -1.0, -2f64.powi(60)].into_iter().enumerate() {
+                    a[i * LANES + lane] = e;
+                }
+                assert_eq!(filtered_dot(&a, &b), None, "lane {lane}");
+                assert_eq!(binned_dot_f64(&a, &b), sign * 2f64.powi(-60), "lane {lane}");
+            }
+        }
+    }
+
+    /// The exact sum is 1 + 2^-53, in the middle between two floats, or next to the middle by as
+    /// little as the smallest float. Large numbers that cancel hide it.
+    #[test]
+    fn a_long_dot_next_to_a_tie() {
+        let s = &mut 2;
+        let half = f64::EPSILON / 2.0;
+        for case in 0..600 {
+            let side = [0.0, 5e-324, 1e-300, 1e-40, 1e-20][case % 5];
+            let sign = if case % 2 == 0 { 1.0 } else { -1.0 };
+            let mut a = vec![1.0, half, sign * side];
+            for _ in 0..200 {
+                let v = number(s, case % 3) * 1e3;
+                a.extend([v, -v]);
+            }
+            for i in (1..a.len()).rev() {
+                a.swap(i, (bits(s) % (i as u64 + 1)) as usize);
+            }
+            let want = if side > 0.0 && sign > 0.0 { 1.0 + f64::EPSILON } else { 1.0 };
+            assert_eq!(binned_dot_f64(&a, &vec![1.0; a.len()]), want, "case {case}");
+        }
+    }
+
+    /// Without this, a filter that never decides would only be slow, and no test would say so.
+    #[test]
+    fn the_quick_sum_decides_ordinary_vectors_and_no_others() {
+        let s = &mut 3;
+        for n in [256, 1000, 20_000] {
+            let (a, b): (Vec<f64>, Vec<f64>) = (0..n).map(|_| (number(s, 0), number(s, 0))).unzip();
+            assert_eq!(filtered_dot(&a, &b), Some(exact_dot(&a, &b)), "n = {n}");
+        }
+        let (ones, whole) = (vec![1.0; 5000], (0..5000).map(f64::from).collect::<Vec<_>>());
+        assert_eq!(filtered_dot(&whole, &ones), Some(4999.0 * 2500.0));
+        for bad in [f64::INFINITY, f64::NAN, f64::MAX] {
+            for at in [0, 40, 4999] {
+                let mut a = whole.clone();
+                a[at] = bad;
+                assert!(filtered_dot(&a, &[2.0; 5000]).is_none_or(|r| r.to_bits() == exact_dot(&a, &[2.0; 5000]).to_bits()));
+            }
+        }
+    }
+
+    #[test]
+    fn wide_registers_change_no_bits() {
+        let s = &mut 4;
+        for case in 0..60 {
+            let (a, b): (Vec<f64>, Vec<f64>) = (0..777).map(|_| (number(s, case % 4), number(s, case % 4))).unzip();
+            let (w, p) = (two_sums(&a, &b), two_sums_any(&a, &b));
+            assert!(w.sum == p.sum && w.error == p.error && w.size == p.size, "case {case}");
+        }
+    }
 
     #[test]
     fn test_empty_accumulator() {

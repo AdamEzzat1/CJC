@@ -95,6 +95,21 @@ pub fn tree_dot_strided(
     b: &[f64], b_off: usize, b_stride: usize,
     k: usize,
 ) -> f64 {
+    tree_sum(k, |p| a[a_off + p * a_stride] * b[b_off + p * b_stride])
+}
+
+/// The sum of `term(0)` to `term(k - 1)`, each asked for once and in order, added as
+/// [`tree_dot_strided`] says.
+#[inline(always)]
+pub(crate) fn tree_sum(k: usize, mut term: impl FnMut(usize) -> f64) -> f64 {
+    if k <= K_CHUNK {
+        // One chunk, no tree.
+        let mut s = 0.0f64;
+        for p in 0..k {
+            s += term(p);
+        }
+        return s;
+    }
     let mut stack = [0.0f64; MAX_LEVELS];
     let mut sizes = [0usize; MAX_LEVELS];
     let mut len = 0usize;
@@ -103,7 +118,7 @@ pub fn tree_dot_strided(
         let p1 = (p0 + K_CHUNK).min(k);
         let mut s = 0.0f64;
         for p in p0..p1 {
-            s += a[a_off + p * a_stride] * b[b_off + p * b_stride];
+            s += term(p);
         }
         stack[len] = s;
         sizes[len] = 1;
@@ -114,9 +129,6 @@ pub fn tree_dot_strided(
             len -= 1;
         }
         p0 = p1;
-    }
-    if len == 0 {
-        return 0.0;
     }
     let mut acc = stack[len - 1];
     for idx in (0..len - 1).rev() {
@@ -218,6 +230,9 @@ fn matmul_band(
     a: &[f64], b: &[f64], c_band: &mut [f64],
     i0: usize, rows: usize, n: usize, k: usize, isa: Isa,
 ) {
+    if n == 1 {
+        return matvec_band(&a[i0 * k..(i0 + rows) * k], b, c_band, k);
+    }
     #[cfg(target_arch = "x86_64")]
     if isa == Isa::Avx512 {
         let chunks = k.div_ceil(K_CHUNK);
@@ -235,6 +250,59 @@ fn matmul_band(
         }
     }
     matmul_tiled(a, b, c_band, i0, rows, n, k, isa, 0);
+}
+
+/// `y = A x`, where A has `y.len()` rows of `k > 0` values.
+///
+/// An addition must wait for the one before it in its row, but not for other rows. So eight rows go
+/// side by side, each in its own order, and have the bits of [`tree_dot_strided`].
+fn matvec_band(a: &[f64], x: &[f64], y: &mut [f64], k: usize) {
+    const ROWS: usize = 8;
+    let (mut a, mut y) = (a, y);
+    while y.len() >= ROWS {
+        let (rows, rest) = a.split_at(ROWS * k);
+        let (out, left) = y.split_at_mut(ROWS);
+        matvec_rows::<ROWS>(rows, x, out, k);
+        (a, y) = (rest, left);
+    }
+    for (row, out) in a.chunks_exact(k).zip(y) {
+        *out = tree_dot_strided(row, 0, 1, x, 0, 1, k);
+    }
+}
+
+#[inline]
+fn matvec_rows<const R: usize>(a: &[f64], x: &[f64], y: &mut [f64], k: usize) {
+    let mut stack = [[0.0f64; R]; MAX_LEVELS];
+    let mut sizes = [0usize; MAX_LEVELS];
+    let mut len = 0usize;
+    for (chunk, x) in x.chunks(K_CHUNK).enumerate() {
+        let part: [&[f64]; R] = std::array::from_fn(|r| &a[r * k + chunk * K_CHUNK..][..x.len()]);
+        let mut s = [0.0f64; R];
+        for (p, xp) in x.iter().enumerate() {
+            for r in 0..R {
+                s[r] += part[r][p] * xp;
+            }
+        }
+        stack[len] = s;
+        sizes[len] = 1;
+        len += 1;
+        // Merge the top two while they hold equal-sized blocks.
+        while len >= 2 && sizes[len - 1] == sizes[len - 2] {
+            let high = stack[len - 1];
+            for r in 0..R {
+                stack[len - 2][r] += high[r];
+            }
+            sizes[len - 2] *= 2;
+            len -= 1;
+        }
+    }
+    for idx in (0..len - 1).rev() {
+        let high = stack[idx + 1];
+        for r in 0..R {
+            stack[idx][r] += high[r];
+        }
+    }
+    y.copy_from_slice(&stack[0]);
 }
 
 /// Tiled path for columns `j_lo .. n` of the band: 64×64 tiles, one tree stack
@@ -564,6 +632,61 @@ mod x86 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn bits(state: &mut u64) -> u64 {
+        *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let z = (*state ^ (*state >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB) >> 1 ^ z
+    }
+
+    /// Similar sizes, very different sizes, products below the normal range, many ties, any bits,
+    /// and now and then a special value.
+    fn number(state: &mut u64, kind: usize) -> f64 {
+        let near = (bits(state) >> 11) as f64 / (1u64 << 52) as f64 - 1.0;
+        match kind {
+            0 => near,
+            1 => near * 2f64.powi((bits(state) % 600) as i32 - 300),
+            2 => near * 1e-160,
+            3 => ((bits(state) % 9) as f64 - 4.0) * 0.5,
+            4 => f64::from_bits(bits(state)),
+            _ if bits(state) % 50 > 0 => near,
+            _ => [0.0, -0.0, f64::MAX, f64::MIN_POSITIVE, f64::INFINITY, f64::NAN, 5e-324][(bits(state) % 7) as usize],
+        }
+    }
+
+    /// Threads take bands of rows; a band starts at the right row.
+    #[test]
+    fn a_band_of_matrix_times_vector_is_a_part_of_the_whole() {
+        let s = &mut 6;
+        let (m, k) = (40, 100);
+        let (a, x): (Vec<f64>, Vec<f64>) = ((0..m * k).map(|_| number(s, 0)).collect(), (0..k).map(|_| number(s, 0)).collect());
+        let whole = matmul_fixed_tree(&a, &x, m, 1, k);
+        for (from, rows) in [(0, 40), (1, 9), (8, 16), (33, 7)] {
+            let mut band = vec![0.0; rows];
+            matmul_band(&a, &x, &mut band, from, rows, 1, k, Isa::detect());
+            assert_eq!(band, whole[from..from + rows], "rows from {from}");
+        }
+    }
+
+    #[test]
+    fn matrix_times_vector_has_the_bits_of_one_row_at_a_time() {
+        let s = &mut 5;
+        for case in 0..1200 {
+            let m = (bits(s) % 20) as usize;
+            let k = [0, 1, 63, 64, 65, 128, 129, 449, (bits(s) % 1000) as usize][case % 9];
+            let mut numbers = |n: usize| (0..n).map(|_| number(s, case % 6)).collect::<Vec<_>>();
+            let (a, x) = (numbers(m * k), numbers(k));
+            let y = matmul_fixed_tree(&a, &x, m, 1, k);
+            assert_eq!(y.len(), m);
+            for (i, got) in y.iter().enumerate() {
+                // The definition, not the kernel: blocks, then the tree.
+                let p: Vec<f64> = (0..k).map(|p| a[i * k + p] * x[p]).collect();
+                let blocks: Vec<f64> = p.chunks(K_CHUNK).map(|c| c.iter().fold(0.0, |s, p| s + p)).collect();
+                let want = fixed_tree_reduce(&blocks, &|l, r| l + r).unwrap_or(0.0);
+                assert!(got.to_bits() == want.to_bits() || got.is_nan() && want.is_nan(), "{m} x {k}, row {i}");
+            }
+        }
+    }
 
     /// A non-associative, non-commutative combine that records the tree:
     /// leaves "0", "1", ... become "(0 1)", "((0 1) 2)", and so on.

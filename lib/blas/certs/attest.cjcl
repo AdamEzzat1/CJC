@@ -44,6 +44,20 @@ for i in 0..140 {
 }
 let sparse = Csr { values: Tensor.from_vec(values, [9730]), columns: columns, starts: starts, cols: n };
 print("spmv", spmv(sparse, Tensor.from_vec(wave(n, 0.5), [n])).to_vec());
+let small = compact(sparse);
+print("compact", small.columns.shape(), small.starts.to_vec(), small.cols);
+print(spmv(small, Tensor.from_vec(wave(n, 0.5), [n])).to_vec());
+
+// Long vectors, and one whose sum cancels.
+let long = wave(5000, 0.37);
+let twice = long;
+let back = long;
+for v in long {
+    twice = array_push(twice, v);
+    back = array_push(back, -v);
+}
+print("vdot", vdot(Tensor.from_vec(twice, [10000]), Tensor.from_vec(twice, [10000])));
+print("vdot", vdot(Tensor.from_vec(twice, [10000]), Tensor.from_vec(back, [10000])));
 
 let inf = 1e308 * 10.0;
 for p in [[1e308, 10.0], [1e-200, 1e-200], [inf, 0.0], [5e-324, 0.5], [-0.0, 1.0]] {

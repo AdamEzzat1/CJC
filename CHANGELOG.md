@@ -183,6 +183,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 #### Library `blas`
 - `import blas` gives `vdot`, `axpy`, `gemv` and `gemm`: products of vectors and matrices with a proved limit for their rounding error. `roundings(k)` gives the number that a program needs to compute the limit. The limits are in `lib/blas/cjc.toml`; they are proved in Lean about a model of the code.
 - `spmv(a, x)` multiplies a sparse matrix, the record `Csr { values, columns, starts, cols }`, with a vector. It uses the new builtin `csr_matvec(values, columns, starts, x)`.
+- `compact(a)` keeps the positions of such a matrix in tensors: about a fifth of the memory, and `spmv` is about twice as fast.
+
+#### Faster products, same bits
+- `dot` from 256 values on (about 10 times at 100,000 values), `matmul` with a vector (2.5 to 4 times), and `fused_axpy`. `dot` is up to a third slower if nearly everything cancels.
 
 #### Library manifests
 - `cjcl pkg check FOLDER` compares a library's manifest `cjc.toml` with its `pub fn`s. The manifest names a trust level, the scope and the assumptions of each function. `lib/bastion` has one. The evidence for the levels is not checked yet.

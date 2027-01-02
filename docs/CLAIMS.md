@@ -1095,7 +1095,14 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **As tested:** 30 rows with 0 to 200 entries have the bits of an own Python version, whose errors were compared with the bound in exact fractions; 61 rows equal `gemv` of their stored entries; 17 kinds of damaged input are errors. `cjc-eval`, MIR and optimized MIR agree.
 - **Scope:** finite inputs and a finite result. No claim about speed.
 
-### C-144 "Large matrix products of `lib/blas` take about twice the time of NumPy on one thread, and large sparse products about 14 times that of SciPy"
+### C-144 "Large matrix products of `lib/blas` take about twice the time of NumPy on one thread, and large sparse products about 5 times that of SciPy, or 2.5 after `compact`"
 - **Verdict:** SUPPORTED, for this machine (`docs/program/PHASE-B-BLAS-REPORT.md`, section 4; `bench/blas_vs_numpy/run.py`)
-- **As measured:** 2027-01-01, Windows 11, release build, 7 alternating rounds, twice. `gemm` 512 x 512: ratio 1.9 and 2.2; `spmv` with 200,000 entries: 14.4 and 14.0; `gemv`: 6 to 8; `vdot` with 100,000 values: 32 and 35; `axpy` with 100,000 values: 0.2 and 0.3.
+- **As measured:** 2027-01-01, Windows 11, release build, 9 alternating rounds, strictly one thread. `gemm` 512 x 512: ratio 1.9; `spmv` with 200,000 entries: 5.3, compact 2.5; `gemv`: 1.7 to 2.6; `vdot` with 100,000 values: 2.9; `axpy` with 100,000 values: 0.4.
+- **Before C-145:** `spmv` 14, `gemv` 6 to 8, `vdot` 32 and 35. The limit of one thread was not strict in those runs (journal 0120).
 - **Scope:** other programs were running, and two runs of the same program differ mostly by less than a factor of two, once by five. Read the ratios as sizes.
+
+### C-145 "`vdot`, `gemv`, `axpy` and `spmv` are 1.4 to 11 times faster than before, with the same bits"
+- **Verdict:** SUPPORTED, for this machine; the bits are ENFORCED (unit tests in `accumulator.rs` and `fixed_tree.rs`, `tests/test_blas_library.rs`; journal 0120)
+- **As measured:** 2027-01-01, i7-11390H, release, one thread, 9 alternating rounds, median of old time / new time: `vdot` with 100,000 values 10.7; `gemv` 2.5 (100 x 100) and 3.9 (500 x 500); `axpy` 1.35 (100 values) and 2.5 (100,000); `spmv` 1.75 (1,000 entries) and 2.8 (200,000), about 6 after `compact`.
+- **Same bits:** 60,000 pairs of vectors, 3,000 products with a vector and 300 matrix products against the old code, with NaN, infinities and cancelling.
+- **Scope:** `vdot` gains from 256 values on, and is 16 to 37% slower than before if nearly everything cancels. `gemm` is unchanged. `compact` needs about a fifth of the memory for what is kept; the peak while building is the same.

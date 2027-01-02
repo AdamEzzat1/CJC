@@ -4,13 +4,17 @@
 kind = "parity"
 tool = "cjcl 0.1.11"
 evidence = "certs/attest.cjcl"
-evidence_hash = "sha256:cdd1795c12a50307cbeecc46e92cce53f0e46d9bd802d51d19d82207480c5735"
-result_hash = "sha256:7e43edecb3ced2333f86ec8ac3837ae82ded29c4181ac602379763efb7b737d1"
-runtime_hash = "sha256:8a9f4125bf101e1c0790843b22221c8fa3b15cfc5495e6d5d47469144fac6485"
+evidence_hash = "sha256:bf6ea1bf56a76c5c9a0a7324fa79ac46c13650bb3f557472e19d9b01a397f2a3"
+result_hash = "sha256:c687c44bf885cbf7bede3dc47e1071505ffc870ebb6af57dc77aab03214a26fe"
+runtime_hash = "sha256:c1c909fff2f59568ac7743677c7824a0e5fb7b8bbe104aa91d8cc9e3d9168730"
 
 [[function]]
 name = "axpy"
-code_hash = "sha256:3229adac583c9870d39f2816694e7a3fde643bf59cb3ed8149d32ffd3f7b44b1"
+code_hash = "sha256:d5000d20b1a7b11be62f9a6af80d8d4d10a11a98967307f09330ed20460cc32c"
+
+[[function]]
+name = "compact"
+code_hash = "sha256:e4e506d3ce27ffc3eea14ca455cc5cd0d1bee6a8ef5b4b333918f8fcdf2b6e43"
 
 [[function]]
 name = "gemm"

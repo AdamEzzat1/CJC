@@ -1253,6 +1253,24 @@ pub fn dispatch_builtin(name: &str, args: &[Value]) -> Result<Option<Value>, Str
         }
         // ---- Sparse matrix times vector, for `spmv` of lib/blas ----
         "csr_matvec" => {
+            // Positions come as an array, or as a tensor, which takes a ninth of the memory.
+            fn int_place(v: &Value) -> Option<usize> {
+                match v {
+                    Value::Int(i) => usize::try_from(*i).ok(),
+                    _ => None,
+                }
+            }
+            fn float_place(f: f64) -> Option<usize> {
+                let i = f as i64;
+                if i as f64 == f { usize::try_from(i).ok() } else { None }
+            }
+            fn places(v: &Value) -> Option<Vec<usize>> {
+                match v {
+                    Value::Array(a) => a.iter().map(int_place).collect(),
+                    Value::Tensor(t) if t.ndim() == 1 => t.with_slice(|t| t.iter().map(|f| float_place(*f)).collect()),
+                    _ => None,
+                }
+            }
             if args.len() != 4 {
                 return Err("csr_matvec requires 4 arguments: values, columns, row starts, x".into());
             }
@@ -1260,18 +1278,17 @@ pub fn dispatch_builtin(name: &str, args: &[Value]) -> Result<Option<Value>, Str
                 Value::Tensor(t) if t.ndim() == 1 => Ok(t.clone()),
                 _ => Err(format!("csr_matvec: {name} must be a tensor with one dimension")),
             };
-            let places = |v: &Value, name: &str| -> Result<Vec<usize>, String> {
-                let bad = || format!("csr_matvec: {name} must be an array of whole numbers from 0");
-                let Value::Array(items) = v else { return Err(bad()) };
-                let place = |v: &Value| match v {
-                    Value::Int(i) => usize::try_from(*i).map_err(|_| bad()),
-                    _ => Err(bad()),
-                };
-                items.iter().map(place).collect()
-            };
             let (values, x) = (vector(&args[0], "values")?, vector(&args[3], "x")?);
-            let (columns, starts) = (places(&args[1], "columns")?, places(&args[2], "row starts")?);
-            let y = values.with_slice(|v| x.with_slice(|x| crate::sparse::csr_matvec(v, &columns, &starts, x)))?;
+            let starts = places(&args[2]).ok_or("csr_matvec: row starts must be whole numbers from 0")?;
+            let y = values.with_slice(|v| {
+                x.with_slice(|x| match &args[1] {
+                    Value::Array(c) => crate::sparse::csr_matvec(v, c.len(), |e| int_place(&c[e]), &starts, x),
+                    Value::Tensor(c) if c.ndim() == 1 => {
+                        c.with_slice(|c| crate::sparse::csr_matvec(v, c.len(), |e| float_place(c[e]), &starts, x))
+                    }
+                    _ => Err("csr_matvec: columns must be an array or a tensor with one dimension".into()),
+                })
+            })?;
             let n = y.len();
             Ok(Some(Value::Tensor(Tensor::from_vec(y, &[n]).map_err(|e| format!("{e}"))?)))
         }

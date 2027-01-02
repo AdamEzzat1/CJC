@@ -16,13 +16,14 @@
 | Function | Level | Certificates | Code hash |
 |---|---|---|---|
 | `vdot` | **Bounded** | parity, replay, tests, bound | `45deda481841` |
-| `axpy` | **Bounded** | the same | `3229adac583c` |
+| `axpy` | **Bounded** | the same | `d5000d20b1a7` |
 | `gemv` | **Bounded** | the same | `1d87482cb49d` |
 | `gemm` | **Bounded** | the same | `65a7a437f568` |
 | `spmv` | **Bounded** | the same | `ef289f32bcac` |
-| `roundings` | Tested | parity, replay, tests | `e8bd20097649` |
+| `compact` | Tested | parity, replay, tests | `e4e506d3ce27` |
+| `roundings` | Tested | the same | `e8bd20097649` |
 
-The certificate files (first 12 digits of SHA-256): bound `500ba5249ce8`, parity `4a584565d008`, replay `208662287e2f`, tests `489c57b4cc27`.
+The certificate files (first 12 digits of SHA-256): bound `3b333d083e0a`, parity `f9f55cc10cc3`, replay `62e647f8bc35`, tests `8cbd92c2536b`.
 
 With u = 2^-53, S the sum of the sizes of the k products, and m = `roundings(k)`:
 
@@ -40,8 +41,8 @@ With u = 2^-53, S the sum of the sizes of the k products, and m = `roundings(k)`
 
 ## 3. Verification
 
-- `cjcl pkg verify --no-cache lib/blas`: 4 of 4 certificates pass, 6 functions, 0 worth less than declared. `reduce` and `bastion`: also 0.
-- **Replay:** 176 lines, equal to the recorded ones, in every executor and with 1 and 8 threads.
+- `cjcl pkg verify --no-cache lib/blas`: 4 of 4 certificates pass, 7 functions, 0 worth less than declared. `reduce` and `bastion`: also 0.
+- **Replay:** 180 lines, equal to the recorded ones, in every executor and with 1 and 8 threads.
 - **Against Python:** an own version of each function, whose errors are compared with the bounds in exact fractions first. The library then gives the same bits. The largest error is 0.80 of its bound; inputs built for it reach 0.90.
 - **The bound says something about this kernel:** a plain loop breaks it at k = 4,096.
 - **Audit probes of Phase 0:** they pass in the suite. SNAP-1 is still open and yours to write.
@@ -59,33 +60,34 @@ With u = 2^-53, S the sum of the sizes of the k products, and m = `roundings(k)`
 
 ## 4. Performance
 
-Teachers: NumPy 2.2.6 (OpenBLAS) and SciPy 1.16.1. Release build, the same floats, 7 alternating rounds, the fastest of 25 batches in each, one thread unless noted, Windows 11. Repeat it with `bench/blas_vs_numpy/run.py`.
+**Replaced on 2027-01-01** after the work on speed (journal 0120). The first version of this table gave `vdot` 35 times, `spmv` 14 times and `gemv` 8 times the teacher's time.
 
-| Product | Ours, µs | Teacher, µs | Median ratio (range) | Earlier run | A/A |
+Teachers: NumPy 2.2.6 (OpenBLAS) and SciPy 1.16.1. Release build, the same floats, 9 alternating rounds, the fastest of 25 batches in each, strictly one thread unless noted, Windows 11. A is commit `22b0193`. Repeat the comparison with the teachers with `bench/blas_vs_numpy/run.py`.
+
+| Product | A, before, µs | B, now, µs | A / B (range) | B / teacher (range) | B / B |
 |---|---|---|---|---|---|
-| `vdot`, 100 values | 1.7 | 1.1 | **1.44** (1.17 to 1.70) | 1.23 | 0.66 to 1.89 |
-| `vdot`, 100,000 values | 576 | 16.7 | **34.54** (20.47 to 52.13) | 31.85 | 0.90 to 1.37 |
-| `axpy`, 100 values | 2.1 | 1.3 | **1.78** (1.11 to 2.21) | 1.58 | 0.40 to 1.78 |
-| `axpy`, 100,000 values | 126 | 534 | **0.30** (0.16 to 0.68) | 0.23 | 0.72 to 3.54 |
-| `gemv`, 100 x 100 | 19.1 | 2.5 | **7.88** (5.04 to 11.31) | 6.26 | 0.63 to 1.38 |
-| `gemv`, 500 x 500 | 334 | 44.2 | **7.62** (7.07 to 10.11) | 6.73 | 0.60 to 1.62 |
-| `gemm`, 32 x 32 | 4.0 | 2.9 | **1.47** (1.10 to 2.09) | 1.71 | 0.67 to 1.46 |
-| `gemm`, 128 x 128 | 171 | 92.4 | **1.86** (1.63 to 2.24) | 1.71 | 0.74 to 1.25 |
-| `gemm`, 512 x 512 | 13,735 | 6,936 | **2.17** (1.78 to 2.64) | 1.91 | 0.73 to 1.53 |
-| `spmv`, 1,000 entries | 16.2 | 4.9 | **3.72** (2.03 to 4.61) | 3.12 | 0.54 to 1.29 |
-| `spmv`, 200,000 entries | 3,220 | 264 | **14.00** (8.43 to 28.65) | 14.44 | 0.20 to 1.39 |
-| `gemm`, 512 x 512, all threads | 4,841 | 2,597 | **1.83** (1.44 to 1.95) | 1.58 | 0.69 to 1.01 |
+| `vdot`, 100 values | 1.1 | 1.2 | 0.99 (0.86 to 1.05) | 1.17 (1.07 to 1.34) | 0.90 to 1.17 |
+| `vdot`, 100,000 values | 430 | 41 | **10.7** (8.9 to 13.1) | 2.85 (1.75 to 5.26) | 0.90 to 1.19 |
+| `axpy`, 100 values | 1.4 | 1.0 | **1.35** (1.15 to 1.44) | 0.95 (0.84 to 1.08) | 0.90 to 1.06 |
+| `axpy`, 100,000 values | 86 | 35 | **2.5** (0.3 to 2.8) | 0.38 (0.07 to 0.73) | 0.13 to 7.16 |
+| `gemv`, 100 x 100 | 13.6 | 5.6 | **2.5** (2.3 to 2.7) | 2.58 (1.99 to 2.86) | 0.93 to 1.06 |
+| `gemv`, 500 x 500 | 274 | 71 | **3.9** (3.6 to 4.2) | 1.72 (1.49 to 2.03) | 0.93 to 1.08 |
+| `gemm`, 32 x 32 | 3.2 | 3.3 | 0.99 (0.88 to 1.04) | 1.38 (1.25 to 1.56) | 0.86 to 1.09 |
+| `gemm`, 128 x 128 | 140 | 143 | 1.00 (0.90 to 1.04) | 1.74 (1.55 to 1.95) | 0.85 to 1.09 |
+| `gemm`, 512 x 512 | 9,888 | 10,079 | 1.00 (0.81 to 1.03) | 1.94 (1.70 to 2.16) | 0.92 to 1.11 |
+| `spmv`, 1,000 entries | 11.9 | 6.9 | **1.75** (1.28 to 2.07) | 1.76 (1.34 to 2.13) | 0.93 to 1.20 |
+| `spmv`, 200,000 entries | 2,559 | 889 | **2.8** (2.5 to 3.4) | 5.25 (4.22 to 6.43) | 0.68 to 1.12 |
+| the same after `compact` | | 423 | about **6** | 2.54 (1.93 to 3.14) | 0.76 to 1.23 |
+| `gemm`, 512 x 512, all threads | 3,535 | 3,371 | 1.06 (0.90 to 1.18) | 1.78 (1.60 to 2.05) | 0.78 to 1.31 |
 
-A ratio above 1 means that ours is slower. The sums of the results agree to 14 digits or more.
+Above 1 in "A / B" means that the new code is faster. Above 1 in "B / teacher" means that ours is slower. A and B give the same bits.
 
-**Noise floor:** the column A/A is the ratio of two runs of our own program in the same round. Other programs were running, so the times themselves are uncertain: mostly by less than a factor of two, in single rounds by up to five. A single ratio below 2 is uncertain too. The medians of two measurements agree better ("Earlier run").
+**Noise floor:** "B / B" is the range of the ratio of two runs of the same program in one round: mostly within 20%, for long `axpy` up to a factor of seven. That one line is uncertain in single rounds; its medians agree in three measurements.
 
 **What it shows**
-- **Products of large matrices take about twice the time of NumPy**, without FMA and with a fixed order of adding.
-- **`axpy` on long vectors is faster than `a * x + y` in NumPy.** NumPy makes two new arrays for that; the reason was not examined.
-- **`gemv` takes 6 to 8 times as long.** It is a product with a matrix of one column, where the fast kernels do not help.
-- **`vdot` takes about 30 times as long on long vectors.** That is the price of exact adding, which you chose (decision 4 of the design). A value costs about 6 ns in `vdot` and 1.3 in `gemv`, which rounds as it adds.
-- **`spmv` takes about 14 times as long on a large matrix**, about 16 ns per entry. Adding is not the reason: `gemv` has the same order of adding for 1.3 ns. I think it is mostly the reading and checking of `columns`, an array of general values, at each call; this was not measured on its own. It is still about 130 times faster than a loop in CJC-Lang.
+- **The exact `vdot` now costs about three times as much as a plain sum in NumPy**, not 30 times.
+- **Products of matrices take about twice the time of NumPy.** NumPy uses fused multiply-add, which our rules exclude. No new design beat the old one here by more than the noise.
+- **`spmv`** still checks every position in every call. That is part of the remaining gap.
 
 One kind of data only: numbers between -500 and 500, and sparse rows with 10 entries each.
 
@@ -95,12 +97,12 @@ None. The agent is Phase D.
 
 ## 6. Journal and learning gate
 
-- Journals 0112, 0118 and 0119, each with an interview version. Claims C-136, C-142, C-143, and C-144 for the speed.
+- Journals 0112, 0118, 0119 and 0120, each with an interview version. Claims C-136, C-142, C-143, and C-144 and C-145 for the speed.
 - **The learning gate was `roundings`.** You asked for the answer, so I wrote it. Study it together with the theorem `Blas.entry_bound` in `proofs/lean`.
 
 ## 7. Decisions that wait for you
 
-1. **Speed of `spmv`:** leave it, or keep the checked matrix between calls? The second needs a new kind of value in the language, so it wants a design of its own.
+1. **Speed of `spmv`:** done without a new kind of value, with `compact` and a builtin that reads once (journal 0120).
 2. **When does this go to `master`?** I recommend after 0.2.0 is published, because B3 changes the runtime.
 3. **The names without an implementation** (`SparseCsr.matvec`, `SparseCsr.to_dense`, `SparseCoo.to_csr`): remove them?
 4. **Negative sizes:** `Tensor.eye(-1)` never returns, `Tensor.full([-1], 1.0)` and `Tensor.linspace(0.0, 1.0, -1)` crash. Found in B3, not changed.

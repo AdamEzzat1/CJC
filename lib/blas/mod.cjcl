@@ -12,11 +12,9 @@ pub fn vdot(x: Tensor, y: Tensor) -> f64 {
     return dot(x, y);
 }
 
-// `a * x + y`, element by element, for two tensors of the same shape.
+// `a * x + y`, element by element, for two tensors of the same shape; other shapes are an error.
 pub fn axpy(a: f64, x: Tensor, y: Tensor) -> Tensor {
-    // Without this, `+` would repeat a `y` with one element.
-    assert(x.shape() == y.shape());
-    return a * x + y;
+    return fused_axpy(a, x, y);
 }
 
 // Matrix times vector, as a vector: entry i is the product of row i with `x`, as in `gemm`.
@@ -36,6 +34,17 @@ pub struct Csr {
     columns: Any,
     starts: Any,
     cols: i64,
+}
+
+// The same matrix with its positions in tensors instead of arrays. It takes about a fifth of the
+// memory, and `spmv` is faster with it. Worth it if the matrix is used more than a few times.
+pub fn compact(a: Csr) -> Csr {
+    return Csr {
+        values: a.values,
+        columns: Tensor.from_vec(a.columns, [len(a.columns)]),
+        starts: Tensor.from_vec(a.starts, [len(a.starts)]),
+        cols: a.cols,
+    };
 }
 
 // Sparse matrix times vector: entry i is the product of the stored entries of row i with theirs of

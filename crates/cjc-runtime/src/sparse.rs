@@ -17,7 +17,7 @@ use cjc_repro::kahan_sum_f64;
 
 use crate::accumulator::binned_sum_f64;
 use crate::error::RuntimeError;
-use crate::fixed_tree::tree_dot_strided;
+use crate::fixed_tree::tree_sum;
 use crate::tensor::Tensor;
 
 // ---------------------------------------------------------------------------
@@ -471,31 +471,48 @@ pub fn sparse_transpose(a: &SparseCsr) -> SparseCsr {
 // ---------------------------------------------------------------------------
 
 /// Sparse matrix in compressed rows times vector. Row `i` has the entries `starts[i]..starts[i + 1]`.
+/// `column(e)` is the column of entry `e` of the `entries` ones, or `None` if it is not a number.
 ///
-/// Each result has the bits of [`tree_dot_strided`] over the stored entries of its row, in their order,
-/// so the error bound of `matmul` holds with the number of stored entries
-/// (`docs/program/BLAS-DESIGN.md`). [`SparseCsr::matvec`] adds in another way. Columns can be in any
-/// order; if one occurs twice in a row, both entries count.
-pub fn csr_matvec(values: &[f64], columns: &[usize], starts: &[usize], x: &[f64]) -> Result<Vec<f64>, String> {
-    if values.len() != columns.len() {
-        return Err(format!("csr_matvec: {} values but {} columns", values.len(), columns.len()));
+/// Each result has the bits of [`tree_dot_strided`](crate::fixed_tree::tree_dot_strided) over the
+/// stored entries of its row, in their order, so the error bound of `matmul` holds with the number of
+/// stored entries (`docs/program/BLAS-DESIGN.md`). [`SparseCsr::matvec`] adds in another way. Columns
+/// can be in any order; if one occurs twice in a row, both entries count.
+pub fn csr_matvec(
+    values: &[f64],
+    entries: usize,
+    column: impl Fn(usize) -> Option<usize>,
+    starts: &[usize],
+    x: &[f64],
+) -> Result<Vec<f64>, String> {
+    if values.len() != entries {
+        return Err(format!("csr_matvec: {} values but {entries} columns", values.len()));
     }
-    if starts.first() != Some(&0) || starts.last() != Some(&values.len()) {
-        return Err(format!("csr_matvec: the row starts must begin with 0 and end with {}", values.len()));
+    if starts.first() != Some(&0) || starts.last() != Some(&entries) {
+        return Err(format!("csr_matvec: the row starts must begin with 0 and end with {entries}"));
     }
     if let Some(i) = starts.windows(2).position(|w| w[0] > w[1]) {
         return Err(format!("csr_matvec: row {i} ends before it starts"));
     }
-    if let Some(c) = columns.iter().find(|c| **c >= x.len()) {
-        return Err(format!("csr_matvec: column {c} is outside a vector of length {}", x.len()));
+    // Columns are checked while they are used, so the list is read once.
+    let mut wrong = None;
+    let y = starts.windows(2).map(|w| {
+        tree_sum(w[1] - w[0], |p| {
+            let e = w[0] + p;
+            match column(e).and_then(|c| x.get(c)) {
+                Some(x) => values[e] * x,
+                None => {
+                    wrong = wrong.or(Some(e));
+                    0.0
+                }
+            }
+        })
+    });
+    let y = y.collect();
+    match wrong.map(&column) {
+        None => Ok(y),
+        Some(Some(c)) => Err(format!("csr_matvec: column {c} is outside a vector of length {}", x.len())),
+        Some(None) => Err("csr_matvec: columns must be whole numbers from 0".into()),
     }
-    let mut picked = Vec::new();
-    let row = |w: &[usize]| {
-        picked.clear();
-        picked.extend(columns[w[0]..w[1]].iter().map(|c| x[*c]));
-        tree_dot_strided(values, w[0], 1, &picked, 0, 1, picked.len())
-    };
-    Ok(starts.windows(2).map(row).collect())
 }
 
 #[cfg(test)]

@@ -24,7 +24,7 @@ assumptions = ["x and y are tensors with one dimension", "all inputs are finite"
 name = "axpy"
 trust = "Bounded"
 determinism = "attested"
-code_hash = "sha256:3229adac583c9870d39f2816694e7a3fde643bf59cb3ed8149d32ffd3f7b44b1"
+code_hash = "sha256:d5000d20b1a7b11be62f9a6af80d8d4d10a11a98967307f09330ed20460cc32c"
 certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml", "certs/bound.toml"]
 scope = "a * x + y for each element, rounded twice. Off by at most u (2 + u) abs(a x) + u abs(y) + (1 + u) 2^-1075, where u = 2^-53. If a x and y nearly cancel, every digit can be wrong. Products below the normal range can be lost entirely: 1e-200 * 1e-200 gives 0. Beyond the largest float the result is an infinity or NaN, and the bound says nothing. Different shapes are an error. Proved in Lean about a model of the two operations; tests compare the model with them."
 assumptions = ["all inputs are finite", "the result is finite", "the processor rounds to the nearest float, ties to even, and does not replace numbers below the normal range by 0"]
@@ -48,12 +48,21 @@ scope = "Matrix times matrix. The k products of an entry are added in blocks of 
 assumptions = ["a and b are tensors with two dimensions", "all inputs are finite", "the result is finite", "the processor rounds to the nearest float, ties to even, and does not replace numbers below the normal range by 0"]
 
 [[export]]
+name = "compact"
+trust = "Tested"
+determinism = "attested"
+code_hash = "sha256:e4e506d3ce27ffc3eea14ca455cc5cd0d1bee6a8ef5b4b333918f8fcdf2b6e43"
+certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
+scope = "The same sparse matrix with the columns and row starts in tensors instead of arrays. spmv gives the same bits with it, in less time, and the matrix takes about a fifth of the memory. It checks nothing but that the positions are numbers; spmv checks them at each call."
+assumptions = ["every position is at most 2^53"]
+
+[[export]]
 name = "spmv"
 trust = "Bounded"
 determinism = "attested"
 code_hash = "sha256:ef289f32bcac713422d022a59cb3ef645c4db7ed6ddabd3fe523032c636f144f"
 certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml", "certs/bound.toml"]
-scope = "Sparse matrix times vector. The matrix is a record Csr of values, columns, row starts and number of columns. Only stored entries count: k is the number of stored entries of that row, added in their order in blocks of 64 and then in a fixed tree. So a row that stores zeros can give other last digits than one without them. If a column occurs twice in a row, both entries count. An empty row gives 0.0. Columns outside the matrix, row starts that are not in order, and a vector of another length are errors. Each entry is off by at most ((1 + u)^m - 1) S + (1 + u)^m k 2^-1075, where S is the sum of the sizes of its k products, m = roundings(k) and u = 2^-53. This is small compared with S, not with the result: if large products cancel, every digit can be wrong. Products below the normal range can be lost entirely: 1e-200 * 1e-200 gives 0. Beyond the largest float the result is an infinity or NaN, and the bound says nothing. Proved in Lean about a model of the kernel; tests compare the model with it."
+scope = "Sparse matrix times vector. The matrix is a record Csr of values, columns, row starts and number of columns. Columns and row starts are arrays, or tensors as compact makes them. Only stored entries count: k is the number of stored entries of that row, added in their order in blocks of 64 and then in a fixed tree. So a row that stores zeros can give other last digits than one without them. If a column occurs twice in a row, both entries count. An empty row gives 0.0. Columns outside the matrix, row starts that are not in order, and a vector of another length are errors. Each entry is off by at most ((1 + u)^m - 1) S + (1 + u)^m k 2^-1075, where S is the sum of the sizes of its k products, m = roundings(k) and u = 2^-53. This is small compared with S, not with the result: if large products cancel, every digit can be wrong. Products below the normal range can be lost entirely: 1e-200 * 1e-200 gives 0. Beyond the largest float the result is an infinity or NaN, and the bound says nothing. Proved in Lean about a model of the kernel; tests compare the model with it."
 assumptions = ["the values and x are tensors with one dimension", "all inputs are finite", "the result is finite", "the processor rounds to the nearest float, ties to even, and does not replace numbers below the normal range by 0"]
 
 [[export]]

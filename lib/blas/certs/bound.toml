@@ -6,12 +6,12 @@ tool = "leanprover/lean4:v4.36.0"
 evidence = "certs/bounds.lean"
 evidence_hash = "sha256:4e2b7c44b909fadca18b5b858f3838abc7f336f91fe2326a3994c134c6e16f21"
 result_hash = "sha256:58b96eb18cfb47d2a89073e15db2ba36f59deb886002dfac3e733e63f7c3c8d2"
-runtime_hash = "sha256:8a9f4125bf101e1c0790843b22221c8fa3b15cfc5495e6d5d47469144fac6485"
+runtime_hash = "sha256:c1c909fff2f59568ac7743677c7824a0e5fb7b8bbe104aa91d8cc9e3d9168730"
 theorems = ["Blas.entry_bound", "Blas.growth", "Blas.vdot_bound", "Blas.axpy_bound", "Blas.rnd_rounds"]
 
 [[function]]
 name = "axpy"
-code_hash = "sha256:3229adac583c9870d39f2816694e7a3fde643bf59cb3ed8149d32ffd3f7b44b1"
+code_hash = "sha256:d5000d20b1a7b11be62f9a6af80d8d4d10a11a98967307f09330ed20460cc32c"
 
 [[function]]
 name = "gemm"
