@@ -17,6 +17,7 @@ use cjc_repro::kahan_sum_f64;
 
 use crate::accumulator::binned_sum_f64;
 use crate::error::RuntimeError;
+use crate::fixed_tree::tree_sum;
 use crate::tensor::Tensor;
 
 // ---------------------------------------------------------------------------
@@ -468,6 +469,53 @@ pub fn sparse_transpose(a: &SparseCsr) -> SparseCsr {
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
+
+/// Sparse matrix in compressed rows times vector. Row `i` has the entries `starts[i]..starts[i + 1]`.
+/// `place` gives the column of an entry, or `None` if it is not a number.
+///
+/// Each result has the bits of [`tree_dot_strided`](crate::fixed_tree::tree_dot_strided) over the
+/// stored entries of its row, in their order, so the error bound of `matmul` holds with the number of
+/// stored entries (`docs/program/BLAS-DESIGN.md`). [`SparseCsr::matvec`] adds in another way. Columns
+/// can be in any order; if one occurs twice in a row, both entries count.
+pub fn csr_matvec<C>(
+    values: &[f64],
+    columns: &[C],
+    place: impl Fn(&C) -> Option<usize>,
+    starts: &[usize],
+    x: &[f64],
+) -> Result<Vec<f64>, String> {
+    let entries = columns.len();
+    if values.len() != entries {
+        return Err(format!("csr_matvec: {} values but {entries} columns", values.len()));
+    }
+    if starts.first() != Some(&0) || starts.last() != Some(&entries) {
+        return Err(format!("csr_matvec: the row starts must begin with 0 and end with {entries}"));
+    }
+    if let Some(i) = starts.windows(2).position(|w| w[0] > w[1]) {
+        return Err(format!("csr_matvec: row {i} ends before it starts"));
+    }
+    // Columns are checked while they are used, so the list is read once.
+    let value = |c: &C| place(c).and_then(|c| x.get(c));
+    let mut right = true;
+    let y = starts.windows(2).map(|w| {
+        let (v, c) = (&values[w[0]..w[1]], &columns[w[0]..w[1]]);
+        tree_sum(v.len(), |p| match value(&c[p]) {
+            Some(x) => v[p] * x,
+            None => {
+                right = false;
+                0.0
+            }
+        })
+    });
+    let y = y.collect();
+    if right {
+        return Ok(y);
+    }
+    Err(match columns.iter().find(|c| value(c).is_none()).and_then(place) {
+        Some(c) => format!("csr_matvec: column {c} is outside a vector of length {}", x.len()),
+        None => "csr_matvec: columns must be whole numbers from 0".into(),
+    })
+}
 
 #[cfg(test)]
 mod tests {

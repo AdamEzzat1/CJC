@@ -140,11 +140,24 @@ fn trust_is_lost_with_a_change() {
         (code, out)
     };
     assert_eq!(cjcl(&["attest", "--write", folder]).0, 0);
+    assert_eq!(trust(), bad, "parity and replay only repeat what the code gives");
+    let references = "a ; f(1) ; 2 ; 0\n";
+    let parity = std::fs::read_to_string(root.join("certs/parity.toml")).unwrap();
+    let tests = parity
+        .replace("kind = \"parity\"", "kind = \"tests\"")
+        .replace("certs/attest.cjcl", "certs/references.txt")
+        .replace(&text_hash(PROGRAM), &text_hash(references));
+    std::fs::write(root.join("certs/references.txt"), references).unwrap();
+    std::fs::write(root.join("certs/tests.toml"), tests).unwrap();
+    let named = std::fs::read_to_string(root.join("cjc.toml")).unwrap();
+    let named = named.replace("\"certs/replay.toml\"", "\"certs/replay.toml\", \"certs/tests.toml\"");
+    std::fs::write(root.join("cjc.toml"), named).unwrap();
     assert_eq!(trust(), good);
     for (file, old, new) in [
         ("a.cjcl", "x + 1", "1 + x"),
         ("certs/attest.cjcl", "f(1)", "f(2)"),
-        ("certs/replay.toml", "runtime_hash = \"sha256:", "runtime_hash = \"sha256:0000"),
+        ("certs/references.txt", "f(1)", "f(2)"),
+        ("certs/tests.toml", "runtime_hash = \"sha256:", "runtime_hash = \"sha256:0000"),
     ] {
         let text = std::fs::read_to_string(root.join(file)).unwrap();
         let mut edited = text.replacen(old, new, 1);
@@ -185,8 +198,8 @@ fn mistakes_in_a_certificate_are_errors() {
         ("certs/attest.cjcl", "../other/a.cjcl", "is not a path below"),
         ("certs/attest.cjcl", "/etc/passwd", "is not a path below"),
         ("certs/attest.cjcl", "C:/a.cjcl", "is not a path below"),
-        ("[[function]]", "theorems = [\"a\"]\n[[function]]", "`lean` has `theorems`, and no other has"),
-        ("\"parity\"", "\"lean\"", "`lean` has `theorems`, and no other has"),
+        ("[[function]]", "theorems = [\"a\"]\n[[function]]", "kinds `lean` and `bound` have `theorems`, and no other has"),
+        ("\"parity\"", "\"lean\"", "kinds `lean` and `bound` have `theorems`, and no other has"),
         ("\"parity\"", "\"lean\"\ntheorems = [\"a] do x\"]", "`a] do x` is not a name of a theorem"),
         ("\"parity\"", "\"lean\"\ntheorems = [\"a..b\"]", "`a..b` is not a name of a theorem"),
         ("[certificate]", "[certificat]", "unknown table `[certificat]`"),
@@ -220,11 +233,14 @@ fn levels_need_their_evidence() {
     assert_eq!(best(&[]), []);
     assert_eq!(best(&[Parity]), []);
     assert_eq!(best(&[Tests, Replay, Lean, Scholium, Bound]), []);
-    assert_eq!(best(&[Parity, Replay]), [Trust::Tested]);
+    // Both are true for a function that always returns 0.
+    assert_eq!(best(&[Parity, Replay]), []);
+    assert_eq!(best(&[Replay, Tests]), []);
     assert_eq!(best(&[Parity, Tests]), [Trust::Tested]);
-    assert_eq!(best(&[Parity, Replay, Scholium]), [Trust::Tested, Trust::Checked]);
-    assert_eq!(best(&[Parity, Replay, Bound]), [Trust::Tested, Trust::Bounded]);
-    assert_eq!(best(&[Parity, Replay, Lean]), [Trust::Tested]);
+    assert_eq!(best(&[Parity, Tests, Scholium]), [Trust::Tested, Trust::Checked]);
+    assert_eq!(best(&[Parity, Replay, Bound]), []);
+    assert_eq!(best(&[Parity, Tests, Bound]), [Trust::Tested, Trust::Bounded]);
+    assert_eq!(best(&[Parity, Replay, Lean]), []);
     assert_eq!(best(&[Parity, Tests, Lean]), [Trust::Tested, Trust::ProvenModel]);
     assert_eq!(best(&Kind::ALL), Trust::DECLARED[..4]);
 }

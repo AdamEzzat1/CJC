@@ -263,10 +263,10 @@ fn recursion_defaults_and_variadics() {
         fn even(n: i64) -> Any { if n == 0 { return true; } odd(n - 1) }
         fn odd(n: i64) -> Any { if n == 0 { return false; } even(n - 1) }
         fn dflt(x: f64, k: i64 = 3) -> Any { let y = x * k; y }
-        fn many(...xs: f64) -> Any { let n = len(xs); n }
+        fn many(...xs: i64) -> Any { let n = len(xs); n }
         fn make(k: i64) -> Any { |x: i64| x * k }
         fn use_it() -> Any { let h = make(3); let r = h(5); r }
-        print(fact(10)); print(even(7)); print(dflt(1.5)); print(dflt(2, 2.5)); print(many()); print(many(1.0, 2));
+        print(fact(10)); print(even(7)); print(dflt(1.5)); print(dflt(2.0, 2.5)); print(many()); print(many(1.0, 2));
         print(use_it());",
     );
     assert!(report.calls_off_annotation > 0);

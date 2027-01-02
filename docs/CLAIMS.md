@@ -62,6 +62,7 @@ Evidence paths are relative to the repo root. Scholium ledger tips refer to
 
 ### C-09 "Constant folding agrees with runtime evaluation"
 - **Verdict:** VERIFIED (19 edge expressions) · CHECKED
+- **Since C-141** an overflow is an error and is not folded; the script stops at its first line.
 - **As tested:** integer wrap, `i64::MIN / -1`, `%` on negatives, shifts ≥ 64, float `%`, NaN,
   ±inf, `0.1 + 0.2`, `**`: identical in `cjcl run`, `--mir-opt --no-thermal-aware` and
   `--mir-opt` (`docs/audit/repros/fold_vs_runtime.cjcl`).
@@ -148,8 +149,8 @@ Evidence paths are relative to the repo root. Scholium ledger tips refer to
 - **Update 2026-12-24:** its bound against the exact products is in C-88.
 
 ### C-17 Documented literal syntax (`docs/SYNTAX.md:134-147`: `100i64`, `3.14f64`, … are valid)
-- **Verdict:** REFUTED
-- **As tested:** every suffixed literal evaluates to 0 in both executors; `cjcl check` reports
+- **Verdict:** SUPPORTED since 2026-12-31 (journal 0113, C-137); before, REFUTED
+- **As tested before:** every suffixed literal evaluated to 0 in both executors; `cjcl check` reported
   OK (`docs/audit/repros/a01_literals.cjcl`, `a01_int_suffix.cjcl`; audit A-01).
 
 ### C-18 Broadcasting follows NumPy semantics
@@ -681,6 +682,8 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
   3 known-bad rules refuted (`x+0.0` at `-0.0`, R8 hiding a failure, Int `x*1.0`); 4 spec mutations refuted.
   `lean/ScholiumProofs/Rewrite.lean`. `tests/rewrite_certificates.rs` ties the records to `rules()`.
   Journal 0056.
+- **Since C-141** overflow is an error, which Scholium's model does not have. `oracles/rule_cert.py` has it and proves the
+  30 forms again in CI. The Int form of R14 is gone (journal 0117).
 - **Scope:** the model is transcribed from `binop_int`, `binop_float`, `eval_unary`; that the pass checks the
   conditions correctly is tested (C-72), not proved.
 
@@ -801,7 +804,7 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **Bounds:** `matmul` g(m) S with m = min(k, 64) + ceil(log2(ceil(k / 64))), 70 at k = 4,096; `sum` 0.5 ulp; `dot` 0.5 ulp + u S; `exp` 1.0216 ulp.
 - **As tested:** 80 inputs with exact references, among them cancellation, subnormal products and values that a plain loop loses
   (`tests/accuracy_bounds.rs`). `exp`: 10^6 points against the bound of their slice, and a directed search. Eight planted mistakes: all caught.
-- **Scope:** no overflow, no NaN. Not checked by a proof assistant. `exp` below 1 ulp is not proved.
+- **Scope:** no overflow, no NaN. The bounds of `matmul` and `dot` are proved in Lean for a model since journal 0112 (C-136); `sum` has C-134, `exp` is not checked by a proof assistant. `exp` below 1 ulp is not proved.
 
 ### C-89 "`a op= b` is `a = a op b`, and a top-level `return` is the same error in every executor"
 - **Verdict:** WAS WRONG in the AST executor (`op=`) and in MIR (`return` of a call). SUPPORTED by tests since 2026-12-24 (journal 0068)
@@ -896,7 +899,7 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 ### C-105 "Bastion can be imported, and its functions agree with numpy, scipy and statsmodels on the tested calls"
 - **Verdict:** SUPPORTED (journal 0083, `tests/test_bastion_library.rs`)
 - **As tested:** 108 calls of the 56 shipped functions, run through `import`; both executors print the same. 639 of 736 planted mistakes in the library caught.
-- **Scope:** Trust level: Tested. One or a few inputs per function. BAS-2 (`rolling_var` on large offsets) is open. BAS-3 is C-107. Results with random draws are checked only within 0.03 to 0.05.
+- **Scope:** Trust level: Tested. One or a few inputs per function. BAS-2 (`rolling_var` on large offsets) was open until C-139. BAS-3 is C-107. Results with random draws are checked only within 0.03 to 0.05.
 
 ### C-106 "Both executors resolve imports the same way: `pub import`, `m.f(..)`, ambiguous names and missing modules"
 - **Verdict:** SUPPORTED (journal 0084, ADR-0070, `tests/test_library_imports.rs`)
@@ -956,7 +959,7 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 ### C-117 "`sum` of Floats does not depend on the order and has the bits of `Tensor.sum`"
 - **Verdict:** SUPPORTED (journal 0093, `tests/test_equality_and_sum.rs`)
 - **As tested:** 20 orders of 200 numbers from 1e-20 to 1e19; cancellation cases; Ints, NA, empty arrays.
-- **Scope:** Trust level: Tested. For Floats, `mean(a)` is `sum(a) / n` since C-132. Ints wrap on overflow, as `+` does.
+- **Scope:** Trust level: Tested. For Floats, `mean(a)` is `sum(a) / n` since C-132. A total of Ints that does not fit is an error (C-141).
 
 ### C-118 "Assigning to a part at any depth gives the same result as reading, changing and writing back each level by hand"
 - **Verdict:** SUPPORTED (journal 0094, `tests/test_nested_assignment.rs`)
@@ -1048,3 +1051,64 @@ same release profile (lto, codegen-units = 1, no `target-cpu`); Julia 1.10.13, O
 - **Verdict:** SUPPORTED for calls that do not carry digits over (journal 0111, `proofs/kani/add.rs`, `scripts/check_kani.sh`, CI workflow "Kani").
 - **As proved:** Kani 0.69.0 with CBMC 6.11.0, from every state inside the bounds of the Lean proof: the limbs, the counters, the bounds for the next step, and no integer overflow. No check failed. Seven planted mistakes in this step were refused by Kani; one of them, a fault for a single float, passes the random test.
 - **Scope:** It lifts no trust level. **Open:** the call that also carries digits over, once every 2^30 values, had no answer after 25 minutes. Not covered: `merge`, `finalize`, the machine code, and that the statements in Rust and Lean say the same.
+
+### C-136 "For every number of products, a model of the matmul and dot kernels stays within its error bound"
+- **Verdict:** SUPPORTED (journal 0112, `lib/blas/certs/bounds.lean`, `tests/test_blas_proof.rs`)
+- **As proved:** Lean 4.36.0, axioms `propext` and `Quot.sound`. An entry of a product meets at most m = min(k, 64) + ceil(log2(ceil(k / 64))) roundings and is off by at most ((1 + u)^m - 1) S + (1 + u)^m k 2^-1075; also bounds for `vdot` and `axpy`. Rounding to the nearest float is shown to be the kind of rounding that the bounds need.
+- **As tested:** the link to the code. 76 pairs of vectors with up to 1,000 values, 10 single products near or below the smallest float, and 96 cases of `a x + y` have the same bits in Lean and in Rust, also through the vector kernel of this machine (AVX-512). That all vector kernels agree is a test in the runtime.
+- **Scope:** for finite inputs and a finite result; no overflow in the model. Underflow is covered: the theorems have no condition on the size of a product. A small error compared with S can be a large one compared with the result. The library functions are in C-142.
+
+### C-137 "A number literal is the number that stands there, or an error"
+- **Verdict:** SUPPORTED (journal 0113, `tests/test_number_literals.rs`)
+- **As tested:** 22 literals with values, 381 whole numbers around the powers of two, and 18 literals that are errors, also in patterns; the same in `cjc-eval`, MIR and optimized MIR.
+- **Scope:** floats are rounded to the nearest `f64`, also with the suffix `f32`; beyond the largest one they are an infinity. About literals only, not about results of calculations.
+
+### C-138 "A whole number does not get into a variable that is declared `f64`"
+- **Verdict:** SUPPORTED (journal 0114, `tests/test_declared_float.rs`)
+- **As tested:** 29 programs that are refused and 18 that must stay as they were; the same in `cjc-eval`, MIR, specialized MIR and optimized MIR; 19 planted mistakes.
+- **Scope:** parameters, return values, `let`, `const`, later assignments and struct fields. Not the elements of an array, enum variants, generic types, variables that a lambda captured, or fields of structs from imported files. No other declared type is checked when a program runs.
+
+### C-139 "The rolling functions of Bastion keep their digits for values that are large compared with their spread"
+- **Verdict:** SUPPORTED (journal 0115, `tests/test_bastion_rolling.rs`)
+- **As tested:** variance, deviation, z-score, covariance, correlation and slope agree with exact arithmetic to 2e-13 for levels up to 1e12 and windows up to 90 values, in both executors. 12 reference values at 1e8 and 1e12.
+- **Scope:** Trust level: Tested. No error bound is proved. The error grows with the window, because the sums are plain sums.
+
+### C-140 "Variance, skewness, kurtosis, covariance and correlation do not depend on the level of the data"
+- **Verdict:** SUPPORTED (journal 0116, `tests/test_large_level_statistics.rs`)
+- **As tested:** the builtins agree with exact integer arithmetic to 3e-14 for levels up to 1e15 and 4 to 5,000 values; rotating or reversing the data changes no bit; both executors agree.
+- **Scope:** Trust level: Tested. The functions in `stats.rs`, `t.var()`, `t.std()` and the axis forms. Not the hypothesis tests with a mean of their own (t-tests, ANOVA, Jarque-Bera and others), `acf`, or data frames.
+
+### C-141 "A whole-number calculation gives the exact result or an error, and the optimizer neither loses nor adds such an error"
+- **Verdict:** SUPPORTED (journal 0117, `tests/test_integer_overflow.rs`)
+- **As tested:** `+ - * / %` on 196 pairs of edge values, as literals and in register code, against arithmetic with 128 bits; powers, negation, `abs`, `sum` in several orders, columns of data frames; 22 programs in which the optimizer could lose or cause an error. `cjc-eval`, MIR and optimized MIR agree, also in the message. Z3 proves the rewrite rules with overflow as an error. 35 planted mistakes, all caught.
+- **Scope:** Trust level: Tested; the rewrite rules are proved for a model of the executors. Shifts drop bits. `int(x)` of a float that is too large still gives the largest whole number. If two calculations of a loop fail, `--mir-opt` may report the other one.
+
+### C-142 "The products of `lib/blas` stay within a proved error bound"
+- **Verdict:** SUPPORTED (journal 0118, `lib/blas/certs`, `tests/test_blas_library.rs`)
+- **Trust level:** Bounded for `vdot`, `axpy`, `gemv` and `gemm`; Tested for `roundings`. The proof (C-136) is about a model of the kernels.
+- **As tested:** 51 pairs of vectors with up to 4,097 values, 12 cases of `axpy` and 36 calls in the certificate have the bits of an own Python version, whose errors were compared with the bound in exact fractions. `roundings(k)` equals Lean's number for 407 values. `cjc-eval`, MIR and optimized MIR agree. 15 planted mistakes, all caught.
+- **Scope:** finite inputs and a finite result. The bound is small compared with the sum of the sizes of the products, not with the result.
+
+### C-143 "`spmv` of `lib/blas` stays within the bound of `gemm`, counted over the stored entries of a row"
+- **Verdict:** SUPPORTED (journal 0119, `lib/blas/certs`, `tests/test_blas_library.rs`)
+- **Trust level:** Bounded. The theorem is the one of C-136, about a model of the summing routine, which `csr_matvec` calls.
+- **As tested:** 30 rows with 0 to 200 entries have the bits of an own Python version, whose errors were compared with the bound in exact fractions; 61 rows equal `gemv` of their stored entries; 17 kinds of damaged input are errors. `cjc-eval`, MIR and optimized MIR agree.
+- **Scope:** finite inputs and a finite result. No claim about speed.
+
+### C-144 "Large matrix products of `lib/blas` take about twice the time of NumPy on one thread, and large sparse products about 5.5 times that of SciPy, or 1.5 after `compact`"
+- **Verdict:** SUPPORTED, for this machine (`docs/program/PHASE-B-BLAS-REPORT.md`, section 4; `bench/blas_vs_numpy/run.py`)
+- **As measured:** 2027-01-01, Windows 11, release build, 11 alternating rounds, strictly one thread. `gemm` 512 x 512: ratio 2.0; `spmv` with 200,000 entries: 5.6, compact 1.5; `gemv`: 1.3 to 1.4; `vdot` with 100,000 values: 2.0; `axpy` with 100 values: 1.0.
+- **Before C-146:** `spmv` 5.3, compact 2.5; `gemv` 1.7 to 2.6; `vdot` 2.9. **Before C-145:** `spmv` 14, `gemv` 6 to 8, `vdot` 32 and 35. The limit of one thread was not strict in those runs (journal 0120).
+- **Scope:** other programs were running, and two runs of the same program differ mostly by less than a factor of two, once by five. Read the ratios as sizes.
+
+### C-145 "`vdot`, `gemv`, `axpy` and `spmv` are 1.4 to 11 times faster than before, with the same bits"
+- **Verdict:** SUPPORTED, for this machine; the bits are ENFORCED (unit tests in `accumulator.rs` and `fixed_tree.rs`, `tests/test_blas_library.rs`; journal 0120)
+- **As measured:** 2027-01-01, i7-11390H, release, one thread, 9 alternating rounds, median of old time / new time: `vdot` with 100,000 values 10.7; `gemv` 2.5 (100 x 100) and 3.9 (500 x 500); `axpy` 1.35 (100 values) and 2.5 (100,000); `spmv` 1.75 (1,000 entries) and 2.8 (200,000), about 6 after `compact`.
+- **Same bits:** 60,000 pairs of vectors, 3,000 products with a vector and 300 matrix products against the old code, with NaN, infinities and cancelling.
+- **Scope:** `vdot` gains from 256 values on, and is 16 to 37% slower than before if nearly everything cancels. `gemm` is unchanged. `compact` needs about a fifth of the memory for what is kept; the peak while building is the same.
+
+### C-146 "A second round makes `vdot`, `gemv` and compact `spmv` 1.1 to 1.9 times faster again, and reading a field of a record twice as fast, with the same bits"
+- **Verdict:** SUPPORTED, for this machine; the bits are ENFORCED (unit tests in `accumulator.rs` and `fixed_tree.rs`, `tests/test_blas_library.rs`; journal 0121)
+- **As measured:** 2027-01-01, i7-11390H, release, one thread, 11 alternating rounds against commit `7e56c7a`, median of old time / new time: `vdot` 1.10 (100 values) and 1.57 (100,000); `gemv` 1.84 (100 x 100) and 1.34 (500 x 500); `spmv` 1.34 (1,000 entries) and 1.04 (200,000), after `compact` 1.59 and 1.85; 50 reads of a field of a record 2.2 in MIR and 1.9 in `cjc-eval`, 5 rounds.
+- **Same bits:** 144,000 pairs of vectors of 6 kinds against the exact sum, and 6,000 dense and 6,000 sparse matrices against the definition.
+- **Scope:** `vdot` is slower than before for 64 to 200 numbers that nearly cancel (0.8), for 300 and more products near 1e-310 (0.6), and for a bell curve with 1,000 values (0.8). `gemm` and `axpy` are unchanged. A stored entry of a compact matrix takes 12 bytes instead of 16; the peak while building is the same.

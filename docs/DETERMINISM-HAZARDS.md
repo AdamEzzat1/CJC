@@ -275,7 +275,7 @@ values. Any check that compares eval vs MIR cannot see bugs in the shared front 
 | --- | --- |
 | Pointer addresses influencing results | only `aligned_pool.rs:52` (alignment offset) |
 | `Rc::ptr_eq` ordering | tests only |
-| Integer overflow build-profile dependence | `wrapping_*` in eval `lib.rs:1822`, mir-exec `lib.rs:1905`, folder `optimize.rs:664` |
+| Integer overflow build-profile dependence | `checked_*` in `binop_int` of both executors and in the folders; an overflow is an error in every build (C-141) |
 | Constant folding vs runtime | 19 edge expressions identical in eval / MIR / MIR+thermal (`docs/CLAIMS.md` C-09) |
 | Signed zero through negation | `-0.0`, `-z`, `1/(-0.0) = -inf` correct in both executors |
 | AD tape order | reverse construction order, fixed (`cjc-ad/src/lib.rs:1458`) |

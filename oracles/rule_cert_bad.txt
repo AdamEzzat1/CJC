@@ -14,8 +14,13 @@
 (xi < yf) -> ((xi + 1) <= yf)
 # the wrong kind
 (xi * 1.0) -> xi
-# wrapping, and i64::MIN
+# overflow is an error, and i64::MIN
 ((xi + 1) > xi) -> true | pure xi
+((xi + 1) - 1) -> xi
+(-(-xi)) -> xi
+(xi - yi) -> (xi + (-yi))
+((-xi) / (-1)) -> xi
+((xi + yi) * 0) -> 0 | pure xi yi
 ((xi / yi) * yi) -> xi | pure yi
 ((xi * 2) / 2) -> xi
 (xi / 2) -> (xi >> 1)

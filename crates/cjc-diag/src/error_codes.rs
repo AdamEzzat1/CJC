@@ -204,6 +204,8 @@ pub enum ErrorCode {
     E8004,
     /// Type assertion failed at runtime
     E8005,
+    /// Integer overflow
+    E8006,
 
     // ── Module system errors (E9xxx) ──────────────────────────────────
     /// Module not found
@@ -330,6 +332,7 @@ impl ErrorCode {
             ErrorCode::E8003 => "E8003",
             ErrorCode::E8004 => "E8004",
             ErrorCode::E8005 => "E8005",
+            ErrorCode::E8006 => "E8006",
             // Module
             ErrorCode::E9001 => "E9001",
             ErrorCode::E9002 => "E9002",
@@ -442,6 +445,7 @@ impl ErrorCode {
             ErrorCode::E8003 => "stack overflow",
             ErrorCode::E8004 => "shape mismatch in tensor operation",
             ErrorCode::E8005 => "type assertion failed",
+            ErrorCode::E8006 => "integer overflow",
             // Module
             ErrorCode::E9001 => "module not found",
             ErrorCode::E9002 => "circular module dependency",
@@ -564,7 +568,7 @@ impl ErrorCode {
         ErrorCode::E7001, ErrorCode::E7002, ErrorCode::E7003,
         // Runtime (E8xxx)
         ErrorCode::E8001, ErrorCode::E8002, ErrorCode::E8003, ErrorCode::E8004,
-        ErrorCode::E8005,
+        ErrorCode::E8005, ErrorCode::E8006,
         // Module (E9xxx)
         ErrorCode::E9001, ErrorCode::E9002,
         // Snap (E06xx)
@@ -696,6 +700,7 @@ impl ErrorCode {
             ErrorCode::E8003 => Some(include_str!("../explanations/E8003.md")),
             ErrorCode::E8004 => Some(include_str!("../explanations/E8004.md")),
             ErrorCode::E8005 => Some(include_str!("../explanations/E8005.md")),
+            ErrorCode::E8006 => Some(include_str!("../explanations/E8006.md")),
             // Generics / trait errors (E6xxx) -- aspirational, generic
             // instantiation may not be fully implemented yet
             ErrorCode::E6001 => Some(include_str!("../explanations/E6001.md")),
@@ -810,7 +815,7 @@ mod tests {
         // add it to ALL_CODES. This count is the canonical total.
         assert_eq!(
             ErrorCode::ALL_CODES.len(),
-            82,
+            83,
             "ALL_CODES count drift: a new ErrorCode variant was probably \
              added without updating ALL_CODES in error_codes.rs"
         );
@@ -953,6 +958,7 @@ mod tests {
         assert!(ErrorCode::E8003.explanation().is_some());
         assert!(ErrorCode::E8004.explanation().is_some());
         assert!(ErrorCode::E8005.explanation().is_some());
+        assert!(ErrorCode::E8006.explanation().is_some());
         // Module:
         assert!(ErrorCode::E9001.explanation().is_some());
         assert!(ErrorCode::E9002.explanation().is_some());

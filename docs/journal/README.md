@@ -118,3 +118,13 @@ not copied, and an interview version that serves as the answer key for the learn
 | [0109](0109-an-exact-sum-with-a-proof.md) | `sum_exact` and `reduce_tree` are proved in Lean, about models of the code | 2026-12-30 | C-134 |
 | [0110](0110-is-it-still-this-code.md) | `cjcl pkg verify --write` no longer renews a proof by itself after a change of the runtime | 2026-12-30 | C-129 |
 | [0111](0111-every-float-once.md) | A trial of Kani: one call of the real `add` does what the Lean model says, for every float; one rare call stays open | 2026-12-31 | C-135 |
+| [0112](0112-how-wrong-can-it-be.md) | Error bounds for matrix and dot products are proved in Lean, about a model of the kernels; `cjcl pkg verify` checks bounds with Lean | 2026-12-31 | C-136 |
+| [0113](0113-a-number-is-never-silently-zero.md) | `1000f64` was 0; literals give their number now, and one that cannot be read is an error | 2026-12-31 | C-137, C-17 |
+| [0114](0114-a-whole-number-is-not-an-f64.md) | `half(7)` gave 3 with `x: f64`; a whole number where `f64` is declared is an error now | 2026-12-31 | C-138 |
+| [0115](0115-large-values-in-a-small-window.md) | The rolling functions of Bastion lost their digits for large values; each window is calculated from one of its own values now | 2026-12-31 | C-139, C-105 |
+| [0116](0116-the-error-every-deviation-shares.md) | Variance, skewness and correlation lost digits near 1e12 because the mean was rounded; the error is measured and taken out at the end | 2026-12-31 | C-140 |
+| [0117](0117-a-number-that-does-not-fit.md) | Whole numbers wrapped around; an overflow is an error now, also where the optimizer moved or dropped the calculation | 2027-01-01 | C-141, C-73, C-117 |
+| [0118](0118-a-bound-you-can-call.md) | The library `blas`: `vdot`, `axpy`, `gemv` and `gemm` with a proved limit for the rounding error, and `roundings(k)` to compute it | 2027-01-01 | C-142, C-136 |
+| [0119](0119-only-the-entries-that-are-there.md) | `spmv` in `blas`: sparse matrix times vector with the proved bound of `matmul`, counted over the stored entries; new builtin `csr_matvec` | 2027-01-01 | C-143, C-142 |
+| [0120](0120-the-same-bits-sooner.md) | `vdot`, `gemv`, `axpy` and `spmv` are 1.4 to 11 times faster with the same bits; `compact` for sparse matrices; `gemm` keeps its kernel | 2027-01-01 | C-145, C-144 |
+| [0121](0121-where-the-rest-of-the-time-went.md) | A second round: `vdot`, `gemv` and compact `spmv` up to 1.9 times faster again with the same bits; reading a field no longer copies the record | 2027-01-01 | C-146, C-144 |

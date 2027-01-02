@@ -344,7 +344,7 @@ fn expr_is_float(expr: &MirExpr, b: &Bindings) -> bool {
                 && (expr_is_float(left, b) || expr_is_float(right, b))
                 && !(expr_is_tensor(left, b) || expr_is_tensor(right, b))
         }
-        MirExprKind::Unary { operand, .. } => {
+        MirExprKind::Unary { operand, .. } | MirExprKind::DeclaredFloat { operand, .. } => {
             expr_is_float(operand, b) && !expr_is_tensor(operand, b)
         }
         MirExprKind::If {
@@ -380,7 +380,7 @@ fn expr_is_tensor(expr: &MirExpr, b: &Bindings) -> bool {
         MirExprKind::Binary { op, left, right } => {
             arith_op(op) && (expr_is_tensor(left, b) || expr_is_tensor(right, b))
         }
-        MirExprKind::Unary { operand, .. } => expr_is_tensor(operand, b),
+        MirExprKind::Unary { operand, .. } | MirExprKind::DeclaredFloat { operand, .. } => expr_is_tensor(operand, b),
         MirExprKind::If {
             then_body,
             else_body,
@@ -435,7 +435,7 @@ fn arith_op(op: &BinOp) -> bool {
 fn expr_children(expr: &MirExpr) -> Vec<&MirExpr> {
     match &expr.kind {
         MirExprKind::Binary { left, right, .. } => vec![left, right],
-        MirExprKind::Unary { operand, .. } => vec![operand],
+        MirExprKind::Unary { operand, .. } | MirExprKind::DeclaredFloat { operand, .. } => vec![operand],
         MirExprKind::Call { callee, args } => {
             let mut v: Vec<&MirExpr> = vec![callee];
             v.extend(args.iter());

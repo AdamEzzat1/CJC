@@ -255,7 +255,7 @@ fn classify_init_expr(expr: &MirExpr) -> InitKind {
                 InitKind::Other
             }
         }
-        MirExprKind::Unary { operand, .. } => {
+        MirExprKind::Unary { operand, .. } | MirExprKind::DeclaredFloat { operand, .. } => {
             if classify_init_expr(operand) == InitKind::Primitive {
                 InitKind::Primitive
             } else {
@@ -366,7 +366,7 @@ fn collect_bindings_expr(expr: &MirExpr, ctx: &mut AnalysisCtx) {
             collect_bindings_expr(left, ctx);
             collect_bindings_expr(right, ctx);
         }
-        MirExprKind::Unary { operand, .. } => {
+        MirExprKind::Unary { operand, .. } | MirExprKind::DeclaredFloat { operand, .. } => {
             collect_bindings_expr(operand, ctx);
         }
         MirExprKind::ArrayLit(elems) | MirExprKind::TupleLit(elems) => {
@@ -622,7 +622,7 @@ fn walk_expr_for_escapes(expr: &MirExpr, ctx: &mut AnalysisCtx) {
             walk_expr_for_escapes(left, ctx);
             walk_expr_for_escapes(right, ctx);
         }
-        MirExprKind::Unary { operand, .. } => {
+        MirExprKind::Unary { operand, .. } | MirExprKind::DeclaredFloat { operand, .. } => {
             walk_expr_for_escapes(operand, ctx);
         }
         MirExprKind::Field { object, .. } => {
@@ -789,7 +789,7 @@ fn collect_var_refs_inner(expr: &MirExpr, vars: &mut Vec<String>) {
             collect_var_refs_inner(left, vars);
             collect_var_refs_inner(right, vars);
         }
-        MirExprKind::Unary { operand, .. } => {
+        MirExprKind::Unary { operand, .. } | MirExprKind::DeclaredFloat { operand, .. } => {
             collect_var_refs_inner(operand, vars);
         }
         MirExprKind::Field { object, .. } => {

@@ -15,6 +15,7 @@ const CODE: &str = "pub fn f(x: f64) -> f64 { g(x) + 1.0 }\npub fn g(x: f64) -> 
 const ATTEST: &str = "import demo.a\nprint(f(1.0), g(1.0));\n";
 const REFERENCES: &str = "# f and g\na ; f(1.0) ; 3 ; 1e-12\n\na ; g(0.001) ; 0.002 ; 1e-12 rel\n";
 const PARITY: &str = "\"certs/parity.toml\", \"certs/replay.toml\"";
+const TESTED: &str = "\"certs/parity.toml\", \"certs/replay.toml\", \"certs/tests.toml\"";
 
 struct Library {
     dir: tempfile::TempDir,
@@ -25,7 +26,7 @@ struct Library {
 /// the code, and for a proof also that of the runtime. The others are zeros.
 fn certificate(root: &Path, kind: &str, evidence: &str, more: &str) -> String {
     let zero = format!("sha256:{}", "0".repeat(64));
-    let runtime = if matches!(kind, "lean" | "z3") { hashes::runtime_hash().unwrap() } else { &zero };
+    let runtime = if matches!(kind, "lean" | "bound" | "z3") { hashes::runtime_hash().unwrap() } else { &zero };
     let mut text = format!(
         "[certificate]\nkind = \"{kind}\"\ntool = \"none\"\nevidence = \"{evidence}\"\nevidence_hash = \"{zero}\"\n\
          result_hash = \"{zero}\"\nruntime_hash = \"{runtime}\"\n{more}"
@@ -58,12 +59,15 @@ impl Library {
             let text = certificate(&library.root, kind, "certs/attest.cjcl", "");
             library.write(&format!("certs/{kind}.toml"), &text);
         }
+        library.write("certs/tests.toml", &certificate(&library.root, "tests", "certs/references.txt", ""));
         library
     }
 
     /// With one more certificate, `certs/more.toml`, for `evidence` in `certs/FILE`.
     fn with(level: &str, kind: &str, file: &str, evidence: &str, more: &str) -> Library {
-        let library = Library::new(level, &format!("{PARITY}, \"certs/more.toml\""));
+        // The tests for these kinds add `tests` themselves, or show what is missing without it.
+        let first = if matches!(kind, "tests" | "lean" | "bound") { PARITY } else { TESTED };
+        let library = Library::new(level, &format!("{first}, \"certs/more.toml\""));
         let file = format!("certs/{file}");
         library.write(&file, evidence);
         library.write("certs/more.toml", &certificate(&library.root, kind, &file, more));
@@ -151,10 +155,11 @@ tests     certs/more.toml: passed: 2 calls against other software, the widest to
 /// What hashes alone cannot see: the certificate fits the code, but is not true.
 #[test]
 fn an_invented_result_is_refused() {
-    let library = Library::new("Tested", PARITY);
+    let library = Library::new("Tested", TESTED);
     library.renew();
     let recorded = hashes::text_hash("3 2\n");
     assert!(library.read("certs/replay.toml").contains(&recorded));
+    library.edit("certs/parity.toml", &recorded, &hashes::text_hash("4 2\n"));
     library.edit("certs/replay.toml", &recorded, &hashes::text_hash("4 2\n"));
     assert_eq!(library.pkg(&["trust"]).0, 0, "`trust` compares only the hashes of code");
     for args in [&["verify"][..], &["verify", "--no-cache"]] {
@@ -166,7 +171,7 @@ fn an_invented_result_is_refused() {
 
 #[test]
 fn a_change_makes_a_certificate_old() {
-    let library = Library::new("Tested", PARITY);
+    let library = Library::new("Tested", TESTED);
     library.renew();
     let line = |library: &Library| library.line(&["verify"], "certs/parity.toml");
 
@@ -211,12 +216,14 @@ fn an_edit_lowers_only_the_functions_that_reach_it() {
 /// A manifest whose `code_hash` is old is a problem too, though no level rests on it.
 #[test]
 fn an_old_hash_in_the_manifest_is_shown() {
-    let library = Library::new("Tested", PARITY);
+    let library = Library::new("Tested", TESTED);
     library.renew();
     assert_eq!(library.pkg(&["hash", "--write"]).0, 0);
     assert_eq!(library.pkg(&["verify"]).0, 0);
     library.edit("a.cjcl", "* 2.0", "* 3.0");
     library.edit("certs/attest.cjcl", "f(1.0)", "f(1.5)");
+    library.edit("certs/references.txt", "f(1.0) ; 3 ", "f(1.0) ; 4 ");
+    library.edit("certs/references.txt", "; 0.002 ;", "; 0.003 ;");
     let (code, out) = library.pkg(&["verify", "--write"]);
     assert!(code == 1 && out.contains("problem: the code of `a.g` is not the one that the manifest names"), "{out}");
     assert!(out.contains("0 worth less"), "{out}");
@@ -270,7 +277,7 @@ fn references_are_compared_as_described() {
 /// kept.
 #[test]
 fn the_cache_does_not_hide_a_change() {
-    let library = Library::new("Tested", PARITY);
+    let library = Library::new("Tested", TESTED);
     library.renew();
     let entries = || {
         let files = std::fs::read_dir(library.cache()).unwrap().map(|f| f.unwrap().path());
@@ -278,7 +285,7 @@ fn the_cache_does_not_hide_a_change() {
         files.sort();
         files
     };
-    assert_eq!(entries().len(), 2);
+    assert_eq!(entries().len(), 3);
     // The text of another entry under this name.
     let good: Vec<String> = entries().iter().map(|f| std::fs::read_to_string(f).unwrap()).collect();
     for (file, text) in entries().iter().zip(&good) {
@@ -293,7 +300,7 @@ fn the_cache_does_not_hide_a_change() {
         let (code, out) = library.pkg(&["verify", "--write"]);
         assert!(code == 1 && out.contains("not renewed: certs/parity.toml: with 1 threads: "), "{out}");
     }
-    assert_eq!(entries().len(), 2);
+    assert_eq!(entries().len(), 3);
     // Without the cache nothing is read or written.
     library.write("a.cjcl", CODE);
     std::fs::remove_dir_all(library.cache()).unwrap();
@@ -303,7 +310,7 @@ fn the_cache_does_not_hide_a_change() {
 
 #[test]
 fn a_stronger_function_names_the_weaker_ones_it_uses() {
-    let library = Library::new("Tested", PARITY);
+    let library = Library::new("Tested", TESTED);
     library.edit("cjc.toml", "trust = \"Tested\"", "trust = \"Checked\""); // `f`, which calls `g`
     let want = "`a.f` claims Checked, but uses `a.g`, which claims Tested; `assumptions` must name it";
     assert!(library.pkg(&["check"]).1.contains(want));
@@ -317,7 +324,7 @@ fn a_stronger_function_names_the_weaker_ones_it_uses() {
 
 #[test]
 fn unknown_options_are_refused() {
-    let library = Library::new("Tested", PARITY);
+    let library = Library::new("Tested", TESTED);
     for args in [&["verify", "--fast"][..], &["trust", "--write"], &["hash", "--no-cache"], &["verfy"]] {
         let (code, out) = library.pkg(args);
         assert!(code == 2 && out.contains("Usage: cjcl pkg check"), "{args:?}: {out}");
@@ -359,8 +366,8 @@ fn lean_checks_a_proof() {
     }
     let (code, out) = library.pkg(&["verify", "--write"]);
     assert!(out.contains("lean      certs/more.toml: passed earlier: about a model: one, Two.two'"), "{out}");
-    // A proof about a model does not reach Proven-Model without tests against other results.
-    assert!(code == 1 && out.contains("a.f: Proven-Model, but worth Tested"), "{out}");
+    // Without tests against other results a proof about a model is worth nothing.
+    assert!(code == 1 && out.contains("a.f: Proven-Model, but worth Unverified"), "{out}");
     let text = library.read("certs/more.toml");
     assert!(text.contains("tool = \"leanprover/lean4:v4.36.0\"") && text.contains("[\"one\", \"Two.two'\"]"), "{text}");
     assert!(text.contains(&hashes::text_hash("one: \nTwo.two': propext\n")), "{text}");
@@ -368,6 +375,28 @@ fn lean_checks_a_proof() {
     // The proof stays as it is, but the code changed. Only a person can say whether they still fit.
     library.edit("a.cjcl", "* 2.0", "* 3.0");
     assert!(refusal(&library).starts_with("`a.f` changed. If the proof still describes it"));
+}
+
+/// A bound on the rounding error is a theorem about a model, so the same rules hold (journal 0112).
+#[test]
+fn lean_checks_a_bound() {
+    let theorems = "theorems = [\"one\"]\n";
+    let library = Library::with("Bounded", "bound", "proof.lean", PROOF, theorems);
+    if !has("lean") {
+        assert_eq!(refusal(&library), format!("{} is not installed", tools::LEAN));
+        return;
+    }
+    let (code, out) = library.pkg(&["verify", "--write"]);
+    assert!(out.contains("bound     certs/more.toml: passed earlier: about a model: one"), "{out}");
+    // Nothing compares the model with the code yet.
+    assert!(code == 1 && out.contains("a.f: Bounded, but worth Unverified"), "{out}");
+    library.write("certs/tests.toml", &certificate(&library.root, "tests", "certs/references.txt", ""));
+    let old = library.read("cjc.toml");
+    library.write("cjc.toml", &old.replace("\"certs/more.toml\"", "\"certs/more.toml\", \"certs/tests.toml\""));
+    library.renew();
+    // Without the proof the level is gone.
+    library.write("certs/proof.lean", "theorem one : 1 = 1 := sorry\n");
+    assert!(refusal(&library).contains("sorry"));
 }
 
 /// The model can be one of Rust code, which no hash of a function covers (journal 0110).

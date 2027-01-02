@@ -206,7 +206,7 @@ impl<'a> Monomorphizer<'a> {
                 self.collect_from_expr(left);
                 self.collect_from_expr(right);
             }
-            MirExprKind::Unary { operand, .. } => self.collect_from_expr(operand),
+            MirExprKind::Unary { operand, .. } | MirExprKind::DeclaredFloat { operand, .. } => self.collect_from_expr(operand),
             MirExprKind::Field { object, .. } => self.collect_from_expr(object),
             MirExprKind::Index { object, index } => {
                 self.collect_from_expr(object);
@@ -554,6 +554,11 @@ fn substitute_expr(expr: &MirExpr, subst: &BTreeMap<String, String>) -> MirExpr 
             op: *op,
             operand: Box::new(substitute_expr(operand, subst)),
         },
+        MirExprKind::DeclaredFloat { operand, what, ty } => MirExprKind::DeclaredFloat {
+            operand: Box::new(substitute_expr(operand, subst)),
+            what: what.clone(),
+            ty: *ty,
+        },
         MirExprKind::Call { callee, args } => MirExprKind::Call {
             callee: Box::new(substitute_expr(callee, subst)),
             args: args.iter().map(|a| substitute_expr(a, subst)).collect(),
@@ -769,7 +774,7 @@ fn rewrite_calls_in_expr(
             rewrite_calls_in_expr(left, inst_lookup, fn_map);
             rewrite_calls_in_expr(right, inst_lookup, fn_map);
         }
-        MirExprKind::Unary { operand, .. } => {
+        MirExprKind::Unary { operand, .. } | MirExprKind::DeclaredFloat { operand, .. } => {
             rewrite_calls_in_expr(operand, inst_lookup, fn_map);
         }
         MirExprKind::Field { object, .. } => {

@@ -128,7 +128,7 @@ struct TidyFrame {
 - **Existing column**: overwritten.
 - **New column**: appended after existing columns.
 - **Duplicate target in one call**: `TidyError::DuplicateColumn(name)`.
-- **Type promotion**: `Int + Float → Float`. `Int + Int → Int` (wrapping). `Float + LitInt → Float`.
+- **Type promotion**: `Int + Float → Float`. `Int + Int → Int` (overflow is an error). `Float + LitInt → Float`.
 - **Empty DataFrame**: succeeds; creates empty-length columns.
 - **Mask-awareness**: `TidyView::mutate()` materializes only masked-in rows. The result has exactly `mask.count_ones()` rows.
 - **Alias safety**: `TidyFrame::mutate()` copy-on-write — if `Rc` refcount > 1, deep-clones before mutation.
@@ -249,6 +249,6 @@ Phase 10 adds 37 active tests → suite total: 572 active + 1 ignored.
 1. **No `DExpr::LitBool` before Phase 10** — added as part of this phase to support boolean literal predicates in filter expressions.
 2. **`validate_expr_columns_snapshot`** validates only column names, not types. Type mismatches surface at `eval_expr_column` time (runtime error).
 3. **`mutate` on a `TidyView`** always materializes first (mask applied). There is no lazy mutate path that defers materialization.
-4. **Int overflow** is wrapping (Rust `i64` arithmetic). Overflow is silent and deterministic, consistent with CJC's existing Int semantics in `eval_binop`.
+4. **Int overflow** is an error, like division by zero and as in the language (journal 0117).
 5. **`Str` columns in mutate**: string arithmetic is limited to equality/inequality comparisons; arithmetic ops on strings return `TidyError::Internal` (propagated from `DataError`).
 6. **`Bool + Int`** promotion is not defined — returns `TidyError::TypeMismatch`. This is intentional to avoid ambiguous semantics.

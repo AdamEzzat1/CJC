@@ -1,7 +1,8 @@
 //! What the value of an expression is at run time: a number, a string, a tensor
 //! (`docs/program/MIR-TYPES-DESIGN.md`, step 2).
 //!
-//! MIR has no types, and an annotation is only a hint: `f("a")` runs even if the parameter says
+//! MIR has no types, and an annotation is only a hint, except that `f64` refuses an `Int`
+//! (`cjc_types::declared`): `f("a")` runs even if the parameter says
 //! `i64`. So a kind here is proved from what is stored in a variable, and is `Unknown` otherwise.
 //! A wrong kind makes the optimizer change a result without an error; `Unknown` only makes it do
 //! less. Every inferred kind is compared with the real value by `cjc_mir_exec::kind_check`.
@@ -244,6 +245,11 @@ impl View<'_> {
                 return calls.and_then(|c| c.names.get(name).copied()).unwrap_or(Some(Kind::Unknown));
             }
             Unary { op, operand } => unary(*op, self.expr(operand)?),
+            // An `Int` is an error, so there is no result of that kind.
+            DeclaredFloat { operand, .. } => match self.expr(operand)? {
+                Kind::Int => Kind::Float,
+                kind => kind,
+            },
             Binary { op, left, right } => binary(*op, self.expr(left)?, self.expr(right)?),
             Call { callee, args } => return self.call(callee, args),
             Block(body) => return self.body(body),
@@ -501,6 +507,7 @@ fn in_expr<'a>(e: &'a MirExpr, f: &mut dyn FnMut(Child<'a>)) {
         IntLit(_) | FloatLit(_) | BoolLit(_) | StringLit(_) | ByteStringLit(_) | ByteCharLit(_) | RawStringLit(_)
         | RawByteStringLit(_) | RegexLit { .. } | NaLit | Var(_) | VarLocal { .. } | Col(_) | Void => {}
         Unary { operand: x, .. }
+        | DeclaredFloat { operand: x, .. }
         | Field { object: x, .. }
         | LinalgLU { operand: x }
         | LinalgQR { operand: x }

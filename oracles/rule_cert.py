@@ -9,7 +9,7 @@ of Scholium's `tools/smt/rewrite_cert.py`, which follows `binop_int`, `binop_flo
 in `crates/cjc-mir-exec/src/lib.rs`, with these additions:
 
 - all Int, Float and Bool operators except `**`, two variables of each kind;
-- `/ 0` and `% 0` are different errors, as their messages differ;
+- `/ 0`, `% 0` and a whole number that does not fit are different errors, as their messages differ;
 - each side also has the list of operands it evaluated, in order, without those named `pure`. The
   lists must be equal, so an operand that prints or fails does the same on both sides.
 
@@ -68,7 +68,23 @@ def parse(text):
 
 
 # A side is a list of cases (guard, operands evaluated, kind, term). The guards exclude each other and
-# cover everything. An error has the kind "div" or "mod" and no term.
+# cover everything. An error has the kind "div", "mod" or "over" and no term.
+MIN = z3.BitVecVal(-(2**63), 64)
+
+
+def overflows(op, a, b):
+    """Whether `a op b` on whole numbers does not fit, for the operators where that is an error."""
+    if op == "+":
+        return z3.Not(z3.And(z3.BVAddNoOverflow(a, b, True), z3.BVAddNoUnderflow(a, b)))
+    if op == "-":
+        return z3.Not(z3.And(z3.BVSubNoOverflow(a, b), z3.BVSubNoUnderflow(a, b, True)))
+    if op == "*":
+        # `a * b` fits whenever `b * a` does; in one order Z3 need not find that out.
+        a, b = sorted((a, b), key=str)
+        return z3.Not(z3.And(z3.BVMulNoOverflow(a, b, True), z3.BVMulNoUnderflow(a, b)))
+    return z3.And(a == MIN, b == -1) if op == "/" else None
+
+
 def evaluate(tree, pure):
     if isinstance(tree, str):
         if tree in ("true", "false"):
@@ -83,6 +99,9 @@ def evaluate(tree, pure):
         op, a = tree
         out = []
         for g, tr, k, t in evaluate(a, pure):
+            if op + k == "-i" and t is not None:
+                out.append((z3.And(g, t == MIN), tr, "over", None))
+                g = z3.And(g, t != MIN)
             if t is not None:
                 t = {"-i": lambda: -t, "-f": lambda: z3.fpNeg(t), "!b": lambda: z3.Not(t), "~i": lambda: ~t}[op + k]()
             out.append((g, tr, k, t))
@@ -109,6 +128,10 @@ def evaluate(tree, pure):
                 if op in "/%":
                     out.append((z3.And(g, tb == 0), reads, "div" if op == "/" else "mod", None))
                     g = z3.And(g, tb != 0)
+                over = overflows(op, ta, tb)
+                if over is not None:
+                    out.append((z3.And(g, over), reads, "over", None))
+                    g = z3.And(g, z3.Not(over))
                 # A shift takes the low 6 bits, `wrapping_shl`.
                 n = tb & 63
                 k = "b" if op in COMPARE else "i"

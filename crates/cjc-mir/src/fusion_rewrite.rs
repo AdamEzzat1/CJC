@@ -411,7 +411,7 @@ fn count_uses_in_expr(expr: &MirExpr, counts: &mut BTreeMap<String, usize>) {
             count_uses_in_expr(left, counts);
             count_uses_in_expr(right, counts);
         }
-        MirExprKind::Unary { operand, .. } => count_uses_in_expr(operand, counts),
+        MirExprKind::Unary { operand, .. } | MirExprKind::DeclaredFloat { operand, .. } => count_uses_in_expr(operand, counts),
         MirExprKind::Call { callee, args } => {
             count_uses_in_expr(callee, counts);
             for a in args {

@@ -50,6 +50,18 @@ pub enum PlaceError {
 
 /// Write `value` to the part of `root` that `path` leads to.
 pub fn assign(root: &mut Value, path: &Path, value: Value, is_record: impl Fn(&str) -> bool) -> Result<(), PlaceError> {
+    assign_declared(root, path, value, is_record, |_, _, _| None)
+}
+
+/// [`assign`] for a program that declares types. `refuse(struct, field, value)` is the error if
+/// that field cannot take a whole number; it is asked only about those.
+pub fn assign_declared(
+    root: &mut Value,
+    path: &Path,
+    value: Value,
+    is_record: impl Fn(&str) -> bool,
+    refuse: impl Fn(&str, &str, i64) -> Option<String>,
+) -> Result<(), PlaceError> {
     // `a[i] = v`, by far the most common: one step, one look at the length.
     if let ([Step::Index(i)], Value::Array(items)) = (path.steps(), &mut *root) {
         if *i < items.len() {
@@ -57,12 +69,18 @@ pub fn assign(root: &mut Value, path: &Path, value: Value, is_record: impl Fn(&s
             return Ok(());
         }
     }
-    check(root, path.steps(), is_record)?;
+    check(root, path.steps(), &value, is_record, refuse)?;
     set(root, path.steps(), value);
     Ok(())
 }
 
-fn check(root: &Value, steps: &[Step], is_record: impl Fn(&str) -> bool) -> Result<(), PlaceError> {
+fn check(
+    root: &Value,
+    steps: &[Step],
+    new: &Value,
+    is_record: impl Fn(&str) -> bool,
+    refuse: impl Fn(&str, &str, i64) -> Option<String>,
+) -> Result<(), PlaceError> {
     let mut at = root;
     for (k, step) in steps.iter().enumerate() {
         at = match (step, at) {
@@ -77,6 +95,11 @@ fn check(root: &Value, steps: &[Step], is_record: impl Fn(&str) -> bool) -> Resu
                     return Err(PlaceError::Other(format!(
                         "cannot assign to field `{field}` of record `{name}`: records are immutable"
                     )));
+                }
+                if let (true, Value::Int(n)) = (k + 1 == steps.len(), new) {
+                    if let Some(error) = refuse(name, field, *n) {
+                        return Err(PlaceError::Other(error));
+                    }
                 }
                 match fields.get(*field) {
                     Some(value) => value,

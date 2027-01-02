@@ -81,7 +81,7 @@ With B, these follow from ADR-0070 too:
 
 **Recommended:** `sum(x)` for arrays and tensors.
 
-- Only Ints: an Int, and overflow wraps as with `+`. Otherwise a Float.
+- Only Ints: an Int, and overflow wraps as with `+` (an error since journal 0117). Otherwise a Float.
 - Floats use the same summation as `Tensor.sum` (binned). The result does not depend on the order.
 - Empty gives `0`. NA is skipped, as in `mean`.
 - A function `sum` in a program or library still wins, as with `mean` today.

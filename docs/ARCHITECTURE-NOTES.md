@@ -84,7 +84,8 @@ plain optimised MIR path (:1099-1106); `--pinn-weights` selects the PINN v2 plan
   for statically-`Int` `x` (because `-0.0 + 0.0 = +0.0`), `x*0 → 0` only for total Int
   expressions, never for floats; `x*1`, `x/1`, `x-0` are bit-exact; `x*2 → x+x` is bit-exact.
   There is no `x-x` rule. This already satisfies the program's float-rewrite traps (section
-  "Hard rules"). Probed on 19 edge expressions (integer wrap, `i64::MIN / -1`, shifts,
+  "Hard rules"). Since C-141 whole-number arithmetic can overflow with an error, and `x*0 → 0` only holds for
+  variables and literals. Probed on 19 edge expressions (integer wrap, `i64::MIN / -1`, shifts,
   float `%`, NaN, ±inf): folded and unfolded results are identical in all three modes
   (`docs/CLAIMS.md` C-09).
 
@@ -187,6 +188,6 @@ together with the no-platform-libm rule; see hazards H-6 and H-7.
 | `Tensor::matmul` small path "binned accumulation" (`tensor.rs:956`; also Scholium job 0005's text) | Kahan (`tensor.rs:961-975`) |
 | CLI: thermal predictions "don't change PassPlans today" (`cjc-cli/src/lib.rs:1087-1092`) | `loop_unroll` is in both the default sequence and `THERMALLY_AGGRESSIVE_PASSES` |
 | CLI header: `--mir-opt` is "CF + DCE" (`cjc-cli/src/lib.rs:17`); `run_program_optimized` "6-pass" | 7-entry default sequence (`optimize.rs:33-41`) |
-| `docs/SYNTAX.md:134-147`: `100i64`, `3.14f64` etc. are valid literals | they lex, type-check and evaluate to **0** (audit finding A-01) |
+| `docs/SYNTAX.md:134-147`: `100i64`, `3.14f64` etc. are valid literals | they evaluated to **0** (audit finding A-01); fixed on 2026-12-31, journal 0113 |
 | Program text: "zero external runtime dependencies" | `rayon` and `memmap2` in the default build |
 | Program text: Scholium job 0004 = matmul batch invariance etc. | Scholium numbering: 0004 binned accumulator, 0005 matmul, 0006 argmax (see `docs/program/PHASE0-STATUS.md`) |

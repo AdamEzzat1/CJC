@@ -1,5 +1,4 @@
-# z3 5.5.0, 150 s per rule
-proved | (-(-xi)) -> xi
+# z3 5.5.0, 60 s per rule
 proved | (-(-xf)) -> xf
 proved | (!(!xb)) -> xb
 proved | (~(~xi)) -> xi
@@ -181,6 +180,5 @@ proved | (xf >= yf) -> (yf <= xf) | pure xf
 proved | (xi & yi) -> (yi & xi) | pure xi
 proved | (xi | yi) -> (yi | xi) | pure xi
 proved | (xi ^ yi) -> (yi ^ xi) | pure xi
-proved | (xi << 1) -> (xi + xi) | pure xi
 proved | (xb && yb) -> (yb && xb) | pure xb yb
 proved | (xb || yb) -> (yb || xb) | pure xb yb

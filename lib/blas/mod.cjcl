@@ -1,0 +1,77 @@
+// Products of vectors and matrices whose rounding error has a proved limit. What each function
+// promises, and how well that is checked, is in cjc.toml.
+//
+//   import blas
+//   let x = Tensor.from_vec([1.0, 2.0], [2]);
+//   print(vdot(x, x));   // 5
+//
+// All vectors and matrices are tensors. Wrong shapes are an error; nothing is stretched to fit.
+
+// The dot product: each product is rounded, and their sum is exact until one last rounding.
+pub fn vdot(x: Tensor, y: Tensor) -> f64 {
+    return dot(x, y);
+}
+
+// `a * x + y`, element by element, for two tensors of the same shape; other shapes are an error.
+pub fn axpy(a: f64, x: Tensor, y: Tensor) -> Tensor {
+    return fused_axpy(a, x, y);
+}
+
+// Matrix times vector, as a vector: entry i is the product of row i with `x`, as in `gemm`.
+pub fn gemv(a: Tensor, x: Tensor) -> Tensor {
+    return matvec(a, x);
+}
+
+// A sparse matrix in compressed rows: row i has the entries starts[i] to starts[i + 1] - 1 of `values`,
+// and `columns` says in which column each one stands. So `starts` has one number more than there are
+// rows. `cols` is the number of columns. All positions count from 0.
+//
+//   1 0 2       Csr { values: Tensor.from_vec([1.0, 2.0, 3.0], [3]), columns: [0, 2, 1],
+//   0 3 0             starts: [0, 2, 3], cols: 3 }
+pub struct Csr {
+    values: Tensor,
+    columns: Any,
+    starts: Any,
+    cols: i64,
+}
+
+// The same matrix with its positions packed into 4 bytes each. It takes about a seventh of the memory,
+// and `spmv` is faster with it. Worth it if the matrix is used more than a few times. A matrix that is
+// already compact is an error.
+pub fn compact(a: Csr) -> Csr {
+    return Csr {
+        values: a.values,
+        columns: pack_positions(a.columns),
+        starts: pack_positions(a.starts),
+        cols: a.cols,
+    };
+}
+
+// Sparse matrix times vector: entry i is the product of the stored entries of row i with theirs of
+// `x`, added as in `gemm`. An empty row gives 0.0. Positions outside the matrix are an error.
+pub fn spmv(a: Csr, x: Tensor) -> Tensor {
+    assert(len(x) == a.cols);
+    return csr_matvec(a.values, a.columns, a.starts, x);
+}
+
+// Matrix times matrix. An entry is a sum of k products: blocks of 64, added from left to right,
+// then a tree over the blocks.
+pub fn gemm(a: Tensor, b: Tensor) -> Tensor {
+    return matmul(a, b);
+}
+
+// How many roundings can one of the k products of an entry of `gemm`, `gemv` or `spmv` meet, at
+// most? For `spmv`, k is the number of stored entries of the row. The bound in cjc.toml uses this number. roundings(0) is 0.
+pub fn roundings(k: i64) -> i64 {
+    assert(k >= 0);
+    // In its block: one rounding of the product itself, and up to 63 additions.
+    let m = if k < 64 { k } else { 64 };
+    // In the tree over the blocks: one more for each level.
+    let blocks = (k + 63) / 64;
+    let width = 1;
+    while width < blocks {
+        width = width * 2;
+        m = m + 1;
+    }
+    return m;
+}

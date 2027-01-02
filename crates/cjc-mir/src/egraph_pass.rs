@@ -96,22 +96,21 @@ fn node_kind(eg: &EGraph<MOp>, node: &Node<MOp>, path: &mut BTreeSet<Id>) -> Kin
 }
 
 /// `optimize::is_int_total` over classes: some member is an Int literal, a variable
-/// that only holds an `Int`, or wrapping `+ - *` / unary `-` of total classes.
-fn class_total(eg: &EGraph<MOp>, id: Id, path: &mut BTreeSet<Id>) -> bool {
-    let id = eg.find(id);
-    if !path.insert(id) {
-        return false;
-    }
-    let total = eg.class(id).nodes.iter().any(|n| match &n.op {
+/// that only holds an `Int`, or `+ - *` or unary `-` of literals whose result fits.
+fn class_total(eg: &EGraph<MOp>, id: Id) -> bool {
+    let literal = |id: Id| {
+        let nodes = &eg.class(eg.find(id)).nodes;
+        nodes.iter().find_map(|n| if let MOp::Int(v) = n.op { Some(v) } else { None })
+    };
+    eg.class(eg.find(id)).nodes.iter().any(|n| match &n.op {
         MOp::Int(_) | MOp::Opaque(_, Leaf::Var, Kind::Int) => true,
-        MOp::Bin(c) if matches!(BINOPS[*c as usize], BinOp::Add | BinOp::Sub | BinOp::Mul) => {
-            class_total(eg, n.children[0], path) && class_total(eg, n.children[1], path)
-        }
-        MOp::Un(c) if UNOPS[*c as usize] == UnaryOp::Neg => class_total(eg, n.children[0], path),
+        MOp::Bin(c) => match (literal(n.children[0]), literal(n.children[1])) {
+            (Some(a), Some(b)) => crate::optimize::literals_fit(BINOPS[*c as usize], a, b),
+            _ => false,
+        },
+        MOp::Un(c) => UNOPS[*c as usize] == UnaryOp::Neg && literal(n.children[0]).is_some_and(|a| a != i64::MIN),
         _ => false,
-    });
-    path.remove(&id);
-    total
+    })
 }
 
 /// `optimize::is_trivial_operand` over classes: some member is an Int or Float literal
@@ -175,9 +174,9 @@ pub fn rules() -> Vec<Rewrite<MOp>> {
         Rewrite::new("R6 x/1", bin(Div, x(), int(1)), x()).when(is_numeric),
         Rewrite::new("R7 x/1.0", bin(Div, x(), float(1.0)), x()).when(is_float),
         Rewrite::new("R8 x*0", bin(Mul, x(), int(0)), int(0))
-            .when(|eg, s| class_total(eg, s["x"], &mut BTreeSet::new())),
+            .when(|eg, s| class_total(eg, s["x"])),
         Rewrite::new("R8 0*x", bin(Mul, int(0), x()), int(0))
-            .when(|eg, s| class_total(eg, s["x"], &mut BTreeSet::new())),
+            .when(|eg, s| class_total(eg, s["x"])),
         Rewrite::new("R9 x*2", bin(Mul, x(), int(2)), bin(Add, x(), x()))
             .when(|eg, s| is_numeric(eg, s) && class_trivial(eg, s["x"])),
         Rewrite::new("R10 true&&x", bin(And, boolean(true), x()), x()).when(is_bool),
@@ -186,7 +185,7 @@ pub fn rules() -> Vec<Rewrite<MOp>> {
         Rewrite::new("R12 false||x", bin(Or, boolean(false), x()), x()).when(is_bool),
         Rewrite::new("R12 x||false", bin(Or, x(), boolean(false)), x()).when(is_bool),
         Rewrite::new("R13 true||x", bin(Or, boolean(true), x()), boolean(true)),
-        Rewrite::new("R14 --x", un(UnaryOp::Neg, un(UnaryOp::Neg, x())), x()).when(is_numeric),
+        Rewrite::new("R14 --x", un(UnaryOp::Neg, un(UnaryOp::Neg, x())), x()).when(is_float),
         Rewrite::new("R15 !!x", un(UnaryOp::Not, un(UnaryOp::Not, x())), x()).when(is_bool),
     ]
 }
@@ -346,6 +345,7 @@ fn visit_leaves(e: &mut MirExpr, slots: &Slots) -> usize {
 
 fn visit_children(e: &mut MirExpr, slots: &Slots) -> usize {
     match &mut e.kind {
+        MirExprKind::DeclaredFloat { operand, .. } => visit(operand, slots),
         MirExprKind::Call { callee, args } => visit(callee, slots) + args.iter_mut().map(|a| visit(a, slots)).sum::<usize>(),
         MirExprKind::Block(body) => visit_body(body, slots),
         MirExprKind::If { cond, then_body, else_body } => {
@@ -501,8 +501,10 @@ mod tests {
 
     #[test]
     fn double_negation_and_boolean_identities() {
-        let (_, got) = run(u(UnaryOp::Neg, u(UnaryOp::Neg, lit_i(i64::MIN))));
-        assert_eq!(got, format!("{:?}", lit_i(i64::MIN).kind));
+        let (_, got) = run(u(UnaryOp::Neg, u(UnaryOp::Neg, lit_f(-0.0))));
+        assert_eq!(got, format!("{:?}", lit_f(-0.0).kind));
+        // `-` is an error for the smallest Int.
+        assert_eq!(run(u(UnaryOp::Neg, u(UnaryOp::Neg, lit_i(7)))).0, 0);
         let t = MirExpr { kind: MirExprKind::BoolLit(true) };
         let cmp = b(BinOp::Lt, lit_i(1), lit_i(2));
         let (_, got) = run(b(BinOp::And, t, cmp.clone()));
@@ -671,7 +673,7 @@ mod properties {
             // Before saturation: each class answers exactly as strength reduction does.
             for &(t, id) in &subs {
                 assert_eq!(class_kind(&eg, id, &mut BTreeSet::new()), kinds::of_expr(t, &slots), "case {case}: kind of {t:?}");
-                assert_eq!(class_total(&eg, id, &mut BTreeSet::new()), is_int_total(t, &slots), "case {case}: total {t:?}");
+                assert_eq!(class_total(&eg, id), is_int_total(t, &slots), "case {case}: total {t:?}");
                 assert_eq!(class_trivial(&eg, id), is_trivial_operand(t), "case {case}: trivial {t:?}");
                 checked += 1;
             }
@@ -691,8 +693,8 @@ mod properties {
                         let k = kinds::of_expr(t, &slots);
                         match rule.name.split(' ').next().unwrap() {
                             "R1" => k == Kind::Int,
-                            "R2" | "R4" | "R6" | "R14" => k.is_numeric(),
-                            "R3" | "R5" | "R7" => k == Kind::Float,
+                            "R2" | "R4" | "R6" => k.is_numeric(),
+                            "R3" | "R5" | "R7" | "R14" => k == Kind::Float,
                             "R8" => is_int_total(t, &slots),
                             "R9" => k.is_numeric() && is_trivial_operand(t),
                             "R10" | "R12" | "R15" => k == Kind::Bool,
@@ -724,7 +726,7 @@ mod properties {
                     assert_eq!(class_kind(&eg, id, &mut BTreeSet::new()), k, "case {case}: {t:?}");
                 }
                 if is_int_total(t, &slots) {
-                    assert!(class_total(&eg, id, &mut BTreeSet::new()), "case {case}: {t:?}");
+                    assert!(class_total(&eg, id), "case {case}: {t:?}");
                 }
             }
 

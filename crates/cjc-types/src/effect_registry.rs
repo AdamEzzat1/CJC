@@ -624,7 +624,7 @@ pub fn builtin_effects() -> BTreeMap<&'static str, EffectSet> {
     m.insert("OptimizerState.step", mutates_alloc);
 
     // ── Phase C3: Bitwise operations ──
-    for name in &["bit_and", "bit_or", "bit_xor", "bit_not", "bit_shl", "bit_shr", "popcount"] {
+    for name in &["bit_and", "bit_or", "bit_xor", "bit_not", "bit_shl", "bit_shr", "popcount", "wrapping_add", "wrapping_sub", "wrapping_mul"] {
         m.insert(*name, pure);
     }
 
@@ -830,8 +830,8 @@ const OTHER_BUILTINS: &[(u16, &[&str])] = &[
         "acf", "adam_step", "anderson_darling", "ar_fit", "ar_forecast", "arima_diff", "array_all",
         "array_any", "array_enumerate", "array_filter", "array_find", "array_map", "array_reduce",
         "array_sort_by", "array_unique", "array_zip", "as_factor", "bartlett_test", "batch_indices",
-        "bisect", "bootstrap", "broadcast_fma", "coalesce", "cohens_d", "cramers_v", "cumtrapz",
-        "cut", "date_format", "dbscan", "density_entropy", "density_from_state", "density_new",
+        "bisect", "bootstrap", "broadcast_fma", "coalesce", "cohens_d", "cramers_v", "csr_matvec",
+        "cumtrapz", "cut", "date_format", "dbscan", "density_entropy", "density_from_state", "density_new",
         "density_probs", "density_purity", "density_trace", "df_anti_join", "df_distinct",
         "df_drop_na", "df_fill_na", "df_full_join", "df_rename", "df_semi_join", "diff",
         "diff_central", "diff_forward", "dmrg_heisenberg", "dmrg_ising", "drop_na", "einsum",
@@ -841,8 +841,8 @@ const OTHER_BUILTINS: &[(u16, &[&str])] = &[
         "fused_mul_sub", "fused_sub_sq", "gradient_1d", "gru_cell", "interpolate_linear",
         "jarque_bera", "kfold_indices", "kmeans", "ks_test", "label_encode", "lasso_regression",
         "latin_hypercube", "levene_test", "lstm_cell", "map_keys", "map_new", "map_set",
-        "map_values", "min_max_scale", "mps_energy", "mps_memory", "mps_new", "mps_z_expectation",
-        "multi_head_attention", "ode_step", "parse_date", "path_join", "pca", "pde_step",
+        "map_values", "matvec", "min_max_scale", "mps_energy", "mps_memory", "mps_new", "mps_z_expectation",
+        "multi_head_attention", "ode_step", "pack_positions", "parse_date", "path_join", "pca", "pde_step",
         "penalty_objective", "permutation_test", "pinn_train_allen_cahn", "pinn_train_burgers",
         "pinn_train_burgers_2d", "pinn_train_diffreact", "pinn_train_heat", "pinn_train_helmholtz",
         "pinn_train_kdv", "pinn_train_navier_stokes", "pinn_train_poisson",

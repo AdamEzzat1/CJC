@@ -12,6 +12,8 @@ depends on this folder.
 - `ExactSumBits.lean`, `TreeShapes.lean`: run the models of the library `reduce` and print their tables
   in `tests/refs`. The models and proofs are in `lib/reduce/certs`; `cjcl pkg verify lib/reduce` checks
   them (`docs/journal/0109-an-exact-sum-with-a-proof.md`).
+- `BlasBits.lean`: the same for the error bounds of the library `blas`, in `lib/blas/certs/bounds.lean`
+  (`docs/journal/0112-how-wrong-can-it-be.md`).
 - `Shapes.lean`: prints tree shapes for n = 1..64 into `tests/refs/lean_tree_shapes.txt`.
 
 Check everything: `powershell -File scripts/check_lean.ps1` from the repo root.

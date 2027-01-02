@@ -262,8 +262,9 @@ fn an_error_leaves_the_executor_usable() {
 
 #[test]
 fn arguments_of_another_type_run_in_the_interpreter() {
-    // Annotations are not enforced: with 7, `x / 2` is an integer division.
-    assert!(check("fn f(x: f64) -> f64 { x / 2 }\nprint(f(7.0), f(7));", &["f"]).ends_with("3.5 3"));
+    // Annotations are not enforced, except that `f64` refuses a whole number.
+    assert!(check("fn f(x: i64) -> i64 { x / 2 }\nprint(f(7.0), f(7));", &["f"]).ends_with("3.5 3"));
+    assert!(check("fn f(x: f64) -> f64 { x / 2 }\nprint(f(7.0), f(7));", &["f"]).contains("the whole number 7"));
     check("fn f(x: i64) -> i64 { x }\nprint(f(\"text\"), f([1, 2]), f(1.5));", &["f"]);
     check("fn f(x: i64) -> i64 { x }\nf(1, 2);", &["f"]);
 }

@@ -171,3 +171,16 @@ rules are refuted (`x+0.0` at `-0.0`; R8 without "cannot fail"; R5 for an Int `x
 and the Bool forms. NaN payloads remain under D2. CJC keeps the records in
 `tests/refs/rewrite_certificates.jsonl`; `tests/rewrite_certificates.rs` fails if `egraph_pass::rules()` and
 the records disagree, so a new rule cannot land without its certificate. Journal 0056, claim C-73.
+
+## Integer overflow is an error (2027-01-01)
+
+**Owner decision (2026-12-31):** "Yes, an error": whole-number arithmetic that does not fit in 64 bits stops the program
+(E8006) instead of wrapping. What that means here (journal 0117, C-141):
+
+- D3, "total": whole-number `+ - *` and unary `-` can fail, so R8 holds only for a variable that is an Int, a literal, or
+  literals whose result fits.
+- D5: the folders use `checked_*` and leave an overflow in the program.
+- D6: the Int certificates are made with overflow as an error (`oracles/rule_cert.py`, in CI). Scholium's records wrap.
+- D7: R14 `--x → x` is for Floats only. R9 stays: `x * 2` and `x + x` overflow for the same x, and the message does
+  not name the operator.
+- Dead code and loop hoisting treat overflow like division by zero (`int_arith_may_fail`).

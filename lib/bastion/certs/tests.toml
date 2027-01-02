@@ -4,9 +4,9 @@
 kind = "tests"
 tool = "cjcl 0.1.11"
 evidence = "certs/references.txt"
-evidence_hash = "sha256:8772743199f34bab23efb9a3368d7b4a699e86ce507baa4f5c17527552197271"
-result_hash = "sha256:3495c6628a4f00b2e8354559a103b72a9a2aeedef5bc9eea7e1ba8d4c78e5cf9"
-runtime_hash = "sha256:991c66709b47f3c7419e516de86b6d9df3d21b2ff92209d4c1cd3e1b9aa081eb"
+evidence_hash = "sha256:a73ccae9bbc8f834840fe2abbd414f15692ce7704239442c2415c8ea4695e85f"
+result_hash = "sha256:65910743539f0609fa9c73bfaf57ce86c062aa4173a895f0f96262625c17eb4f"
+runtime_hash = "sha256:e18dac8b1db8d396d4d513933e96083ae0bae4f932c275708205d9a001f689ab"
 
 [[function]]
 name = "descriptive.cummean"
@@ -142,27 +142,27 @@ code_hash = "sha256:7c0d559d0897125f0d328f6ede1488be16073466f9780c738d6ed286d1d0
 
 [[function]]
 name = "rolling.rolling_beta"
-code_hash = "sha256:0a5811348de6a938e337a8edeb850e51786c7408c38817444e2dfd4818ce2618"
+code_hash = "sha256:6d5e3035f15ddba30314523b2e36c23ebe725960f5f7716253e7e5f262aa55fe"
 
 [[function]]
 name = "rolling.rolling_corr"
-code_hash = "sha256:9b1b7d0bed042e22eb8bc1b65d24c91411e2253ac8bfea94cfda1ce6868fd9da"
+code_hash = "sha256:b37d002fcb8e6fa28d7eac1c6a4949265ce31d812d78d47fabd29c101a151cbb"
 
 [[function]]
 name = "rolling.rolling_cov"
-code_hash = "sha256:b262bc94f3f79be6c9bf47903940f9602fe65d332ccd7b16d964c683d7270528"
+code_hash = "sha256:ce6b53125f3922bdef068bb047142745ec6ea7fb6818ec7b54acd6547fe0851e"
 
 [[function]]
 name = "rolling.rolling_std"
-code_hash = "sha256:107b8504c06ffa568c5e0b7e294c1f2bb862b6f4709d880d6a1179ec5b390b3b"
+code_hash = "sha256:09951d068456d638b4ee1d15ee9a3268880baca186846e4254cb3edc7cb06639"
 
 [[function]]
 name = "rolling.rolling_var"
-code_hash = "sha256:b497d69dc14c024a8f9729a3efe2e44a41bbac030bdbab8cd5d6e6c9f7b7091a"
+code_hash = "sha256:599d3c3b7c0fd86e62efdf7cd6a65ffe0c8ad97229e684e5faa699474f269d3d"
 
 [[function]]
 name = "rolling.rolling_zscore"
-code_hash = "sha256:dcaa060c96bf421f585614f57a2d05b1f8339b9d51793267d0eb97d25e0d5b7c"
+code_hash = "sha256:b976adfa0a9a23462f52a729c4dbcb7b67ae2ea144f4b59c06fa2095d48d57f2"
 
 [[function]]
 name = "transform.boxcox"

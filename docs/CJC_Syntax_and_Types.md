@@ -330,7 +330,7 @@ Imports of files need `cjcl run --multi-file`.
 ### Let Binding
 ```cjc
 let x = 42;           // immutable binding, type inferred as i64
-let y: f64 = 3.14;    // with explicit type annotation
+let y: f64 = 3.14;    // with explicit type annotation; `= 3` is an error when it runs
 let mut z = 0;        // mutable binding
 z = z + 1;            // assignment to mutable
 ```
@@ -904,9 +904,10 @@ When `DeclKind::Impl(i)` is processed:
 | Code   | Description |
 |--------|-------------|
 | E0002  | Unexpected character |
-| E0003  | Unterminated literal (string, byte string, char, regex) |
+| E0003  | Unterminated literal (string, byte string, char, regex); a number without a value |
 | E0004  | Unknown escape sequence |
-| E0005  | Invalid numeric suffix |
+| E0007  | No digits after `0x`, `0b` or `0o` |
+| E0008  | Invalid numeric suffix |
 | E0010  | Expected `"` after `br` and hash delimiters |
 | E0011  | Unterminated or malformed regex literal |
 

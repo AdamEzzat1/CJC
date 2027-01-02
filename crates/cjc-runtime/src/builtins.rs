@@ -8,7 +8,7 @@
 //! state. Anything that needs `&mut self` on an interpreter (print, gc_*,
 //! clock, Tensor.randn) stays in each executor.
 
-use cjc_repro::dmath::DetMath;
+use cjc_repro::dmath::{DetMath, INT_OVERFLOW};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -151,7 +151,8 @@ pub fn value_to_bytes(val: &Value) -> Result<Vec<u8>, String> {
 
 /// The sum of an array or a tensor.
 ///
-/// Only Ints give an Int, which wraps on overflow like `+`; an empty array gives `0`.
+/// Only Ints give an Int, and an error if the total does not fit in one; a partial sum may be too
+/// large, so the order does not matter here either. An empty array gives `0`.
 /// Otherwise the sum is exact until it is rounded once, as in [`Tensor::sum`], and does
 /// not depend on the order. NA values are skipped, as in `mean`.
 fn sum(value: &Value) -> Result<Value, String> {
@@ -161,8 +162,9 @@ fn sum(value: &Value) -> Result<Value, String> {
         _ => return Err(format!("expected Array or Tensor, got {}", value.type_name())),
     };
     if items.iter().all(|v| matches!(v, Value::Int(_) | Value::Na)) {
-        let ints = items.iter().map(|v| if let Value::Int(i) = v { *i } else { 0 });
-        return Ok(Value::Int(ints.fold(0, i64::wrapping_add)));
+        // An `i128` holds the sum of 2^64 Ints.
+        let total: i128 = items.iter().map(|v| if let Value::Int(i) = v { i128::from(*i) } else { 0 }).sum();
+        return i64::try_from(total).map(Value::Int).map_err(|_| INT_OVERFLOW.into());
     }
     Ok(Value::Float(crate::accumulator::binned_sum_f64(&value_to_f64_vec(value)?)))
 }
@@ -1152,7 +1154,7 @@ pub fn dispatch_builtin(name: &str, args: &[Value]) -> Result<Option<Value>, Str
             }
             match &args[0] {
                 Value::Float(f) => Ok(Some(Value::Float(f.abs()))),
-                Value::Int(i) => Ok(Some(Value::Int(i.abs()))),
+                Value::Int(i) => Ok(Some(Value::Int(i.checked_abs().ok_or(INT_OVERFLOW)?))),
                 _ => Err(format!("abs requires a number, got {}", args[0].type_name())),
             }
         }
@@ -1248,6 +1250,77 @@ pub fn dispatch_builtin(name: &str, args: &[Value]) -> Result<Option<Value>, Str
             }
             let sum = a.with_slice(|a| b.with_slice(|b| crate::accumulator::binned_dot_f64(a, b)));
             Ok(Some(Value::Float(sum)))
+        }
+        // ---- Sparse matrix times vector, for `spmv` of lib/blas ----
+        // Matrix times vector: the bits of `matmul` with a matrix of one column.
+        "matvec" => {
+            let [a, x] = args else {
+                return Err("matvec requires 2 arguments: a matrix and a vector".into());
+            };
+            let (a, x) = (value_to_tensor(a)?, value_to_tensor(x)?);
+            let (&[m, k], &[n]) = (a.shape(), x.shape()) else {
+                return Err("matvec requires a tensor with two dimensions and one with one".into());
+            };
+            if k != n {
+                return Err(format!("matvec: the matrix has {k} columns, but the vector has length {n}"));
+            }
+            let y = a.with_slice(|a| x.with_slice(|x| crate::fixed_tree::matmul_fixed_tree(a, x, m, 1, k)));
+            Ok(Some(Value::Tensor(Tensor::from_vec(y, &[m]).map_err(|e| format!("{e}"))?)))
+        }
+        // Whole numbers from 0 to 2^32 - 1 in 4 bytes each, for `csr_matvec`.
+        "pack_positions" => {
+            let [Value::Array(a)] = args else {
+                return Err("pack_positions requires an array".into());
+            };
+            let mut bytes = Vec::with_capacity(4 * a.len());
+            for v in a.iter() {
+                match v {
+                    Value::Int(i) if u32::try_from(*i).is_ok() => bytes.extend((*i as u32).to_le_bytes()),
+                    _ => return Err("pack_positions: every position must be a whole number from 0 to 4294967295".into()),
+                }
+            }
+            Ok(Some(Value::Bytes(Rc::new(std::cell::RefCell::new(bytes)))))
+        }
+        "csr_matvec" => {
+            // Positions come as an array, or packed by `pack_positions`.
+            fn listed(v: &Value) -> Option<usize> {
+                match v {
+                    Value::Int(i) => usize::try_from(*i).ok(),
+                    _ => None,
+                }
+            }
+            fn packed(p: &[u8; 4]) -> Option<usize> {
+                usize::try_from(u32::from_le_bytes(*p)).ok()
+            }
+            let [values, columns, starts, x] = args else {
+                return Err("csr_matvec requires 4 arguments: values, columns, row starts, x".into());
+            };
+            let vector = |v: &Value, name: &str| match v {
+                Value::Tensor(t) if t.ndim() == 1 => Ok(t.clone()),
+                _ => Err(format!("csr_matvec: {name} must be a tensor with one dimension")),
+            };
+            let (values, x) = (vector(values, "values")?, vector(x, "x")?);
+            let starts: Option<Vec<usize>> = match starts {
+                Value::Array(a) => a.iter().map(listed).collect(),
+                Value::Bytes(b) => match b.borrow().as_chunks() {
+                    (places, []) => places.iter().map(packed).collect(),
+                    _ => None,
+                },
+                _ => None,
+            };
+            let starts = starts.ok_or("csr_matvec: row starts must be whole numbers from 0")?;
+            let y = values.with_slice(|v| {
+                x.with_slice(|x| match columns {
+                    Value::Array(c) => crate::sparse::csr_matvec(v, c, listed, &starts, x),
+                    Value::Bytes(c) => match c.borrow().as_chunks() {
+                        (c, []) => crate::sparse::csr_matvec(v, c, packed, &starts, x),
+                        _ => Err("csr_matvec: packed columns take 4 bytes each".into()),
+                    },
+                    _ => Err("csr_matvec: columns must be an array or the result of pack_positions".into()),
+                })
+            })?;
+            let n = y.len();
+            Ok(Some(Value::Tensor(Tensor::from_vec(y, &[n]).map_err(|e| format!("{e}"))?)))
         }
         // ---- CANA Phase 3.5a: fused matmul+dot ----
         // Computes the quadratic-form scalar aᵀ W v in a single pass, eliminating
@@ -4002,6 +4075,17 @@ pub fn dispatch_builtin(name: &str, args: &[Value]) -> Result<Option<Value>, Str
             let a = match &args[0] { Value::Int(i) => *i, _ => return Err("bit_xor: expected Int".into()) };
             let b = match &args[1] { Value::Int(i) => *i, _ => return Err("bit_xor: expected Int".into()) };
             Ok(Some(Value::Int(a ^ b)))
+        }
+        "wrapping_add" | "wrapping_sub" | "wrapping_mul" => {
+            let [Value::Int(a), Value::Int(b)] = args else {
+                let got: Vec<&str> = args.iter().map(Value::type_name).collect();
+                return Err(format!("{name} requires 2 Int arguments, got ({})", got.join(", ")));
+            };
+            Ok(Some(Value::Int(match name {
+                "wrapping_add" => a.wrapping_add(*b),
+                "wrapping_sub" => a.wrapping_sub(*b),
+                _ => a.wrapping_mul(*b),
+            })))
         }
         "bit_not" => {
             if args.len() != 1 { return Err("bit_not requires 1 Int arg".into()); }

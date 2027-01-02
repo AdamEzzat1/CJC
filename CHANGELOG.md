@@ -15,9 +15,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Changed
 
+#### Integer overflow
+- **Programs change:** a whole-number result that does not fit in 64 bits is error E8006. It used to wrap around: `9223372036854775807 + 1` was negative. This holds for `+ - * / **`, `-x`, `abs`, `sum` and whole-number columns of data frames. `0 ** -1` is an error too.
+- New: `wrapping_add`, `wrapping_sub` and `wrapping_mul`, for programs that want to wrap, such as hash functions.
+
+#### Whole numbers where `f64` is declared
+- **Programs change:** a whole number for a parameter, return value, variable, constant or struct field declared `f64` or `f32` is an error when the program runs. It used to stay a whole number, so `x / 2` gave 3 for 7. Write `7.0`, or `float(n)`.
+
+#### Number literals
+- **Wrong results fixed:** literals with a suffix were 0: `1000f64`, `1.5f64`, `7i64`. So was `-9223372036854775808`. They have their values now.
+- **Programs change:** a number that cannot be read was 0 and is an error now: whole numbers beyond 64 bits (beyond 32 with `i32`), `1e` and `1.5i64`.
+
 #### `mean` of an array
 - **Wrong results fixed:** `mean([1.0, 1e100, 1.0, -1e100])` gave 0; it is 0.5. `mean` uses the exact sum, as `sum` and tensors do. The last digits of other means can change, by up to about 1e-14 relative on ordinary data.
 - An exact sum of more than 2^32 infinities, or an f32 sum of more than 2^32 values of similar size, no longer loses them.
+
+#### Variance, skewness and correlation
+- **Wrong results fixed:** for values that are large compared with their spread, `skewness` and `z_score` lost most digits (2e-4 off for values near 1e12), `kurtosis`, `cor`, `cov` and `variance` some. They are right to about 14 digits now, in tensors too. Ordinary variances, covariances and correlations keep their bits; `skewness`, `kurtosis` and `z_score` can change in the last digits.
+
+#### Bastion: rolling functions
+- **Wrong results fixed:** `rolling_var`, `rolling_std`, `rolling_zscore`, `rolling_cov`, `rolling_corr` and `rolling_beta` lost their digits for values that are large compared with their spread: near 1e8 they could be wrong in every digit. Other results change in the last digits.
+- The time no longer grows with the window. For small windows, `rolling_var`, `rolling_std` and `rolling_cov` are somewhat slower than before.
 
 #### Bastion: permutation tests
 - **Wrong results fixed:** `permutation_test_mean` and `permutation_test_corr` lost ties by rounding, so the p-value could be far too small: 0.035 instead of 0.10 for `[0.1, 0.2, 0.3]` against `[0.4, 0.5, 0.6]`. P-values stay the same or become larger.
@@ -162,12 +180,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - `import reduce` gives `sum_exact`, `mean_exact`, `reduce_tree(xs, f)` and `sum_tree`: an exact sum, and a tree whose shape depends only on the number of values. What each promises is in `lib/reduce/cjc.toml`. The folder must be next to the program, as for Bastion.
 - `sum_exact` and `reduce_tree` are proved in Lean, about models of the code (`lib/reduce/certs`). Tests compare the models with the code.
 
+#### Library `blas`
+- `import blas` gives `vdot`, `axpy`, `gemv` and `gemm`: products of vectors and matrices with a proved limit for their rounding error. `roundings(k)` gives the number that a program needs to compute the limit. The limits are in `lib/blas/cjc.toml`; they are proved in Lean about a model of the code.
+- `spmv(a, x)` multiplies a sparse matrix, the record `Csr { values, columns, starts, cols }`, with a vector. It uses the new builtin `csr_matvec(values, columns, starts, x)`.
+- `compact(a)` packs the positions of such a matrix into 4 bytes each: about a seventh of the memory, and `spmv` on large matrices is about four times as fast.
+- New builtins: `matvec(a, x)`, a matrix times a vector without reshaping, and `pack_positions(a)`, which `compact` uses.
+
+#### Records
+- Reading a field of a record is about twice as fast: it no longer copies the whole record.
+
+#### Faster products, same bits
+- `dot` from 256 values on (about 10 times at 100,000 values), `matmul` with a vector (2.5 to 4 times), and `fused_axpy`. `dot` is up to a third slower if nearly everything cancels.
+
 #### Library manifests
 - `cjcl pkg check FOLDER` compares a library's manifest `cjc.toml` with its `pub fn`s. The manifest names a trust level, the scope and the assumptions of each function. `lib/bastion` has one. The evidence for the levels is not checked yet.
 - `cjcl pkg hash [--write] FOLDER` gives each function a hash of its code with everything that it uses, and one hash for the Rust runtime. `cjcl pkg check` reports functions that changed since their hash was written.
 - `cjcl pkg attest [--write] FOLDER` runs a library's program `certs/attest.cjcl` in `cjc-eval`, MIR and optimized MIR with 1 and 8 threads, and compares the bits. `--write` records the result as certificates.
 - `cjcl pkg trust FOLDER` says what each level is still worth after changes of the code, the runtime or the evidence.
-- `cjcl pkg verify [--write] [--no-cache] FOLDER` runs the evidence of every certificate again: programs in all executors, comparisons with other software, and Lean, Z3 and Scholium where a certificate names them. A missing tool is reported, and its certificate does not count. `--write` does not renew a proof after a change of the code or the runtime; a person has to confirm it.
+- `cjcl pkg verify [--write] [--no-cache] FOLDER` runs the evidence of every certificate again: programs in all executors, comparisons with other software, and Lean, Z3 and Scholium where a certificate names them. A missing tool is reported, and its certificate does not count. `--write` does not renew a proof after a change of the code or the runtime; a person has to confirm it. A certificate of the kind `bound` is a proof in Lean. Tested, and so every level above it, needs a certificate of the kind `tests`: parity and replay only repeat what the code gives, and a function that always returns 0 has both.
 - `cjcl pkg check` reports a function that claims more than one it uses, unless `assumptions` names that one.
 - A manifest can name dependencies (`[[dependency]]`, local paths), the least that their used functions must be worth (`[policy]`), and exceptions with a reason (`[[override]]`). `check` and `verify` follow them; proofs of a dependency run only with `--run-proofs`.
 - `cjcl pkg audit [--json] FOLDER` prints the dependency tree with levels, assumptions and problems.

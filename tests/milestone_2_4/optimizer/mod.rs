@@ -292,8 +292,7 @@ fn cf_unary_not_bool() {
 }
 
 #[test]
-fn cf_wrapping_overflow() {
-    // Ensure wrapping_add semantics match
+fn cf_keeps_an_overflow_for_run_time() {
     let program = mk_program(vec![mk_fn(
         "__main",
         vec![],
@@ -301,8 +300,8 @@ fn cf_wrapping_overflow() {
     )]);
     let opt = optimize_program(&program);
     match &opt.functions[0].body.result.as_ref().unwrap().kind {
-        MirExprKind::IntLit(v) => assert_eq!(*v, i64::MIN),
-        other => panic!("expected IntLit wrapping, got {:?}", other),
+        MirExprKind::Binary { op: BinOp::Add, .. } => {}
+        other => panic!("expected the addition, got {:?}", other),
     }
 }
 

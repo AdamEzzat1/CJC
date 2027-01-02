@@ -197,7 +197,7 @@ fn collect_calls_expr(expr: &MirExpr, in_nogc_block: bool, info: &mut FnCallInfo
             collect_calls_expr(left, in_nogc_block, info);
             collect_calls_expr(right, in_nogc_block, info);
         }
-        MirExprKind::Unary { operand, .. } => {
+        MirExprKind::Unary { operand, .. } | MirExprKind::DeclaredFloat { operand, .. } => {
             collect_calls_expr(operand, in_nogc_block, info);
         }
         MirExprKind::Field { object, .. } => {

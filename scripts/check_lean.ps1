@@ -31,10 +31,11 @@ try {
     $golden = (Get-Content -Raw (Join-Path $root 'tests/refs/lean_tree_shapes.txt')).Trim() -replace "`r", ''
     if ($shapes -ne $golden) { Write-Output 'FAIL: tests/refs/lean_tree_shapes.txt is stale'; exit 1 }
 
-    # The models of lib/reduce, run on their tables. `cjcl pkg verify lib/reduce` checks their proofs.
-    foreach ($part in @(@('tree', 'TreeShapes', 'lean_tree_shapes'), @('exact_sum', 'ExactSumBits', 'lean_exact_sum'))) {
+    # The models of the libraries, run on their tables. `cjcl pkg verify` checks their proofs.
+    foreach ($part in @(@('reduce/certs/tree', 'TreeShapes', 'lean_tree_shapes'), @('reduce/certs/exact_sum', 'ExactSumBits', 'lean_exact_sum'),
+            @('blas/certs/bounds', 'BlasBits', 'lean_blas'))) {
         $model = Join-Path ([System.IO.Path]::GetTempPath()) "cjc_$($part[1])_$PID.lean"
-        $text = [System.IO.File]::ReadAllText((Join-Path $root "lib/reduce/certs/$($part[0]).lean")) + [System.IO.File]::ReadAllText((Join-Path $proj "$($part[1]).lean"))
+        $text = [System.IO.File]::ReadAllText((Join-Path $root "lib/$($part[0]).lean")) + [System.IO.File]::ReadAllText((Join-Path $proj "$($part[1]).lean"))
         [System.IO.File]::WriteAllText($model, $text)
         try { $printed = (& $lake env lean $model 2>&1 | Out-String).Trim() -replace "`r", '' }
         finally { Remove-Item $model }

@@ -178,14 +178,13 @@ fn bastions_manifest_matches_its_files() {
     assert!(text.contains("The evidence for the levels was not checked."), "{text}");
 }
 
-/// Nothing in the repository supports more than Tested for Bastion yet, and BAS-2 is still open.
+/// Nothing in the repository supports more than Tested for Bastion yet. BAS-2 is fixed (journal 0115).
 #[test]
 fn bastion_does_not_claim_too_much() {
     let package = open(&bastion()).unwrap();
     for e in &package.manifest.exports {
         assert_eq!(e.trust, Trust::Tested, "{}", e.name);
-        let known = e.assumptions.iter().any(|a| a.contains("BAS-2"));
-        assert_eq!(known, e.name.starts_with("rolling."), "{}", e.name);
+        assert!(!e.assumptions.iter().any(|a| a.contains("BAS-2")), "{}", e.name);
     }
 }
 

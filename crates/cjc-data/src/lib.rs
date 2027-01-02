@@ -1096,20 +1096,24 @@ fn eval_expr_row(df: &DataFrame, expr: &DExpr, row: usize) -> Result<ExprValue, 
 /// vectorized evaluators so both report byte-identical errors.
 const INT_DIV_BY_ZERO: &str = "integer division by zero";
 
+/// `+ - * /` on Ints, with the errors of the language executors. `None`: another operator.
+fn int_arith(op: DBinOp, a: i64, b: i64) -> Option<Result<i64, DataError>> {
+    let result = match op {
+        DBinOp::Add => a.checked_add(b),
+        DBinOp::Sub => a.checked_sub(b),
+        DBinOp::Mul => a.checked_mul(b),
+        DBinOp::Div if b == 0 => return Some(Err(DataError::InvalidOperation(INT_DIV_BY_ZERO.into()))),
+        DBinOp::Div => a.checked_div(b),
+        _ => return None,
+    };
+    Some(result.ok_or_else(|| DataError::InvalidOperation(cjc_repro::dmath::INT_OVERFLOW.into())))
+}
+
 fn eval_binop(op: DBinOp, left: ExprValue, right: ExprValue) -> Result<ExprValue, DataError> {
     match (left, right) {
-        // Integer arithmetic wraps like the language executors; `/` by zero
-        // is an error (was a panic). Keep in sync with `vectorized_binop`.
         (ExprValue::Int(a), ExprValue::Int(b)) => match op {
-            DBinOp::Add => Ok(ExprValue::Int(a.wrapping_add(b))),
-            DBinOp::Sub => Ok(ExprValue::Int(a.wrapping_sub(b))),
-            DBinOp::Mul => Ok(ExprValue::Int(a.wrapping_mul(b))),
-            DBinOp::Div => {
-                if b == 0 {
-                    Err(DataError::InvalidOperation(INT_DIV_BY_ZERO.into()))
-                } else {
-                    Ok(ExprValue::Int(a.wrapping_div(b)))
-                }
+            DBinOp::Add | DBinOp::Sub | DBinOp::Mul | DBinOp::Div => {
+                int_arith(op, a, b).expect("one of its operators").map(ExprValue::Int)
             }
             DBinOp::Gt => Ok(ExprValue::Bool(a > b)),
             DBinOp::Lt => Ok(ExprValue::Bool(a < b)),
@@ -2906,7 +2910,7 @@ impl std::error::Error for TidyError {}
 /// Evaluate a `DExpr` for all `nrows` rows, returning a typed `Column`.
 ///
 /// Int + Float â†’ Float promotion.
-/// Int overflow â†’ wrapping (i64 wrapping_add/mul etc.).
+/// Int overflow and division by zero are errors.
 /// Scalar expression â†’ broadcast to all rows.
 /// Extract f64 values for all rows from a sub-expression.
 fn extract_f64_column(df: &DataFrame, expr: &DExpr, nrows: usize) -> Result<Vec<f64>, TidyError> {
@@ -3191,6 +3195,24 @@ fn rolling_get_floats(df: &DataFrame, col_name: &str) -> Result<Vec<f64>, TidyEr
 
 // -- O7: Vectorized column-level DExpr evaluation --------------------------------
 
+/// `op` on two Int columns. `f` gives a result and whether it is an error. One flag for the whole
+/// column is faster than a check that can stop at every row.
+fn int_columns(op: DBinOp, a: &[i64], b: &[i64], f: impl Fn(i64, i64) -> (i64, bool)) -> Result<Column, TidyError> {
+    let mut failed = false;
+    let rows = a.iter().zip(b).map(|(&a, &b)| {
+        let (value, error) = f(a, b);
+        failed |= error;
+        value
+    });
+    let rows = rows.collect();
+    if failed {
+        // The first row that fails gives the error, as in the row path (`eval_binop`).
+        let error = a.iter().zip(b).find_map(|(&a, &b)| int_arith(op, a, b)?.err());
+        return Err(TidyError::Internal(error.expect("a row that fails").to_string()));
+    }
+    Ok(Column::Int(rows))
+}
+
 /// Apply a binary operation element-wise on two columns.
 /// Mirrors the semantics of `eval_binop` exactly for bit-identical results.
 fn vectorized_binop(op: DBinOp, left: &Column, right: &Column) -> Result<Column, TidyError> {
@@ -3198,18 +3220,10 @@ fn vectorized_binop(op: DBinOp, left: &Column, right: &Column) -> Result<Column,
         (Column::Int(a), Column::Int(b)) => {
             let n = a.len();
             match op {
-                DBinOp::Add => { let mut r = vec![0i64; n]; for i in 0..n { r[i] = a[i].wrapping_add(b[i]); } Ok(Column::Int(r)) }
-                DBinOp::Sub => { let mut r = vec![0i64; n]; for i in 0..n { r[i] = a[i].wrapping_sub(b[i]); } Ok(Column::Int(r)) }
-                DBinOp::Mul => { let mut r = vec![0i64; n]; for i in 0..n { r[i] = a[i].wrapping_mul(b[i]); } Ok(Column::Int(r)) }
-                DBinOp::Div => {
-                    // Same semantics and message as the row path (`eval_binop`).
-                    if b.contains(&0) {
-                        return Err(TidyError::Internal(
-                            DataError::InvalidOperation(INT_DIV_BY_ZERO.into()).to_string(),
-                        ));
-                    }
-                    let mut r = vec![0i64; n]; for i in 0..n { r[i] = a[i].wrapping_div(b[i]); } Ok(Column::Int(r))
-                }
+                DBinOp::Add => int_columns(op, a, b, i64::overflowing_add),
+                DBinOp::Sub => int_columns(op, a, b, i64::overflowing_sub),
+                DBinOp::Mul => int_columns(op, a, b, i64::overflowing_mul),
+                DBinOp::Div => int_columns(op, a, b, |a, b| if b == 0 { (0, true) } else { a.overflowing_div(b) }),
                 DBinOp::Gt => { let mut r = vec![false; n]; for i in 0..n { r[i] = a[i] > b[i]; } Ok(Column::Bool(r)) }
                 DBinOp::Lt => { let mut r = vec![false; n]; for i in 0..n { r[i] = a[i] < b[i]; } Ok(Column::Bool(r)) }
                 DBinOp::Ge => { let mut r = vec![false; n]; for i in 0..n { r[i] = a[i] >= b[i]; } Ok(Column::Bool(r)) }
@@ -5263,8 +5277,8 @@ mod phase10_unit_tests {
 
     /// Regression: DExpr integer `/` by zero panicked ("attempt to divide by
     /// zero") in both the row and vectorized evaluators, and `+ - *` panicked
-    /// on overflow in debug builds. Both paths must now agree: wrapping
-    /// arithmetic, and a byte-identical error for division by zero.
+    /// on overflow in debug builds. Both paths must now agree: the exact
+    /// result, and byte-identical errors for overflow and division by zero.
     #[test]
     fn int_arith_edge_cases_row_and_vectorized_agree() {
         let cases: &[(DBinOp, i64, i64)] = &[
@@ -5272,20 +5286,31 @@ mod phase10_unit_tests {
             (DBinOp::Add, i64::MAX, 1),
             (DBinOp::Sub, i64::MIN, 1),
             (DBinOp::Mul, i64::MAX, 2),
+            (DBinOp::Div, 1, 0),
             (DBinOp::Div, -7, 2),
+            (DBinOp::Add, i64::MAX, i64::MIN),
         ];
+        let mut errors = 0;
         for &(op, a, b) in cases {
             let want = match op {
-                DBinOp::Div => a.wrapping_div(b),
-                DBinOp::Add => a.wrapping_add(b),
-                DBinOp::Sub => a.wrapping_sub(b),
-                _ => a.wrapping_mul(b),
+                DBinOp::Div => a.checked_div(b),
+                DBinOp::Add => a.checked_add(b),
+                DBinOp::Sub => a.checked_sub(b),
+                _ => a.checked_mul(b),
             };
-            let row = eval_binop(op, ExprValue::Int(a), ExprValue::Int(b)).unwrap();
-            assert!(matches!(row, ExprValue::Int(v) if v == want), "row {op:?} {a} {b}");
-            let col = vectorized_binop(op, &Column::Int(vec![a]), &Column::Int(vec![b])).unwrap();
-            assert!(matches!(col, Column::Int(ref v) if v == &vec![want]), "vec {op:?} {a} {b}");
+            let row = eval_binop(op, ExprValue::Int(a), ExprValue::Int(b));
+            // The second row fails first if the third does too.
+            let col = vectorized_binop(op, &Column::Int(vec![4, a, 1]), &Column::Int(vec![2, b, b]));
+            match (want, row, col) {
+                (Some(want), Ok(ExprValue::Int(r)), Ok(Column::Int(c))) => assert_eq!((r, c[1]), (want, want), "{op:?} {a} {b}"),
+                (None, Err(r), Err(c)) => {
+                    errors += 1;
+                    assert_eq!(TidyError::Internal(r.to_string()).to_string(), c.to_string(), "{op:?} {a} {b}");
+                }
+                other => panic!("{op:?} {a} {b}: {other:?}"),
+            }
         }
+        assert_eq!(errors, 5);
 
         let row_err = eval_binop(DBinOp::Div, ExprValue::Int(1), ExprValue::Int(0)).unwrap_err();
         let vec_err =

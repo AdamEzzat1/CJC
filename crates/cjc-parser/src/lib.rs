@@ -249,6 +249,20 @@ impl Parser {
 
     // ── Diagnostics ────────────────────────────────────────────────
 
+    /// The value of a literal. One without a value is an error, so the program does not run.
+    fn int_value(&mut self, tok: &Token, negative: bool) -> i64 {
+        tok.int_value(negative).unwrap_or_else(|why| self.bad_number(tok, why))
+    }
+
+    fn float_value(&mut self, tok: &Token) -> f64 {
+        tok.float_value().unwrap_or_else(|why| self.bad_number(tok, why))
+    }
+
+    fn bad_number<T: Default>(&mut self, tok: &Token, why: String) -> T {
+        self.diagnostics.emit(Diagnostic::error("E0003", why, tok.span));
+        T::default()
+    }
+
     fn error(&mut self, message: impl Into<String>, span: cjc_diag::Span) {
         self.diagnostics
             .emit(Diagnostic::error("E1000", message, span));
@@ -1153,7 +1167,7 @@ impl Parser {
                 let dim = match self.peek_kind() {
                     TokenKind::IntLit => {
                         let tok = self.advance().clone();
-                        ShapeDim::Lit(tok.int_value())
+                        ShapeDim::Lit(self.int_value(&tok, false))
                     }
                     TokenKind::Ident => {
                         let ident = self.parse_ident()?;
@@ -1238,7 +1252,7 @@ impl Parser {
                 let dim = match self.peek_kind() {
                     TokenKind::IntLit => {
                         let tok = self.advance().clone();
-                        ShapeDim::Lit(tok.int_value())
+                        ShapeDim::Lit(self.int_value(&tok, false))
                     }
                     TokenKind::Ident => {
                         let ident = self.parse_ident()?;
@@ -1665,6 +1679,15 @@ impl Parser {
             // Unary minus
             TokenKind::Minus => {
                 let op_tok = self.advance().clone();
+                // The smallest number is one literal: without the minus it is too large.
+                let next = self.peek().clone();
+                if next.kind == TokenKind::IntLit && next.int_value(false).is_err() {
+                    if let Ok(smallest) = next.int_value(true) {
+                        self.advance();
+                        let span = merge_spans(to_ast_span(op_tok.span), to_ast_span(next.span));
+                        return Ok(Expr { kind: ExprKind::IntLit(smallest), span });
+                    }
+                }
                 let operand = self.parse_expr_bp(prec::UNARY)?;
                 let span = merge_spans(to_ast_span(op_tok.span), operand.span);
                 Ok(Expr {
@@ -1726,14 +1749,14 @@ impl Parser {
             TokenKind::IntLit => {
                 let tok = self.advance().clone();
                 Ok(Expr {
-                    kind: ExprKind::IntLit(tok.int_value()),
+                    kind: ExprKind::IntLit(self.int_value(&tok, false)),
                     span: to_ast_span(tok.span),
                 })
             }
             TokenKind::FloatLit => {
                 let tok = self.advance().clone();
                 Ok(Expr {
-                    kind: ExprKind::FloatLit(tok.float_value()),
+                    kind: ExprKind::FloatLit(self.float_value(&tok)),
                     span: to_ast_span(tok.span),
                 })
             }
@@ -2109,7 +2132,7 @@ impl Parser {
             TokenKind::IntLit => {
                 let tok = self.advance().clone();
                 Ok(Pattern {
-                    kind: PatternKind::LitInt(tok.int_value()),
+                    kind: PatternKind::LitInt(self.int_value(&tok, false)),
                     span: to_ast_span(tok.span),
                 })
             }
@@ -2117,7 +2140,7 @@ impl Parser {
             TokenKind::FloatLit => {
                 let tok = self.advance().clone();
                 Ok(Pattern {
-                    kind: PatternKind::LitFloat(tok.float_value()),
+                    kind: PatternKind::LitFloat(self.float_value(&tok)),
                     span: to_ast_span(tok.span),
                 })
             }
@@ -2128,14 +2151,14 @@ impl Parser {
                     TokenKind::IntLit => {
                         let tok = self.advance().clone();
                         Ok(Pattern {
-                            kind: PatternKind::LitInt(-tok.int_value()),
+                            kind: PatternKind::LitInt(self.int_value(&tok, true)),
                             span: to_ast_span(start.merge(tok.span)),
                         })
                     }
                     TokenKind::FloatLit => {
                         let tok = self.advance().clone();
                         Ok(Pattern {
-                            kind: PatternKind::LitFloat(-tok.float_value()),
+                            kind: PatternKind::LitFloat(-self.float_value(&tok)),
                             span: to_ast_span(start.merge(tok.span)),
                         })
                     }

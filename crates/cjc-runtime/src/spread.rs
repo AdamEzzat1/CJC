@@ -32,9 +32,14 @@ pub fn std(data: &[f64], formula: impl Fn(&[f64]) -> f64) -> f64 {
     v.sqrt() * s
 }
 
-/// The formula of `t.var()` and `t.std()`: population variance with plain sums.
+/// The formula of `t.var()` and `t.std()`: population variance with plain sums. The deviations
+/// share the error of the mean, which is large for values near 1e12. Its square is taken out.
 pub fn plain(data: &[f64]) -> f64 {
     let n = data.len() as f64;
     let mean = data.iter().sum::<f64>() / n;
-    data.iter().map(|x| (x - mean) * (x - mean)).sum::<f64>() / n
+    let squares = data.iter().map(|x| (x - mean) * (x - mean)).sum::<f64>() / n;
+    let rest = data.iter().map(|x| x - mean).sum::<f64>() / n;
+    let v = squares - rest * rest;
+    // Below 0 only by rounding. NaN stays.
+    if v < 0.0 { 0.0 } else { v }
 }

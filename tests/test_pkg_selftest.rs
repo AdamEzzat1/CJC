@@ -23,10 +23,10 @@ fn real(args: &[&str], folder: &Path, cache: &Path) -> Result<(i32, String), Str
 fn every_damaged_library_is_refused() {
     let (code, out) = cjcl(&["selftest"]);
     let missing = usize::from(tools::lean().is_err());
-    let last = format!("14 cases: {} refused, {missing} not run, 0 wrong\n", 14 - missing);
+    let last = format!("16 cases: {} refused, {missing} not run, 0 wrong\n", 16 - missing);
     assert!(code == 0 && out.ends_with(&last), "{out}");
     // Nothing else is printed, also not by the programs that the cases run.
-    assert!(out.starts_with(" 1. a proof file") && out.lines().count() == 15, "{out}");
+    assert!(out.starts_with(" 1. a proof file") && out.lines().count() == 17, "{out}");
     assert_eq!(cjcl(&["selftest", "--require-tools"]).0, missing as i32);
     assert_eq!(cjcl(&["selftest", "folder"]).0, 2);
 }
@@ -67,7 +67,7 @@ fn a_checker_that_refuses_everything_is_noticed() {
         "verify" if !folder.to_string_lossy().contains("good") => Ok((1, "no".into())),
         _ => real(args, folder, cache),
     });
-    // The last case needs a real `verify` that fills the cache, so the test itself cannot work.
+    // Case 14 needs a real `verify` that fills the cache, so the test itself cannot work.
     assert!(all.unwrap_err().starts_with("case 14, a cache entry with an invented result and another key: "));
 }
 

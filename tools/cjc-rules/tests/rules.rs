@@ -95,9 +95,13 @@ fn every_operator_gives_the_value_of_both_executors() {
             for (&v, &x) in VARS.iter().zip(s.iter()) {
                 src = src.replace(&Term { op: v, kids: vec![] }.to_string(), &source(x));
             }
-            if matches!(want, Value::DivError | Value::ModError) {
+            if want.failed() {
                 if errors.insert((t.to_string(), src.clone())) {
-                    let text = if want == Value::DivError { "division by zero" } else { "modulo by zero" };
+                    let text = match want {
+                        Value::DivError => "division by zero",
+                        Value::ModError => "modulo by zero",
+                        _ => "integer overflow",
+                    };
                     for (got, _) in run(&format!("fn main() -> Any {{ {src} }}")) {
                         assert!(got.as_ref().is_err_and(|e| e.contains(text)), "{src}: {got:?}");
                     }
@@ -136,7 +140,7 @@ fn operands_are_read_in_the_order_of_both_executors() {
                 _ => unreachable!(),
             };
             let mut read = vec![];
-            let failed = matches!(t.run(&env, &mut read), Value::DivError | Value::ModError);
+            let failed = t.run(&env, &mut read).failed();
             let read: Vec<String> = read.iter().map(|&op| Term { op, kids: vec![] }.to_string()).collect();
             let mut src = text.clone();
             for v in VARS {
@@ -167,7 +171,7 @@ fn a_term_and_a_rule_read_back() {
 }
 
 /// The rules of the `egraph` pass, one line per kind that its condition admits.
-const KNOWN: [(&str, &str); 27] = [
+const KNOWN: [(&str, &str); 26] = [
     ("R1 x+0", "(xi + 0) -> xi"),
     ("R1 0+x", "(0 + xi) -> xi"),
     ("R2 x-0", "(xi - 0) -> xi"),
@@ -192,7 +196,6 @@ const KNOWN: [(&str, &str); 27] = [
     ("R12 false||x", "(false || xb) -> xb"),
     ("R12 x||false", "(xb || false) -> xb"),
     ("R13 true||x", "(true || xb) -> true"),
-    ("R14 --x", "(-(-xi)) -> xi"),
     ("R14 --x", "(-(-xf)) -> xf"),
     ("R15 !!x", "(!(!xb)) -> xb"),
 ];
@@ -251,6 +254,8 @@ fn a_rule_says_which_operands_must_be_pure() {
         ("(xi / xi)", "1", None),                   // 0
         ("(xi * 1.0)", "xi", None),                 // a Float
         ("(xi == xf)", "false", None),
+        ("(-(-xi))", "xi", None),                   // i64::MIN
+        ("((xi + 1) - 1)", "xi", None),             // i64::MAX
     ] {
         assert_eq!(need(l, r).as_deref(), want, "{l} -> {r}");
     }
@@ -260,8 +265,9 @@ fn a_rule_says_which_operands_must_be_pure() {
 fn a_rule_follows_only_under_its_condition() {
     let r = |t: &[&str]| t.iter().map(|x| rule(x)).collect::<Vec<_>>();
     let zero = r(&["(xi * 0) -> 0 | pure xi"]);
-    assert!(follows(&rule("((xi + yi) * 0) -> 0 | pure xi yi"), &zero));
-    assert!(!follows(&rule("((xi + yi) * 0) -> 0 | pure xi"), &zero), "y may fail");
+    assert!(follows(&rule("((xi & yi) * 0) -> 0 | pure xi yi"), &zero));
+    assert!(!follows(&rule("((xi & yi) * 0) -> 0 | pure xi"), &zero), "y may fail");
+    assert!(!follows(&rule("((xi + yi) * 0) -> 0 | pure xi yi"), &zero), "a sum may overflow");
     assert!(!follows(&rule("(xi * 0) -> 0"), &zero));
     assert!(!follows(&rule("((xi / yi) * 0) -> 0 | pure xi yi"), &zero), "a division may fail");
     assert!(!follows(&rule("((xi % 2) * 0) -> 0 | pure xi"), &zero), "it only looks at the operator");

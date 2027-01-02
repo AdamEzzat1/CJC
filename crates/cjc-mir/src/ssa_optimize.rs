@@ -90,7 +90,7 @@ fn constant_fold_expr(expr: &mut MirExpr) {
             constant_fold_expr(left);
             constant_fold_expr(right);
         }
-        MirExprKind::Unary { operand, .. } => {
+        MirExprKind::Unary { operand, .. } | MirExprKind::DeclaredFloat { operand, .. } => {
             constant_fold_expr(operand);
         }
         MirExprKind::Call { callee, args } => {
@@ -124,11 +124,11 @@ fn fold_binary(op: BinOp, left: &MirExpr, right: &MirExpr) -> Option<MirExpr> {
     match (&left.kind, &right.kind) {
         (MirExprKind::IntLit(a), MirExprKind::IntLit(b)) => {
             let result = match op {
-                BinOp::Add => Some(MirExprKind::IntLit(a.wrapping_add(*b))),
-                BinOp::Sub => Some(MirExprKind::IntLit(a.wrapping_sub(*b))),
-                BinOp::Mul => Some(MirExprKind::IntLit(a.wrapping_mul(*b))),
-                // Wrapping to match both executors (`i64::MIN / -1` must not panic).
-                BinOp::Div if *b != 0 => Some(MirExprKind::IntLit(a.wrapping_div(*b))),
+                // `None` where the executors give an error.
+                BinOp::Add => a.checked_add(*b).map(MirExprKind::IntLit),
+                BinOp::Sub => a.checked_sub(*b).map(MirExprKind::IntLit),
+                BinOp::Mul => a.checked_mul(*b).map(MirExprKind::IntLit),
+                BinOp::Div => a.checked_div(*b).map(MirExprKind::IntLit),
                 BinOp::Mod if *b != 0 => Some(MirExprKind::IntLit(a.wrapping_rem(*b))),
                 BinOp::Eq => Some(MirExprKind::BoolLit(a == b)),
                 BinOp::Ne => Some(MirExprKind::BoolLit(a != b)),
@@ -182,7 +182,7 @@ fn fold_binary(op: BinOp, left: &MirExpr, right: &MirExpr) -> Option<MirExpr> {
 fn fold_unary(op: UnaryOp, operand: &MirExpr) -> Option<MirExpr> {
     match (&operand.kind, op) {
         (MirExprKind::IntLit(v), UnaryOp::Neg) => {
-            Some(MirExpr { kind: MirExprKind::IntLit(-v) })
+            Some(MirExpr { kind: MirExprKind::IntLit(v.checked_neg()?) })
         }
         (MirExprKind::FloatLit(v), UnaryOp::Neg) => {
             Some(MirExpr { kind: MirExprKind::FloatLit(-v) })
@@ -470,11 +470,11 @@ fn eval_binary_const(op: BinOp, left: &ConstVal, right: &ConstVal) -> Lattice {
     match (left, right) {
         (ConstVal::Int(a), ConstVal::Int(b)) => {
             let r = match op {
-                BinOp::Add => Some(ConstVal::Int(a.wrapping_add(*b))),
-                BinOp::Sub => Some(ConstVal::Int(a.wrapping_sub(*b))),
-                BinOp::Mul => Some(ConstVal::Int(a.wrapping_mul(*b))),
-                // Wrapping to match both executors (`i64::MIN / -1` must not panic).
-                BinOp::Div if *b != 0 => Some(ConstVal::Int(a.wrapping_div(*b))),
+                // `None` where the executors give an error.
+                BinOp::Add => a.checked_add(*b).map(ConstVal::Int),
+                BinOp::Sub => a.checked_sub(*b).map(ConstVal::Int),
+                BinOp::Mul => a.checked_mul(*b).map(ConstVal::Int),
+                BinOp::Div => a.checked_div(*b).map(ConstVal::Int),
                 BinOp::Mod if *b != 0 => Some(ConstVal::Int(a.wrapping_rem(*b))),
                 BinOp::Eq => Some(ConstVal::Bool(a == b)),
                 BinOp::Ne => Some(ConstVal::Bool(a != b)),
@@ -516,7 +516,9 @@ fn eval_binary_const(op: BinOp, left: &ConstVal, right: &ConstVal) -> Lattice {
 
 fn eval_unary_const(op: UnaryOp, val: &ConstVal) -> Lattice {
     match (val, op) {
-        (ConstVal::Int(v), UnaryOp::Neg) => Lattice::Constant(ConstVal::Int(v.wrapping_neg())),
+        (ConstVal::Int(v), UnaryOp::Neg) => {
+            v.checked_neg().map_or(Lattice::Bottom, |v| Lattice::Constant(ConstVal::Int(v)))
+        }
         (ConstVal::Float(v), UnaryOp::Neg) => Lattice::Constant(ConstVal::Float(-v)),
         (ConstVal::Bool(v), UnaryOp::Not) => Lattice::Constant(ConstVal::Bool(!v)),
         _ => Lattice::Bottom,
@@ -535,7 +537,7 @@ fn replace_constants(expr: &mut MirExpr, lattice: &BTreeMap<String, Lattice>) {
             replace_constants(left, lattice);
             replace_constants(right, lattice);
         }
-        MirExprKind::Unary { operand, .. } => {
+        MirExprKind::Unary { operand, .. } | MirExprKind::DeclaredFloat { operand, .. } => {
             replace_constants(operand, lattice);
         }
         MirExprKind::Call { callee, args } => {
@@ -589,7 +591,7 @@ fn strength_reduce_expr(expr: &mut MirExpr) {
             strength_reduce_expr(left);
             strength_reduce_expr(right);
         }
-        MirExprKind::Unary { operand, .. } => {
+        MirExprKind::Unary { operand, .. } | MirExprKind::DeclaredFloat { operand, .. } => {
             strength_reduce_expr(operand);
         }
         MirExprKind::Call { callee, args } => {
@@ -736,11 +738,11 @@ fn try_strength_reduce(expr: &MirExpr) -> Option<MirExpr> {
                 _ => None,
             }
         }
-        // Double negation: --x => x, only for Int/Float (wrapping `-` makes
-        // it exact even for i64::MIN); `-` on other types is a runtime error.
+        // Double negation: --x => x, only for Float: `-` is an error for the smallest Int, and
+        // on other types.
         MirExprKind::Unary { op: UnaryOp::Neg, operand } => {
             if let MirExprKind::Unary { op: UnaryOp::Neg, operand: inner } = &operand.kind {
-                if static_kind(inner).is_numeric() {
+                if static_kind(inner) == Kind::Float {
                     return Some((**inner).clone());
                 }
             }
@@ -840,7 +842,7 @@ fn count_uses_in_expr(expr: &MirExpr, counts: &mut BTreeMap<String, usize>) {
             count_uses_in_expr(left, counts);
             count_uses_in_expr(right, counts);
         }
-        MirExprKind::Unary { operand, .. } => {
+        MirExprKind::Unary { operand, .. } | MirExprKind::DeclaredFloat { operand, .. } => {
             count_uses_in_expr(operand, counts);
         }
         MirExprKind::Call { callee, args } => {
@@ -887,7 +889,7 @@ fn count_uses_in_terminator(term: &Terminator, counts: &mut BTreeMap<String, usi
     }
 }
 
-/// Check if an expression has side effects (calls, assignments, indexing).
+/// Check if an expression has side effects (calls, assignments, indexing) or may fail.
 fn has_side_effects(expr: &MirExpr) -> bool {
     match &expr.kind {
         MirExprKind::Call { .. } => true,
@@ -895,9 +897,14 @@ fn has_side_effects(expr: &MirExpr) -> bool {
         MirExprKind::Index { .. } => true,   // May panic
         MirExprKind::Field { .. } => true,   // May panic on missing field
         MirExprKind::Binary { left, right, .. } => {
-            has_side_effects(left) || has_side_effects(right)
+            has_side_effects(left)
+                || has_side_effects(right)
+                || crate::optimize::int_arith_may_fail(expr, &Slots::UNKNOWN)
         }
-        MirExprKind::Unary { operand, .. } => has_side_effects(operand),
+        MirExprKind::Unary { operand, .. } => {
+            has_side_effects(operand) || crate::optimize::int_arith_may_fail(expr, &Slots::UNKNOWN)
+        }
+        MirExprKind::DeclaredFloat { .. } => true, // It can fail.
         _ => false,
     }
 }
@@ -1299,6 +1306,23 @@ mod tests {
     }
 
     // ── DCE: dead code elimination ───────────────────────────────
+
+    #[test]
+    fn an_integer_overflow_stays_an_error() {
+        let int = |n| MirExpr { kind: MirExprKind::IntLit(n) };
+        let bin = |op, a, b| MirExpr { kind: MirExprKind::Binary { op, left: Box::new(int(a)), right: Box::new(int(b)) } };
+        let neg = |x| MirExpr { kind: MirExprKind::Unary { op: UnaryOp::Neg, operand: Box::new(x) } };
+        for (op, a, b) in [(BinOp::Add, i64::MAX, 1), (BinOp::Sub, i64::MIN, 1), (BinOp::Mul, i64::MAX, 2), (BinOp::Div, i64::MIN, -1)] {
+            assert!(try_fold(&bin(op, a, b)).is_none(), "{op}");
+            assert_eq!(eval_binary_const(op, &ConstVal::Int(a), &ConstVal::Int(b)), Lattice::Bottom, "{op}");
+            assert!(has_side_effects(&bin(op, a, b)), "{op}");
+            assert!(try_fold(&bin(op, 6, 2)).is_some() && !has_side_effects(&bin(op, 6, 2)), "{op}");
+        }
+        assert!(try_fold(&neg(int(i64::MIN))).is_none() && has_side_effects(&neg(int(i64::MIN))));
+        assert_eq!(eval_unary_const(UnaryOp::Neg, &ConstVal::Int(i64::MIN)), Lattice::Bottom);
+        assert!(try_strength_reduce(&neg(neg(int(7)))).is_none());
+        assert!(try_strength_reduce(&neg(neg(MirExpr { kind: MirExprKind::FloatLit(7.0) }))).is_some());
+    }
 
     #[test]
     fn test_dce_removes_unused_let() {

@@ -143,7 +143,13 @@ The token `_` (`Underscore`) is matched in `lex_ident()` and produces a dedicate
 3.14f64     // with type suffix
 ```
 
-Valid numeric suffixes: `f32`, `f64`, `i32`, `i64`. Others produce error E0005.
+Valid numeric suffixes: `f32`, `f64`, `i32`, `i64`. Others produce error E0008, and so does `i32` or
+`i64` after a point or an exponent (`1.5i64`). There is one kind of whole number and one of float at run
+time, so `0.1f32` is not rounded to 32 bits.
+
+A number that cannot be read is an error, never 0: whole numbers beyond 64 bits (beyond 32 with `i32`),
+also in hexadecimal, and an exponent without digits (`1e`), are E0003; a prefix without digits (`0x`) is
+E0007. `-9223372036854775808` is valid. A float beyond the largest one, such as `1e400`, is an infinity.
 
 **Strings:**
 ```
@@ -286,6 +292,8 @@ s !~ /pat/              // regex not-match (Bool)
 ```
 
 `==` compares arrays, tuples, structs and enums part by part. `1 == 1.0` is true, also inside them; NaN and NA are equal to nothing. Two tensors, maps or functions cannot be compared: that is an error, also when they are parts of something else.
+
+Whole-number arithmetic whose result does not fit in 64 bits is error `E8006`. `wrapping_add(a, b)`, `wrapping_sub(a, b)` and `wrapping_mul(a, b)` wrap around instead.
 
 **AST:** `ExprKind::Binary { op: BinOp, left, right }`.
 
@@ -777,6 +785,19 @@ Dot-separated module path with optional `as` alias.
 
 **Evidence:** `cjc-types/src/lib.rs`, `Type` enum.
 
+**A declared type is a hint when a program runs, except `f64` and `f32` for whole numbers.** `cjcl check` compares
+types; running a program does not, with one exception. A whole number is an error for a parameter, a return value, a
+variable, a constant or a struct field that is declared `f64`, because `x / 2` would divide whole numbers:
+
+```
+fn half(x: f64) -> f64 { x / 2 }
+half(7.0);          // 3.5
+half(7);            // error: write `7.0`, or convert a calculated value with `float(..)`
+```
+
+Not checked: the elements of an array (`[f64; 3]`), the fields of an enum variant, a generic type, a variable that a
+lambda captured and assigns, and a field of a struct from an imported file.
+
 ### 6.2 Composite Types
 
 ```
@@ -1023,7 +1044,7 @@ Rect(w, h) => w * h
 | E0002 | `unexpected character '{c}'` | Remove or fix invalid character |
 | E0003 | `unterminated string literal` | Close the string with `"` |
 | E0004 | `unknown escape sequence '\{c}'` | Use valid escapes: `\n \t \r \\ \" \0` |
-| E0005 | `invalid numeric suffix '{s}'` | Use `f32`, `f64`, `i32`, or `i64` |
+| E0008 | `invalid numeric suffix '{s}'` | Use `f32`, `f64`, `i32`, or `i64` |
 
 **Type Checker Errors (E0101-E0201):**
 

@@ -1,0 +1,80 @@
+import blas
+fn numbers(n: i64) -> Any {
+    let out = [];
+    let x = 12345;
+    for i in 0..n {
+        x = (x * 1103515245 + 12345) % 2147483648;
+        out = array_push(out, float(x) / 2147483648.0 * 1000.0 - 500.0);
+    }
+    return out;
+}
+let pool = numbers(262144);
+fn t(pool: Any, n: i64, m: i64) -> Tensor {
+    let v = [];
+    for i in 0..n * m { v = array_push(v, pool[i]); }
+    if m == 1 { return Tensor.from_vec(v, [n]); }
+    return Tensor.from_vec(v, [n, m]);
+}
+fn csr(pool: Any, rows: i64, each: i64) -> Csr {
+    let columns = [];
+    let starts = [0];
+    for i in 0..rows {
+        for j in 0..each { columns = array_push(columns, (i * 7 + j * (rows / each)) % rows); }
+        starts = array_push(starts, (i + 1) * each);
+    }
+    return Csr { values: t(pool, rows * each, 1), columns: columns, starts: starts, cols: rows };
+}
+fn slow_spmv(a: Csr, x: Any) -> Any {
+    let y = [];
+    for i in 0..len(a.starts) - 1 {
+        let s = 0.0;
+        for e in a.starts[i]..a.starts[i + 1] { s = s + a.values.get([e]) * x[a.columns[e]]; }
+        y = array_push(y, s);
+    }
+    return y;
+}
+fn min_of(a: Any) -> f64 {
+    let m = a[0];
+    for v in a { if v < m { m = v; } }
+    return m;
+}
+fn time(name: str, calls: i64, f: Any, scalar: bool) -> i64 {
+    let times = [];
+    let last = f();
+    for b in 0..25 {
+        let t0 = clock();
+        for i in 0..calls { last = f(); }
+        times = array_push(times, (clock() - t0) / float(calls));
+    }
+    let total = if scalar { last } else { sum(last) };
+    print(name, min_of(times) * 1e9, total);
+    return 0;
+}
+let v100 = t(pool, 100, 1);
+let v100k = t(pool, 100000, 1);
+let m100 = t(pool, 100, 100);
+let m500 = t(pool, 500, 500);
+let v500 = t(pool, 500, 1);
+let m32 = t(pool, 32, 32);
+let m128 = t(pool, 128, 128);
+let m512 = t(pool, 512, 512);
+let s100 = csr(pool, 100, 10);
+let s20k = csr(pool, 20000, 10);
+let v20k = t(pool, 20000, 1);
+time("vdot_100", 500, || vdot(v100, v100), true);
+time("vdot_100000", 4, || vdot(v100k, v100k), true);
+time("axpy_100", 500, || axpy(0.3, v100, v100), false);
+time("axpy_100000", 5, || axpy(0.3, v100k, v100k), false);
+time("gemv_100", 100, || gemv(m100, v100), false);
+time("gemv_500", 5, || gemv(m500, v500), false);
+time("gemm_32", 200, || gemm(m32, m32), false);
+time("gemm_128", 5, || gemm(m128, m128), false);
+time("gemm_512", 1, || gemm(m512, m512), false);
+time("spmv_1000", 100, || spmv(s100, v100), false);
+time("spmv_200000", 1, || spmv(s20k, v20k), false);
+let c100 = compact(s100);
+let c20k = compact(s20k);
+time("spmv_1000_compact", 100, || spmv(c100, v100), false);
+time("spmv_200000_compact", 1, || spmv(c20k, v20k), false);
+let x100 = v100.to_vec();
+time("loop_1000", 1, || slow_spmv(s100, x100), false);

@@ -1,0 +1,37 @@
+# The hashes are written by `cjcl pkg verify --write`.
+
+[certificate]
+kind = "parity"
+tool = "cjcl 0.1.11"
+evidence = "certs/attest.cjcl"
+evidence_hash = "sha256:33bd166c7dba12c6ad5ee22d802fd679b02e937cf4c574b1ccb75d7db8e02472"
+result_hash = "sha256:9bc420d59a4de406a1cf1deb0b2826f29f3726d3f9ec70ef3cbf91f52f32a47f"
+runtime_hash = "sha256:e18dac8b1db8d396d4d513933e96083ae0bae4f932c275708205d9a001f689ab"
+
+[[function]]
+name = "axpy"
+code_hash = "sha256:d5000d20b1a7b11be62f9a6af80d8d4d10a11a98967307f09330ed20460cc32c"
+
+[[function]]
+name = "compact"
+code_hash = "sha256:d9fb0634ffca29e82c43b2021c2387eff13be40037d94aa89ef22427402adad3"
+
+[[function]]
+name = "gemm"
+code_hash = "sha256:65a7a437f568cb2cd0af2ffbdc72ff40276190b63f435984e1ed06abaea5b6c4"
+
+[[function]]
+name = "gemv"
+code_hash = "sha256:e272bd672f7ac8b1ef04ce2f02be1d45eb93b0801792dc86232ddc5afc8a9f47"
+
+[[function]]
+name = "roundings"
+code_hash = "sha256:e8bd2009764933a5404e567f6ebe3e3ecbe008198e1700d1311c0c507bb0c099"
+
+[[function]]
+name = "spmv"
+code_hash = "sha256:7dba115da6727d4853dad8033fd87585b1394e047ac42ee6a145188fd98453d1"
+
+[[function]]
+name = "vdot"
+code_hash = "sha256:45deda4818417e6c2ac172a7c5e3953dc13f7324db6ac066d4dd2b244c708827"

@@ -1,7 +1,8 @@
 # Accuracy bounds: `matmul`, `dot`, `sum`, `exp`
 
 What the results of four kernels are guaranteed to be, and why. Every bound is tested against exact references
-(`tests/accuracy_bounds.rs`). The derivations are by hand, or by script for `exp`; no proof assistant has checked them.
+(`tests/accuracy_bounds.rs`). The derivations are by hand, or by script for `exp`. Since 2026-12-31 Lean has checked those of `matmul` and
+`dot`, for a model of the kernels (`lib/blas/certs/bounds.lean`, journal 0112).
 
 ## Notation and conditions
 

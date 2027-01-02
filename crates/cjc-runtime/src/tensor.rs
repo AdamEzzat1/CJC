@@ -616,12 +616,7 @@ impl Tensor {
         if self.is_contiguous() && y.is_contiguous() {
             let x_data = &self.buffer.borrow_data()[..self.len()];
             let y_data = &y.buffer.borrow_data()[..y.len()];
-            let n = x_data.len();
-            let mut out = vec![0.0f64; n];
-            for i in 0..n {
-                out[i] = alpha * x_data[i] + y_data[i];
-            }
-            return Ok(self.with_data(out));
+            return Ok(self.with_data(x_data.iter().zip(y_data).map(|(x, y)| alpha * x + y).collect()));
         }
         // Non-contiguous fallback: scalar_mul then add.
         self.scalar_mul(alpha).add(y)

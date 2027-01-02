@@ -159,7 +159,7 @@ fn init_weights(n: i64, scale: f64, seed: i64) -> Any {
     let i = 0;
     let state = seed + 12345;
     while i < n {
-        state = (state * 6364136223846793 + 1442695040888963) % 2147483647;
+        state = wrapping_add(wrapping_mul(state, 6364136223846793), 1442695040888963) % 2147483647;
         let val = (float(state) / 2147483647.0 - 0.5) * 2.0 * scale;
         data = array_push(data, val);
         i = i + 1;
@@ -174,7 +174,7 @@ fn perturb(W: Any, lr: f64, loss: f64, seed: i64) -> Any {
     let state = seed;
     let cl = min(loss, 100.0);
     while i < n {
-        state = (state * 6364136223846793 + 1442695040888963) % 1000000007;
+        state = wrapping_add(wrapping_mul(state, 6364136223846793), 1442695040888963) % 1000000007;
         let dir = (float(state % 201) - 100.0) / 100.0;
         data = array_push(data, W[i] - lr * dir * cl);
         i = i + 1;

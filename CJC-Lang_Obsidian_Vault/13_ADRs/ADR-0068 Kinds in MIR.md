@@ -53,6 +53,15 @@ A slot must have one owner. Such lambdas broke that and gave wrong results (jour
 - A pass that lets two variables share a slot stays correct, but makes both `Unknown`.
 - A change of operator semantics in the executors must be made in `kinds::binary` too. The tests compare the two.
 
+## Whole numbers for `f64` (2026-12-31)
+
+**Owner decision (2026-12-31):** "Yes, build it": a whole number where `f64` or `f32` is declared is an error when the program runs. All other declared types stay hints.
+
+- MIR has an expression for it, `DeclaredFloat`. It is left out where a whole number is impossible: arithmetic gives one only if both sides are.
+- It can fail, so no pass may remove it. A pass that walks expressions must look inside it, as with `Unary`.
+- `DeclaredFloat` of an `Int` never has a result, so its kind is `Float`.
+- Details, limits and cost: `docs/journal/0114-a-whole-number-is-not-an-f64.md`.
+
 ## Verification
 
 0 wrong kinds in 2.2 billion comparisons on 208 programs of this repository and 3.1 million on 1,500 generated ones; 14 of 14 planted mistakes caught (`bench_results/mir_types_step2/`). 5 PINN programs were too slow for the check.

@@ -48,6 +48,7 @@ The hours of upkeep of each proof are written here. If they outgrow the use, pro
 |---|---|---|
 | `lib/reduce/certs/exact_sum.lean` | 1,255 | none, new on 2026-12-30 |
 | `lib/reduce/certs/tree.lean` | 139 | none, new on 2026-12-30 |
+| `lib/blas/certs/bounds.lean` | 632 | none, new on 2026-12-31 |
 | `proofs/kani/add.rs` | 120 | none, new on 2026-12-31 |
 
 **After a change of `crates/cjc-runtime/src/accumulator.rs`:** `verify --write` does not renew the proofs. Compare model and code by hand, run `cargo test --test test_reduce_proof`, and change the model first if they differ. `scripts/check_kani.sh` compares one call of `add` with the model for every float; the CI job "Kani" runs it. For `merge`, `finalize` and the carrying call, the comparison by hand is still needed. After a change somewhere else in the runtime, `git log -- crates/cjc-runtime/src/accumulator.rs` shows that the accumulator is the same; then writing the hash is enough. `tree.lean` is about `lib/reduce/mod.cjcl` and depends on no Rust file.

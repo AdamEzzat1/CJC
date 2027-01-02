@@ -560,7 +560,7 @@ fn detect_builtin_reductions_expr(
             detect_builtin_reductions_expr(left, fn_name, loop_tree, reductions, next_id);
             detect_builtin_reductions_expr(right, fn_name, loop_tree, reductions, next_id);
         }
-        MirExprKind::Unary { operand, .. } => {
+        MirExprKind::Unary { operand, .. } | MirExprKind::DeclaredFloat { operand, .. } => {
             detect_builtin_reductions_expr(operand, fn_name, loop_tree, reductions, next_id);
         }
         MirExprKind::Assign { target, value } => {

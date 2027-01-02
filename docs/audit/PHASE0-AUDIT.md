@@ -52,6 +52,8 @@ builtins.** `oracles/` (Phase 0 step 6b) is the start of that oracle.
 
 ### A-01 [S0] Suffixed, malformed and out-of-range numeric literals evaluate to 0
 
+*Status 2026-12-31:* fixed (journal 0113).
+
 - **Where:** `crates/cjc-lexer/src/lib.rs:469` (`float_value`: `parse().unwrap_or(0.0)`),
   :451-460 (`int_value`: `from_str_radix(..).unwrap_or(0)` and `parse().unwrap_or(0)`); the
   token text includes the suffix (:1487-1508) and the exponent branch accepts no digits
@@ -287,9 +289,9 @@ Grouped as shipping units; acceptance criteria are tests, not intentions.
 
 | Item | Current behaviour | Status |
 | --- | --- | --- |
-| Integer overflow | wraps (two's complement) | OPEN (consistent, undocumented) |
+| Integer overflow | wraps (two's complement) | DECIDED 2026-12-31: an error, E8006 (journal 0117) |
 | Shift count ≥ 64 | masked mod 64 | OPEN |
-| `i64::MIN / -1`, `% -1` | wraps / 0 | OPEN |
+| `i64::MIN / -1`, `% -1` | wraps / 0 | DECIDED 2026-12-31: an error / 0 |
 | Integer `/`, `%` on negatives | truncation toward zero (`7 / -2 = -3`, `7 % -2 = 1`) | OPEN |
 | Float `%` | sign of dividend (`5.5 % -2 = 1.5`) | OPEN |
 | NaN ordering in sort/argmax/median | NaN is the largest value; statistics give NaN (journal 0032) | DECIDED |

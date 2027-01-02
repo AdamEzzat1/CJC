@@ -135,6 +135,9 @@ A separate design, because it is the largest change here: order of evaluation, e
 
 **Answered 2026-12-26: "approve recommended".** Q1 (a), Q2 (a), Q3 yes.
 
+**Changed in part 2026-12-31: "Yes, build it".** A whole number where `f64` or `f32` is declared is an error (journal 0114). All other
+declared types stay hints, so Q1 (a) holds for them, and T-1 no longer holds for `f(7) / f(2)`.
+
 - **Q1, annotations.** (a) They stay hints, and are checked at entry where speed needs them. (b) Enforce them: a wrong argument becomes an error. T-2 says that this would break none of the programs
   measured, but it changes the language, and `f(1)` for an `f64` parameter would need a rule. *Recommended: (a). (b) can be decided later and is not needed for speed.*
 - **Q2, scope.** (a) Steps 1 to 3, then you decide. (b) Step 1 only: small and cheap. (c) Steps 1 and 2. *Recommended: (a). Kinds without step 3 bring little.*
