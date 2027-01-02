@@ -127,3 +127,4 @@ not copied, and an interview version that serves as the answer key for the learn
 | [0118](0118-a-bound-you-can-call.md) | The library `blas`: `vdot`, `axpy`, `gemv` and `gemm` with a proved limit for the rounding error, and `roundings(k)` to compute it | 2027-01-01 | C-142, C-136 |
 | [0119](0119-only-the-entries-that-are-there.md) | `spmv` in `blas`: sparse matrix times vector with the proved bound of `matmul`, counted over the stored entries; new builtin `csr_matvec` | 2027-01-01 | C-143, C-142 |
 | [0120](0120-the-same-bits-sooner.md) | `vdot`, `gemv`, `axpy` and `spmv` are 1.4 to 11 times faster with the same bits; `compact` for sparse matrices; `gemm` keeps its kernel | 2027-01-01 | C-145, C-144 |
+| [0121](0121-where-the-rest-of-the-time-went.md) | A second round: `vdot`, `gemv` and compact `spmv` up to 1.9 times faster again with the same bits; reading a field no longer copies the record | 2027-01-01 | C-146, C-144 |

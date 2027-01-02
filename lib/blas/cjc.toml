@@ -33,7 +33,7 @@ assumptions = ["all inputs are finite", "the result is finite", "the processor r
 name = "gemv"
 trust = "Bounded"
 determinism = "attested"
-code_hash = "sha256:1d87482cb49d7855678009b4804a7584188a25f9b77ca775c349287c45e2d772"
+code_hash = "sha256:e272bd672f7ac8b1ef04ce2f02be1d45eb93b0801792dc86232ddc5afc8a9f47"
 certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml", "certs/bound.toml"]
 scope = "Matrix times vector, as a vector; the bits of gemm with a matrix of one column. Each entry is off by at most ((1 + u)^m - 1) S + (1 + u)^m k 2^-1075, where S is the sum of the sizes of its k products, m = roundings(k) and u = 2^-53. This is small compared with S, not with the result: if large products cancel, every digit can be wrong. Products below the normal range can be lost entirely: 1e-200 * 1e-200 gives 0. Beyond the largest float the result is an infinity or NaN, and the bound says nothing. Proved in Lean about a model of the kernel; tests compare the model with it, and the faster kernels for AVX2 and AVX-512 with each other."
 assumptions = ["a is a tensor with two dimensions, x one with one dimension", "all inputs are finite", "the result is finite", "the processor rounds to the nearest float, ties to even, and does not replace numbers below the normal range by 0"]
@@ -51,18 +51,18 @@ assumptions = ["a and b are tensors with two dimensions", "all inputs are finite
 name = "compact"
 trust = "Tested"
 determinism = "attested"
-code_hash = "sha256:e4e506d3ce27ffc3eea14ca455cc5cd0d1bee6a8ef5b4b333918f8fcdf2b6e43"
+code_hash = "sha256:d9fb0634ffca29e82c43b2021c2387eff13be40037d94aa89ef22427402adad3"
 certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml"]
-scope = "The same sparse matrix with the columns and row starts in tensors instead of arrays. spmv gives the same bits with it, in less time, and the matrix takes about a fifth of the memory. It checks nothing but that the positions are numbers; spmv checks them at each call."
-assumptions = ["every position is at most 2^53"]
+scope = "The same sparse matrix with the columns and row starts packed into 4 bytes each. spmv gives the same bits with it, in less time, and the matrix takes about a seventh of the memory. A position that is not a whole number from 0 to 2^32 - 1, and a matrix that is already compact, are errors. Whether the positions fit together is checked by spmv, at each call."
+assumptions = []
 
 [[export]]
 name = "spmv"
 trust = "Bounded"
 determinism = "attested"
-code_hash = "sha256:ef289f32bcac713422d022a59cb3ef645c4db7ed6ddabd3fe523032c636f144f"
+code_hash = "sha256:7dba115da6727d4853dad8033fd87585b1394e047ac42ee6a145188fd98453d1"
 certificates = ["certs/parity.toml", "certs/replay.toml", "certs/tests.toml", "certs/bound.toml"]
-scope = "Sparse matrix times vector. The matrix is a record Csr of values, columns, row starts and number of columns. Columns and row starts are arrays, or tensors as compact makes them. Only stored entries count: k is the number of stored entries of that row, added in their order in blocks of 64 and then in a fixed tree. So a row that stores zeros can give other last digits than one without them. If a column occurs twice in a row, both entries count. An empty row gives 0.0. Columns outside the matrix, row starts that are not in order, and a vector of another length are errors. Each entry is off by at most ((1 + u)^m - 1) S + (1 + u)^m k 2^-1075, where S is the sum of the sizes of its k products, m = roundings(k) and u = 2^-53. This is small compared with S, not with the result: if large products cancel, every digit can be wrong. Products below the normal range can be lost entirely: 1e-200 * 1e-200 gives 0. Beyond the largest float the result is an infinity or NaN, and the bound says nothing. Proved in Lean about a model of the kernel; tests compare the model with it."
+scope = "Sparse matrix times vector. The matrix is a record Csr of values, columns, row starts and number of columns. Columns and row starts are arrays, or packed by compact. Only stored entries count: k is the number of stored entries of that row, added in their order in blocks of 64 and then in a fixed tree. So a row that stores zeros can give other last digits than one without them. If a column occurs twice in a row, both entries count. An empty row gives 0.0. Columns outside the matrix, row starts that are not in order, and a vector of another length are errors. Each entry is off by at most ((1 + u)^m - 1) S + (1 + u)^m k 2^-1075, where S is the sum of the sizes of its k products, m = roundings(k) and u = 2^-53. This is small compared with S, not with the result: if large products cancel, every digit can be wrong. Products below the normal range can be lost entirely: 1e-200 * 1e-200 gives 0. Beyond the largest float the result is an infinity or NaN, and the bound says nothing. Proved in Lean about a model of the kernel; tests compare the model with it."
 assumptions = ["the values and x are tensors with one dimension", "all inputs are finite", "the result is finite", "the processor rounds to the nearest float, ties to even, and does not replace numbers below the normal range by 0"]
 
 [[export]]

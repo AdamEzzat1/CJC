@@ -45,7 +45,7 @@ for i in 0..140 {
 let sparse = Csr { values: Tensor.from_vec(values, [9730]), columns: columns, starts: starts, cols: n };
 print("spmv", spmv(sparse, Tensor.from_vec(wave(n, 0.5), [n])).to_vec());
 let small = compact(sparse);
-print("compact", small.columns.shape(), small.starts.to_vec(), small.cols);
+print("compact", small.cols, len(small.values));
 print(spmv(small, Tensor.from_vec(wave(n, 0.5), [n])).to_vec());
 
 // Long vectors, and one whose sum cancels.

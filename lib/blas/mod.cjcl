@@ -19,8 +19,7 @@ pub fn axpy(a: f64, x: Tensor, y: Tensor) -> Tensor {
 
 // Matrix times vector, as a vector: entry i is the product of row i with `x`, as in `gemm`.
 pub fn gemv(a: Tensor, x: Tensor) -> Tensor {
-    assert(len(x.shape()) == 1);
-    return matmul(a, x.reshape([len(x), 1])).reshape([a.shape()[0]]);
+    return matvec(a, x);
 }
 
 // A sparse matrix in compressed rows: row i has the entries starts[i] to starts[i + 1] - 1 of `values`,
@@ -36,13 +35,14 @@ pub struct Csr {
     cols: i64,
 }
 
-// The same matrix with its positions in tensors instead of arrays. It takes about a fifth of the
-// memory, and `spmv` is faster with it. Worth it if the matrix is used more than a few times.
+// The same matrix with its positions packed into 4 bytes each. It takes about a seventh of the memory,
+// and `spmv` is faster with it. Worth it if the matrix is used more than a few times. A matrix that is
+// already compact is an error.
 pub fn compact(a: Csr) -> Csr {
     return Csr {
         values: a.values,
-        columns: Tensor.from_vec(a.columns, [len(a.columns)]),
-        starts: Tensor.from_vec(a.starts, [len(a.starts)]),
+        columns: pack_positions(a.columns),
+        starts: pack_positions(a.starts),
         cols: a.cols,
     };
 }
@@ -50,7 +50,7 @@ pub fn compact(a: Csr) -> Csr {
 // Sparse matrix times vector: entry i is the product of the stored entries of row i with theirs of
 // `x`, added as in `gemm`. An empty row gives 0.0. Positions outside the matrix are an error.
 pub fn spmv(a: Csr, x: Tensor) -> Tensor {
-    assert(x.shape() == [a.cols]);
+    assert(len(x) == a.cols);
     return csr_matvec(a.values, a.columns, a.starts, x);
 }
 

@@ -108,7 +108,7 @@ def references(rng, value):
         v, c, s, x, r = sparse(rng, value, kind, sizes, cols)
         line(f"spmv(Csr {{ values: {vec(v)}, columns: {c}, starts: {s}, cols: {cols} }}, {vec(x)}).to_vec()", r)
         line(f"spmv(compact(Csr {{ values: {vec(v)}, columns: {c}, starts: {s}, cols: {cols} }}), {vec(x)}).to_vec()", r)
-        line(f"compact(Csr {{ values: {vec(v)}, columns: {c}, starts: {s}, cols: {cols} }}).columns.to_vec()", [float(i) for i in c])
+        line(f"compact(Csr {{ values: {vec(v)}, columns: {c}, starts: {s}, cols: {cols} }}).values.to_vec()", v)
     for k in [0, 1, 2, 63, 64, 65, 128, 129, 256, 257, 4096, 4097, 100000]:
         line(f"roundings({k})", [roundings(k)])
     path = Path(__file__).parents[2] / "lib/blas/certs/references.txt"

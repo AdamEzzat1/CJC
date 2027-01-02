@@ -1252,41 +1252,71 @@ pub fn dispatch_builtin(name: &str, args: &[Value]) -> Result<Option<Value>, Str
             Ok(Some(Value::Float(sum)))
         }
         // ---- Sparse matrix times vector, for `spmv` of lib/blas ----
+        // Matrix times vector: the bits of `matmul` with a matrix of one column.
+        "matvec" => {
+            let [a, x] = args else {
+                return Err("matvec requires 2 arguments: a matrix and a vector".into());
+            };
+            let (a, x) = (value_to_tensor(a)?, value_to_tensor(x)?);
+            let (&[m, k], &[n]) = (a.shape(), x.shape()) else {
+                return Err("matvec requires a tensor with two dimensions and one with one".into());
+            };
+            if k != n {
+                return Err(format!("matvec: the matrix has {k} columns, but the vector has length {n}"));
+            }
+            let y = a.with_slice(|a| x.with_slice(|x| crate::fixed_tree::matmul_fixed_tree(a, x, m, 1, k)));
+            Ok(Some(Value::Tensor(Tensor::from_vec(y, &[m]).map_err(|e| format!("{e}"))?)))
+        }
+        // Whole numbers from 0 to 2^32 - 1 in 4 bytes each, for `csr_matvec`.
+        "pack_positions" => {
+            let [Value::Array(a)] = args else {
+                return Err("pack_positions requires an array".into());
+            };
+            let mut bytes = Vec::with_capacity(4 * a.len());
+            for v in a.iter() {
+                match v {
+                    Value::Int(i) if u32::try_from(*i).is_ok() => bytes.extend((*i as u32).to_le_bytes()),
+                    _ => return Err("pack_positions: every position must be a whole number from 0 to 4294967295".into()),
+                }
+            }
+            Ok(Some(Value::Bytes(Rc::new(std::cell::RefCell::new(bytes)))))
+        }
         "csr_matvec" => {
-            // Positions come as an array, or as a tensor, which takes a ninth of the memory.
-            fn int_place(v: &Value) -> Option<usize> {
+            // Positions come as an array, or packed by `pack_positions`.
+            fn listed(v: &Value) -> Option<usize> {
                 match v {
                     Value::Int(i) => usize::try_from(*i).ok(),
                     _ => None,
                 }
             }
-            fn float_place(f: f64) -> Option<usize> {
-                let i = f as i64;
-                if i as f64 == f { usize::try_from(i).ok() } else { None }
+            fn packed(p: &[u8; 4]) -> Option<usize> {
+                usize::try_from(u32::from_le_bytes(*p)).ok()
             }
-            fn places(v: &Value) -> Option<Vec<usize>> {
-                match v {
-                    Value::Array(a) => a.iter().map(int_place).collect(),
-                    Value::Tensor(t) if t.ndim() == 1 => t.with_slice(|t| t.iter().map(|f| float_place(*f)).collect()),
-                    _ => None,
-                }
-            }
-            if args.len() != 4 {
+            let [values, columns, starts, x] = args else {
                 return Err("csr_matvec requires 4 arguments: values, columns, row starts, x".into());
-            }
+            };
             let vector = |v: &Value, name: &str| match v {
                 Value::Tensor(t) if t.ndim() == 1 => Ok(t.clone()),
                 _ => Err(format!("csr_matvec: {name} must be a tensor with one dimension")),
             };
-            let (values, x) = (vector(&args[0], "values")?, vector(&args[3], "x")?);
-            let starts = places(&args[2]).ok_or("csr_matvec: row starts must be whole numbers from 0")?;
+            let (values, x) = (vector(values, "values")?, vector(x, "x")?);
+            let starts: Option<Vec<usize>> = match starts {
+                Value::Array(a) => a.iter().map(listed).collect(),
+                Value::Bytes(b) => match b.borrow().as_chunks() {
+                    (places, []) => places.iter().map(packed).collect(),
+                    _ => None,
+                },
+                _ => None,
+            };
+            let starts = starts.ok_or("csr_matvec: row starts must be whole numbers from 0")?;
             let y = values.with_slice(|v| {
-                x.with_slice(|x| match &args[1] {
-                    Value::Array(c) => crate::sparse::csr_matvec(v, c.len(), |e| int_place(&c[e]), &starts, x),
-                    Value::Tensor(c) if c.ndim() == 1 => {
-                        c.with_slice(|c| crate::sparse::csr_matvec(v, c.len(), |e| float_place(c[e]), &starts, x))
-                    }
-                    _ => Err("csr_matvec: columns must be an array or a tensor with one dimension".into()),
+                x.with_slice(|x| match columns {
+                    Value::Array(c) => crate::sparse::csr_matvec(v, c, listed, &starts, x),
+                    Value::Bytes(c) => match c.borrow().as_chunks() {
+                        (c, []) => crate::sparse::csr_matvec(v, c, packed, &starts, x),
+                        _ => Err("csr_matvec: packed columns take 4 bytes each".into()),
+                    },
+                    _ => Err("csr_matvec: columns must be an array or the result of pack_positions".into()),
                 })
             })?;
             let n = y.len();

@@ -110,6 +110,7 @@ Each ends with tests, planted mistakes, a journal entry and your OK.
 | B3 (built, journal 0119; the record also has `cols`, the number of columns) | The builtin `csr_matvec` and `spmv`. The runtime changes, so all certificates are renewed, and a person confirms the two proofs of `reduce` |
 | B4 (built, `PHASE-B-BLAS-REPORT.md`) | Speed against NumPy and SciPy with a noise floor, and the closing report. Then I stop |
 | After B4 (journal 0120) | `vdot`, `gemv`, `axpy` and `spmv` made faster with the same bits; `compact(a)` for sparse matrices that need less memory |
+| A second round (journal 0121) | faster again with the same bits: new builtins `matvec` and `pack_positions`; `compact` packs positions into 4 bytes; fields of records are read without a copy |
 
 ## 9. Decisions for you
 

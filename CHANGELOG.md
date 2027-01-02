@@ -183,7 +183,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 #### Library `blas`
 - `import blas` gives `vdot`, `axpy`, `gemv` and `gemm`: products of vectors and matrices with a proved limit for their rounding error. `roundings(k)` gives the number that a program needs to compute the limit. The limits are in `lib/blas/cjc.toml`; they are proved in Lean about a model of the code.
 - `spmv(a, x)` multiplies a sparse matrix, the record `Csr { values, columns, starts, cols }`, with a vector. It uses the new builtin `csr_matvec(values, columns, starts, x)`.
-- `compact(a)` keeps the positions of such a matrix in tensors: about a fifth of the memory, and `spmv` is about twice as fast.
+- `compact(a)` packs the positions of such a matrix into 4 bytes each: about a seventh of the memory, and `spmv` on large matrices is about four times as fast.
+- New builtins: `matvec(a, x)`, a matrix times a vector without reshaping, and `pack_positions(a)`, which `compact` uses.
+
+#### Records
+- Reading a field of a record is about twice as fast: it no longer copies the whole record.
 
 #### Faster products, same bits
 - `dot` from 256 values on (about 10 times at 100,000 values), `matmul` with a vector (2.5 to 4 times), and `fused_axpy`. `dot` is up to a third slower if nearly everything cancels.

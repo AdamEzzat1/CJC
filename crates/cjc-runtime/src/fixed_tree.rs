@@ -231,7 +231,7 @@ fn matmul_band(
     i0: usize, rows: usize, n: usize, k: usize, isa: Isa,
 ) {
     if n == 1 {
-        return matvec_band(&a[i0 * k..(i0 + rows) * k], b, c_band, k);
+        return matvec_band(&a[i0 * k..(i0 + rows) * k], b, c_band, k, isa);
     }
     #[cfg(target_arch = "x86_64")]
     if isa == Isa::Avx512 {
@@ -254,11 +254,23 @@ fn matmul_band(
 
 /// `y = A x`, where A has `y.len()` rows of `k > 0` values.
 ///
-/// An addition must wait for the one before it in its row, but not for other rows. So eight rows go
-/// side by side, each in its own order, and have the bits of [`tree_dot_strided`].
-fn matvec_band(a: &[f64], x: &[f64], y: &mut [f64], k: usize) {
+/// An addition must wait for the one before it in its row, but not for other rows. So 16 rows go side
+/// by side with AVX2, or eight, each in its own order, and have the bits of [`tree_dot_strided`].
+fn matvec_band(a: &[f64], x: &[f64], y: &mut [f64], k: usize, isa: Isa) {
     const ROWS: usize = 8;
     let (mut a, mut y) = (a, y);
+    #[cfg(target_arch = "x86_64")]
+    if isa != Isa::Scalar {
+        while y.len() >= 16 {
+            let (rows, rest) = a.split_at(16 * k);
+            let (out, left) = y.split_at_mut(16);
+            // SAFETY: both other kinds have AVX2; the function checks the lengths.
+            unsafe { x86::matvec_rows_avx2(rows, x, out, k) };
+            (a, y) = (rest, left);
+        }
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    let _ = isa;
     while y.len() >= ROWS {
         let (rows, rest) = a.split_at(ROWS * k);
         let (out, left) = y.split_at_mut(ROWS);
@@ -425,6 +437,70 @@ mod x86 {
     //! first product), so `0.0 + (-0.0) = +0.0` exactly as in the scalar loop.
     use super::{chunk_scalar, Dst, K_CHUNK, MAX_LEVELS, TILE};
     use std::arch::x86_64::*;
+
+    /// [`super::matvec_rows`] for 16 rows, in four registers of four rows. Four columns are read at a
+    /// time and turned, so that each register holds one column; each row still adds in its own order.
+    #[target_feature(enable = "avx2")]
+    pub(super) unsafe fn matvec_rows_avx2(a: &[f64], x: &[f64], y: &mut [f64], k: usize) {
+        assert!(k > 0 && a.len() == 16 * k && x.len() == k && y.len() == 16);
+        let a = a.as_ptr();
+        let zero = [_mm256_setzero_pd(); 4];
+        let mut stack = [zero; MAX_LEVELS];
+        let mut sizes = [0usize; MAX_LEVELS];
+        let mut len = 0usize;
+        for p0 in (0..k).step_by(K_CHUNK) {
+            let p1 = (p0 + K_CHUNK).min(k);
+            let mut s = zero;
+            let mut p = p0;
+            while p + 4 <= p1 {
+                let xs: [__m256d; 4] = std::array::from_fn(|j| _mm256_set1_pd(x[p + j]));
+                for (g, s) in s.iter_mut().enumerate() {
+                    // Columns p..p + 4 of the rows 4g..4g + 4: inside `a`, because p + 4 <= k.
+                    let q = a.add(4 * g * k + p);
+                    let pair = |r: usize, c: usize| {
+                        let low = _mm256_castpd128_pd256(_mm_loadu_pd(q.add(r * k + c)));
+                        _mm256_insertf128_pd::<1>(low, _mm_loadu_pd(q.add((r + 2) * k + c)))
+                    };
+                    let (l0, l1, h0, h1) = (pair(0, 0), pair(1, 0), pair(0, 2), pair(1, 2));
+                    let columns = [
+                        _mm256_unpacklo_pd(l0, l1), _mm256_unpackhi_pd(l0, l1),
+                        _mm256_unpacklo_pd(h0, h1), _mm256_unpackhi_pd(h0, h1),
+                    ];
+                    for (c, x) in columns.into_iter().zip(xs) {
+                        *s = _mm256_add_pd(*s, _mm256_mul_pd(c, x));
+                    }
+                }
+                p += 4;
+            }
+            for p in p..p1 {
+                let xp = _mm256_set1_pd(x[p]);
+                for (g, s) in s.iter_mut().enumerate() {
+                    let q = a.add(4 * g * k + p);
+                    let column = _mm256_set_pd(*q.add(3 * k), *q.add(2 * k), *q.add(k), *q);
+                    *s = _mm256_add_pd(*s, _mm256_mul_pd(column, xp));
+                }
+            }
+            stack[len] = s;
+            sizes[len] = 1;
+            len += 1;
+            // Merge the top two while they hold equal-sized blocks.
+            while len >= 2 && sizes[len - 1] == sizes[len - 2] {
+                for g in 0..4 {
+                    stack[len - 2][g] = _mm256_add_pd(stack[len - 2][g], stack[len - 1][g]);
+                }
+                sizes[len - 2] *= 2;
+                len -= 1;
+            }
+        }
+        for i in (0..len - 1).rev() {
+            for g in 0..4 {
+                stack[i][g] = _mm256_add_pd(stack[i][g], stack[i + 1][g]);
+            }
+        }
+        for (out, s) in y.chunks_exact_mut(4).zip(stack[0]) {
+            _mm256_storeu_pd(out.as_mut_ptr(), s);
+        }
+    }
 
     /// AVX2: 4 rows × 8 columns (8 ymm accumulators). Leftover rows and columns
     /// go to the scalar loop.
@@ -672,7 +748,7 @@ mod tests {
     fn matrix_times_vector_has_the_bits_of_one_row_at_a_time() {
         let s = &mut 5;
         for case in 0..1200 {
-            let m = (bits(s) % 20) as usize;
+            let m = (bits(s) % 40) as usize;
             let k = [0, 1, 63, 64, 65, 128, 129, 449, (bits(s) % 1000) as usize][case % 9];
             let mut numbers = |n: usize| (0..n).map(|_| number(s, case % 6)).collect::<Vec<_>>();
             let (a, x) = (numbers(m * k), numbers(k));

@@ -17,13 +17,13 @@
 |---|---|---|---|
 | `vdot` | **Bounded** | parity, replay, tests, bound | `45deda481841` |
 | `axpy` | **Bounded** | the same | `d5000d20b1a7` |
-| `gemv` | **Bounded** | the same | `1d87482cb49d` |
+| `gemv` | **Bounded** | the same | `e272bd672f7a` |
 | `gemm` | **Bounded** | the same | `65a7a437f568` |
-| `spmv` | **Bounded** | the same | `ef289f32bcac` |
-| `compact` | Tested | parity, replay, tests | `e4e506d3ce27` |
+| `spmv` | **Bounded** | the same | `7dba115da672` |
+| `compact` | Tested | parity, replay, tests | `d9fb0634ffca` |
 | `roundings` | Tested | the same | `e8bd20097649` |
 
-The certificate files (first 12 digits of SHA-256): bound `3b333d083e0a`, parity `f9f55cc10cc3`, replay `62e647f8bc35`, tests `8cbd92c2536b`.
+The certificate files (first 12 digits of SHA-256): bound `9a7115a751dd`, parity `bf0787c68003`, replay `d8c721a98439`, tests `b6e9fdb934dc`.
 
 With u = 2^-53, S the sum of the sizes of the k products, and m = `roundings(k)`:
 
@@ -60,36 +60,37 @@ With u = 2^-53, S the sum of the sizes of the k products, and m = `roundings(k)`
 
 ## 4. Performance
 
-**Replaced on 2027-01-01** after the work on speed (journal 0120). The first version of this table gave `vdot` 35 times, `spmv` 14 times and `gemv` 8 times the teacher's time.
+**Replaced twice on 2027-01-01**, after two rounds of work on speed (journals 0120 and 0121). The first version of this table gave `vdot` 35 times, `spmv` 14 times and `gemv` 8 times the teacher's time.
 
-Teachers: NumPy 2.2.6 (OpenBLAS) and SciPy 1.16.1. Release build, the same floats, 9 alternating rounds, the fastest of 25 batches in each, strictly one thread unless noted, Windows 11. A is commit `22b0193`. Repeat the comparison with the teachers with `bench/blas_vs_numpy/run.py`.
+Teachers: NumPy 2.2.6 (OpenBLAS) and SciPy 1.16.1. Release build, the same floats, 11 alternating rounds, the fastest of 25 batches in each, strictly one thread, Windows 11. Repeat the comparison with `bench/blas_vs_numpy/run.py`.
 
-| Product | A, before, µs | B, now, µs | A / B (range) | B / teacher (range) | B / B |
-|---|---|---|---|---|---|
-| `vdot`, 100 values | 1.1 | 1.2 | 0.99 (0.86 to 1.05) | 1.17 (1.07 to 1.34) | 0.90 to 1.17 |
-| `vdot`, 100,000 values | 430 | 41 | **10.7** (8.9 to 13.1) | 2.85 (1.75 to 5.26) | 0.90 to 1.19 |
-| `axpy`, 100 values | 1.4 | 1.0 | **1.35** (1.15 to 1.44) | 0.95 (0.84 to 1.08) | 0.90 to 1.06 |
-| `axpy`, 100,000 values | 86 | 35 | **2.5** (0.3 to 2.8) | 0.38 (0.07 to 0.73) | 0.13 to 7.16 |
-| `gemv`, 100 x 100 | 13.6 | 5.6 | **2.5** (2.3 to 2.7) | 2.58 (1.99 to 2.86) | 0.93 to 1.06 |
-| `gemv`, 500 x 500 | 274 | 71 | **3.9** (3.6 to 4.2) | 1.72 (1.49 to 2.03) | 0.93 to 1.08 |
-| `gemm`, 32 x 32 | 3.2 | 3.3 | 0.99 (0.88 to 1.04) | 1.38 (1.25 to 1.56) | 0.86 to 1.09 |
-| `gemm`, 128 x 128 | 140 | 143 | 1.00 (0.90 to 1.04) | 1.74 (1.55 to 1.95) | 0.85 to 1.09 |
-| `gemm`, 512 x 512 | 9,888 | 10,079 | 1.00 (0.81 to 1.03) | 1.94 (1.70 to 2.16) | 0.92 to 1.11 |
-| `spmv`, 1,000 entries | 11.9 | 6.9 | **1.75** (1.28 to 2.07) | 1.76 (1.34 to 2.13) | 0.93 to 1.20 |
-| `spmv`, 200,000 entries | 2,559 | 889 | **2.8** (2.5 to 3.4) | 5.25 (4.22 to 6.43) | 0.68 to 1.12 |
-| the same after `compact` | | 423 | about **6** | 2.54 (1.93 to 3.14) | 0.76 to 1.23 |
-| `gemm`, 512 x 512, all threads | 3,535 | 3,371 | 1.06 (0.90 to 1.18) | 1.78 (1.60 to 2.05) | 0.78 to 1.31 |
+| Product | Commit `22b0193`, µs | Round 1, µs | Round 2, now, µs | Now / teacher (range) |
+|---|---|---|---|---|
+| `vdot`, 100 values | 1.1 | 1.0 | 0.91 | 1.06 (0.93 to 1.20) |
+| `vdot`, 100,000 values | 430 | 35.5 | 22.9 | 1.98 (1.66 to 3.59) |
+| `axpy`, 100 values | 1.4 | 0.87 | 0.91 | 1.00 (0.88 to 1.09) |
+| `axpy`, 100,000 values | 86 | 30.5 | 29.6 | uncertain, below 1 |
+| `gemv`, 100 x 100 | 13.6 | 5.1 | 2.8 | 1.41 (1.25 to 1.66) |
+| `gemv`, 500 x 500 | 274 | 60.6 | 45.1 | 1.32 (1.18 to 1.42) |
+| `gemm`, 32 x 32 | 3.2 | 2.8 | 2.9 | 1.42 (1.08 to 1.61) |
+| `gemm`, 128 x 128 | 140 | 123 | 127 | 1.77 (1.34 to 1.90) |
+| `gemm`, 512 x 512 | 9,888 | 8,690 | 8,941 | 1.97 (1.75 to 2.06) |
+| `spmv`, 1,000 entries | 11.9 | 6.2 | 4.6 | 1.35 (1.11 to 1.63) |
+| `spmv`, 200,000 entries | 2,559 | 805 | 798 | 5.55 (5.12 to 6.93) |
+| `spmv`, 1,000, `compact` | | 6.4 | 4.2 | 1.24 (1.06 to 1.52) |
+| `spmv`, 200,000, `compact` | | 369 | 205 | 1.49 (1.08 to 1.74) |
 
-Above 1 in "A / B" means that the new code is faster. Above 1 in "B / teacher" means that ours is slower. A and B give the same bits.
+Above 1 in the last column means that ours is slower. All three versions give the same bits. The first column was measured on another day's load: `gemm` did not change, and differs there by about 10%. The paired ratios of each round are in the journals.
 
-**Noise floor:** "B / B" is the range of the ratio of two runs of the same program in one round: mostly within 20%, for long `axpy` up to a factor of seven. That one line is uncertain in single rounds; its medians agree in three measurements.
+**Noise floor:** two runs of the same program in one round differ mostly by less than 20%, for long `axpy` by up to a factor of eight. NumPy's time for that line varied as much, so it gets no ratio.
 
 **What it shows**
-- **The exact `vdot` now costs about three times as much as a plain sum in NumPy**, not 30 times.
-- **Products of matrices take about twice the time of NumPy.** NumPy uses fused multiply-add, which our rules exclude. No new design beat the old one here by more than the noise.
-- **`spmv`** still checks every position in every call. That is part of the remaining gap.
+- **The exact `vdot` costs twice as much as a plain sum in NumPy**, not 30 times. For 100 values the two are equal.
+- **Products of matrices take up to twice the time of NumPy.** NumPy uses fused multiply-add, which our rules exclude.
+- **`spmv` should be used with `compact`** if the matrix is used more than a few times. Without it, most of the time goes into loading positions of 72 bytes.
+- **Slower than round 1:** `vdot` on short vectors that nearly cancel, and on vectors with many products near 1e-310 (0.6 to 0.8; journal 0121).
 
-One kind of data only: numbers between -500 and 500, and sparse rows with 10 entries each.
+Mostly one kind of data: numbers between -500 and 500, and sparse rows with 10 entries each. Journal 0121 has `vdot` on four other kinds.
 
 ## 5. Agent results
 
@@ -97,12 +98,12 @@ None. The agent is Phase D.
 
 ## 6. Journal and learning gate
 
-- Journals 0112, 0118, 0119 and 0120, each with an interview version. Claims C-136, C-142, C-143, and C-144 and C-145 for the speed.
+- Journals 0112, 0118, 0119, 0120 and 0121, each with an interview version. Claims C-136, C-142, C-143, and C-144 to C-146 for the speed.
 - **The learning gate was `roundings`.** You asked for the answer, so I wrote it. Study it together with the theorem `Blas.entry_bound` in `proofs/lean`.
 
 ## 7. Decisions that wait for you
 
-1. **Speed of `spmv`:** done without a new kind of value, with `compact` and a builtin that reads once (journal 0120).
+1. **Speed of `spmv`:** done without a new kind of value, with `compact` and a builtin that reads once (journals 0120 and 0121).
 2. **When does this go to `master`?** I recommend after 0.2.0 is published, because B3 changes the runtime.
 3. **The names without an implementation** (`SparseCsr.matvec`, `SparseCsr.to_dense`, `SparseCoo.to_csr`): remove them?
 4. **Negative sizes:** `Tensor.eye(-1)` never returns, `Tensor.full([-1], 1.0)` and `Tensor.linspace(0.0, 1.0, -1)` crash. Found in B3, not changed.

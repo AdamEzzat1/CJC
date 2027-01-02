@@ -152,6 +152,47 @@ fn a_row_of_spmv_is_gemv_of_its_stored_entries() {
     assert_eq!(floats(&got[1..2]), [0, 0], "the first row is empty");
 }
 
+/// Both executors read a field where the record is, without a copy of the record. What a program sees
+/// stays the same: each read gives an own value, the innermost variable counts, and a wrong name is an error.
+#[test]
+fn a_field_read_gives_an_own_value() {
+    let program = "
+        struct Inner { list: Any, n: i64 }
+        struct Outer { inner: Inner, name: str }
+        fn change(o: Outer) -> i64 {
+            o.inner.n = o.inner.n + 1;
+            let list = array_push(o.inner.list, 4);
+            return o.inner.n * 100 + len(list) * 10 + len(o.inner.list);
+        }
+        let o = Outer { inner: Inner { list: [1, 2, 3], n: 5 }, name: \"outer\" };
+        let before = o.inner;
+        print(change(o), o.inner.n, len(o.inner.list));
+        o.inner.n = 9;
+        print(before.n, o.inner.n, o.name);
+        if true { let o = Inner { list: [7], n: 1 }; print(o.n, o.list); }
+        print([o.inner.list, before.list], o.inner.list[2]);
+        let f = |k: i64| o.inner.n + k;
+        o.inner.n = 20;
+        print(f(1), o.inner.n);";
+    let wrong = ["o.nothing", "o.inner.nothing", "o.inner.nothing.n", "o.name.n", "missing.n", "o.inner.list.n"];
+    let head = "struct Inner { list: Any, n: i64 }\nstruct Outer { inner: Inner, name: str }\nlet o = Outer { inner: Inner { list: [1], n: 5 }, name: \"x\" };\n";
+    let in_both = |text: &str| {
+        let (program, diags) = cjc_parser::parse_source(text);
+        assert!(!diags.has_errors(), "{text}");
+        let mut eval = cjc_eval::Interpreter::new(1);
+        let a = eval.exec(&program).map(|_| eval.output.clone()).map_err(|e| e.to_string());
+        let b = cjc_mir_exec::run_program_with_executor(&program, 1).map(|(_, e)| e.output).map_err(|e| e.to_string());
+        (a, b)
+    };
+    let (a, b) = in_both(program);
+    assert_eq!(a.as_ref().unwrap(), &["643 5 3", "5 9 outer", "1 [7]", "[[1, 2, 3], [1, 2, 3]] 3", "10 20"]);
+    assert_eq!(a, b);
+    for e in wrong {
+        let (a, b) = in_both(&format!("{head}print({e});"));
+        assert!(a.is_err() && b.is_err(), "{e}: {a:?} {b:?}");
+    }
+}
+
 #[test]
 fn a_damaged_sparse_matrix_is_an_error() {
     let x = "Tensor.from_vec([1.0, 1.0, 1.0], [3])";
@@ -167,7 +208,7 @@ fn a_damaged_sparse_matrix_is_an_error() {
         (v, "[0, 3, 1]", "[0, 2, 3]", "3", x, "column 3 is outside a vector of length 3"),
         (v, "[0, -1, 1]", "[0, 2, 3]", "3", x, "columns must be whole numbers from 0"),
         (v, "[0, 1.0, 1]", "[0, 2, 3]", "3", x, "columns must be whole numbers from 0"),
-        (v, "3", "[0, 2, 3]", "3", x, "columns must be an array or a tensor with one dimension"),
+        (v, "3", "[0, 2, 3]", "3", x, "columns must be an array or the result of pack_positions"),
         (v, "[0, 1]", "[0, 2]", "3", x, "3 values but 2 columns"),
         (v, "[0, 2, 1, 0]", "[0, 2, 3]", "3", x, "3 values but 4 columns"),
         (v, "[0, 2, 1]", "[]", "3", x, "must begin with 0 and end with 3"),
@@ -179,28 +220,34 @@ fn a_damaged_sparse_matrix_is_an_error() {
         (v, "[0, 2, 1]", "[0, -2, 3]", "3", x, "row starts must be whole numbers from 0"),
         (v, "[0, 2, 1]", "[0, 2, 3]", "4", x, "assertion failed"),
         (v, "[0, 2, 1]", "[0, 2, 3]", "3", "Tensor.from_vec([1.0, 1.0, 1.0, 1.0], [4])", "assertion failed"),
-        (v, "[0, 2, 1]", "[0, 2, 3]", "3", "Tensor.from_vec([1.0, 1.0, 1.0], [3, 1])", "assertion failed"),
+        (v, "[0, 2, 1]", "[0, 2, 3]", "3", "Tensor.from_vec([1.0, 1.0, 1.0], [3, 1])", "x must be a tensor with one dimension"),
         ("Tensor.from_vec([1.0, 2.0, 3.0], [1, 3])", "[0, 2, 1]", "[0, 2, 3]", "3", x, "values must be a tensor"),
     ] {
         let result = call(values, columns, starts, cols, x);
         assert!(result.as_ref().is_err_and(|e| e.contains(want)), "{columns} {starts}: {result:?}");
     }
-    // Positions in tensors, as `compact` makes them: the same rules.
+    // Packed positions, as `compact` makes them: the same rules.
     for (columns, starts, want) in [
-        ("[0.0, 3.0, 1.0]", "[0.0, 2.0, 3.0]", "column 3 is outside a vector of length 3"),
-        ("[0.0, 1e15, 1.0]", "[0.0, 2.0, 3.0]", "column 1000000000000000 is outside"),
-        ("[0.0, -1.0, 1.0]", "[0.0, 2.0, 3.0]", "columns must be whole numbers from 0"),
-        ("[0.0, 0.5, 1.0]", "[0.0, 2.0, 3.0]", "columns must be whole numbers from 0"),
-        ("[0.0, 0.0 / 0.0, 1.0]", "[0.0, 2.0, 3.0]", "columns must be whole numbers from 0"),
-        ("[0.0, 2.0, 1.0]", "[0.0, 2.5, 3.0]", "row starts must be whole numbers from 0"),
-        ("[0.0, 2.0, 1.0]", "[0.0, 4.0, 3.0]", "row 1 ends before it starts"),
-        ("[0.0, 2.0, 1.0]", "[0.0, 1.0, 2.0]", "must begin with 0 and end with 3"),
+        ("[0, 3, 1]", "[0, 2, 3]", "column 3 is outside a vector of length 3"),
+        ("[0, 4294967295, 1]", "[0, 2, 3]", "column 4294967295 is outside"),
+        ("[0, 4294967296, 1]", "[0, 2, 3]", "every position must be a whole number from 0 to 4294967295"),
+        ("[0, -1, 1]", "[0, 2, 3]", "every position must be a whole number from 0"),
+        ("[0, 1.0, 1]", "[0, 2, 3]", "every position must be a whole number from 0"),
+        ("3", "[0, 2, 3]", "pack_positions requires an array"),
+        ("[0, 2, 1]", "[0, 4, 3]", "row 1 ends before it starts"),
+        ("[0, 2, 1]", "[0, 1, 2]", "must begin with 0 and end with 3"),
+        ("[0, 2, 1]", "[]", "must begin with 0 and end with 3"),
+        ("[0, 2]", "[0, 2]", "3 values but 2 columns"),
     ] {
-        let result = call(v, &format!("Tensor.from_vec({columns}, [3])"), &format!("Tensor.from_vec({starts}, [3])"), "3", x);
+        let result = call(v, &format!("pack_positions({columns})"), &format!("pack_positions({starts})"), "3", x);
         assert!(result.as_ref().is_err_and(|e| e.contains(want)), "{columns} {starts}: {result:?}");
     }
-    let matrix = "Tensor.from_vec([0.0, 2.0, 1.0], [3, 1])";
-    assert!(call(v, matrix, "[0, 2, 3]", "3", x).unwrap_err().contains("a tensor with one dimension"));
+    // Bytes that did not come from `pack_positions`, and positions in tensors.
+    let odd = "Tensor.from_vec([0.0, 2.0, 1.0], [3])";
+    assert!(call(v, odd, "[0, 2, 3]", "3", x).unwrap_err().contains("an array or the result of pack_positions"));
+    assert!(call(v, "[0, 2, 1]", odd, "3", x).unwrap_err().contains("row starts must be whole numbers from 0"));
+    let twice = format!("compact(compact(Csr {{ values: {v}, columns: [0, 2, 1], starts: [0, 2, 3], cols: 3 }}))");
+    assert!(run(&format!("{twice};")).unwrap_err().contains("pack_positions requires an array"));
     assert!(run("print(csr_matvec(1, 2));").unwrap_err().contains("requires 4 arguments"));
 }
 

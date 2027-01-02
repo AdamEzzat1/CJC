@@ -390,7 +390,7 @@ fn builtin_tensor_fp_work(name: &str, args: &[Value]) -> u64 {
             (Some(a), Some(b)) => matmul_fp_work(a, b),
             _ => 0,
         },
-        "dot" => match args.first() {
+        "dot" | "matvec" => match args.first() {
             Some(Value::Tensor(t)) => (t.len() as u64).saturating_mul(2),
             _ => 0,
         },
@@ -477,6 +477,10 @@ fn builtin_alloc_bytes(name: &str, args: &[Value]) -> u64 {
                     (x.len().max(y.len()) as u64).saturating_mul(TENSOR_ELEM_ALLOC_BYTES)
                 }
             }
+            _ => 0,
+        },
+        "matvec" => match args.first() {
+            Some(Value::Tensor(a)) if a.ndim() == 2 => (a.shape()[0] as u64).saturating_mul(TENSOR_ELEM_ALLOC_BYTES),
             _ => 0,
         },
         // Element-wise tensor producers: result has the input's length.
@@ -2571,7 +2575,7 @@ impl MirExecutor {
                 | "min" | "max" | "sign"
                 | "hypot"
                 | "PI" | "E" | "TAU" | "INF" | "NAN_VAL"
-                | "dot" | "outer" | "cross" | "norm" | "csr_matvec"
+                | "dot" | "outer" | "cross" | "norm" | "csr_matvec" | "matvec" | "pack_positions"
                 // CANA Phase 3.5a: fused tensor primitives
                 | "fused_matmul_dot" | "fused_matmul_norm" | "fused_matmul_matmul"
                 | "Tensor.linspace" | "Tensor.arange" | "Tensor.eye"
@@ -6125,7 +6129,26 @@ impl MirExecutor {
 
     // -- Field access -------------------------------------------------------
 
+    /// The value of a variable, or of a field of a record in one, where it is. Evaluating it instead
+    /// copies the whole record.
+    fn place(&self, e: &MirExpr) -> Option<&Value> {
+        match &e.kind {
+            MirExprKind::Var(name) => self.lookup(name),
+            MirExprKind::VarLocal { name, slot } => self.frame_get(*slot).or_else(|| self.lookup(name)),
+            MirExprKind::Field { object, name } => match self.place(object)? {
+                Value::Struct { fields, .. } => fields.get(name),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
     fn eval_field(&mut self, object: &MirExpr, field: &str) -> MirExecResult {
+        if let Some(Value::Struct { fields, .. }) = self.place(object) {
+            if let Some(v) = fields.get(field) {
+                return Ok(v.clone());
+            }
+        }
         let obj = self.eval_expr(object)?;
         match &obj {
             Value::Struct { fields, name, .. } => fields.get(field).cloned().ok_or_else(|| {

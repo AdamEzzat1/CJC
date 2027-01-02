@@ -2332,7 +2332,7 @@ impl Interpreter {
                 | "min" | "max" | "sign"
                 | "hypot"
                 | "PI" | "E" | "TAU" | "INF" | "NAN_VAL"
-                | "dot" | "outer" | "cross" | "norm" | "csr_matvec"
+                | "dot" | "outer" | "cross" | "norm" | "csr_matvec" | "matvec" | "pack_positions"
                 // CANA Phase 3.5a: fused tensor primitives
                 | "fused_matmul_dot" | "fused_matmul_norm" | "fused_matmul_matmul"
                 | "Tensor.linspace" | "Tensor.arange" | "Tensor.eye"
@@ -4589,8 +4589,26 @@ impl Interpreter {
     // -- Field access -------------------------------------------------------
 
     fn eval_field(&mut self, object: &Expr, field: &str) -> EvalResult {
+        if let Some(Value::Struct { fields, .. }) = self.place(object) {
+            if let Some(v) = fields.get(field) {
+                return Ok(v.clone());
+            }
+        }
         let obj = self.eval_expr(object)?;
         Self::field_of(&obj, field)
+    }
+
+    /// The value of a variable, or of a field of a record in one, where it is. Evaluating it instead
+    /// copies the whole record.
+    fn place(&self, e: &Expr) -> Option<&Value> {
+        match &e.kind {
+            ExprKind::Ident(id) => self.lookup(&id.name),
+            ExprKind::Field { object, name } => match self.place(object)? {
+                Value::Struct { fields, .. } => fields.get(&name.name),
+                _ => None,
+            },
+            _ => None,
+        }
     }
 
     fn field_of(obj: &Value, field: &str) -> EvalResult {
